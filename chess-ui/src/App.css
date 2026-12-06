@@ -369,7 +369,7 @@ input[type="range"] {
 
 @media (prefers-reduced-motion: reduce) {
   .board-wrap piece,
-  .cg-wrap {
+  .cg-wrap cg-board {
     transition: none;
   }
 }

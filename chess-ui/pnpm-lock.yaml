@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       chessgroundx:
-        specifier: 8.3.1
-        version: 8.3.1
+        specifier: 11.0.0
+        version: 11.0.0
       events:
         specifier: ^3.3.0
         version: 3.3.0
@@ -302,8 +302,9 @@ packages:
       oxc-transform-react:
         optional: true
 
-  chessgroundx@8.3.1:
-    resolution: {integrity: sha512-r6U/NvvhRnwaBmTRv0NE4HlXL8hUxF/iI9re6V5FpqX/x+KgA4BSHkFlgSwuB9B5yan0ZbTCfrnxqKpDBrJtgA==}
+  chessgroundx@11.0.0:
+    resolution: {integrity: sha512-dbj2U/0RB57lYSUyYTE3FSEIT7KT3K+QdNJAojtsTQlf12lXIjap6BDbJs+6sH+9883t2FoJec/mZP9Tv2H+RA==}
+    engines: {node: '>=24', pnpm: '>=12'}
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
@@ -654,7 +655,7 @@ snapshots:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.4.1(@types/node@26.6.11)
 
-  chessgroundx@8.3.1: {}
+  chessgroundx@11.0.0: {}
 
   csstype@3.2.4: {}
 

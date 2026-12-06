@@ -1,11 +1,12 @@
-export function cloneAddressRows(element: HTMLElement) {
-  const cg = element.querySelector("cg-container");
-  const ranks = cg?.querySelector("coords.ranks")?.cloneNode(true) as Element;
-  const files = cg?.querySelector("coords.files")?.cloneNode(true) as Element;
+export function cloneAddressRows(container: HTMLElement) {
+  const ranks = container.querySelector("coords.side");
+  const files = container.querySelector("coords.bottom");
 
-  if (cg && ranks && files) {
-    ranks.classList.add("ranks-left");
-    files.classList.add("files-top");
-    cg.append(ranks, files);
+  if (ranks && files) {
+    const left = ranks.cloneNode(true) as Element;
+    const top = files.cloneNode(true) as Element;
+    left.classList.add("ranks-left");
+    top.classList.add("files-top");
+    container.append(left, top);
   }
 }

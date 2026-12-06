@@ -1,5 +1,6 @@
 import type { Color, Key, Letter } from "chessgroundx/types";
 import { read } from "chessgroundx/fen.js";
+import { boardDimensions } from "./consts.ts";
 import { enginePositionToBoard } from "./interop.ts";
 import type { Fen, ValidMoves } from "../game/engine.ts";
 
@@ -10,24 +11,16 @@ export function randomColor(): Color {
 }
 
 export function validateFen(fen: string) {
-  const field = read(fen);
-  const squares = Object.keys(field).filter(Boolean);
-
-  if (squares.length < 2) {
-    return false;
-  }
-
+  const { pieces } = read(fen, boardDimensions);
   // TODO: грубая проверка, доработать
   let hasWhite = false,
     hasBlack = false;
 
-  for (const square of squares) {
-    const piece = field[square];
-
-    if (piece?.color === "black") {
+  for (const piece of pieces.values()) {
+    if (piece.color === "black") {
       hasBlack = true;
     }
-    if (piece?.color === "white") {
+    if (piece.color === "white") {
       hasWhite = true;
     }
     if (hasWhite && hasBlack) {

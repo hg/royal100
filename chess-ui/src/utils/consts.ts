@@ -1,10 +1,8 @@
-// Импорт констант по пока не выясненной причине не работает,
-// поэтому перетаскию нужные сюда вручную
+import type { BoardDimensions, Role } from "chessgroundx/types";
 
-import type { Role } from "chessgroundx/types";
-
-export const dimension = {
-  dim10x10: 4,
+export const boardDimensions: BoardDimensions = {
+  width: 10,
+  height: 10,
 };
 
 export const drawMinMoves = 5;

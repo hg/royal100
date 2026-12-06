@@ -1,10 +1,10 @@
-import type { Color, FEN, Key, Letter, Piece } from "chessgroundx/types";
-import { read, write } from "chessgroundx/fen.js";
+import type { Color, FEN, Key, Letter, Piece, Pieces } from "chessgroundx/types";
+import { read, writeBoard } from "chessgroundx/fen.js";
 import { opposite } from "chessgroundx/util.js";
 import { assert } from "../utils/assert.ts";
 import { parseFen, ScoreType } from "../utils/chess.ts";
 import type { BestMove, Score } from "../utils/chess.ts";
-import { depth, dimension, drawHalfMoves, drawMinMoves, fens, pieces } from "../utils/consts.ts";
+import { boardDimensions, depth, drawHalfMoves, drawMinMoves, fens, pieces } from "../utils/consts.ts";
 import { secToMs } from "../utils/time.ts";
 import { Clock } from "./clock.ts";
 import { fenToString, fixBoardFen } from "./engine.ts";
@@ -354,9 +354,9 @@ export class Game {
     const before = this.position;
     const config = this.config;
     assert(before && config);
-    const board = read(before.pieces);
+    const { pieces: board } = read(before.pieces, boardDimensions);
     const { from, to } = move;
-    const moving = board[from];
+    const moving = board.get(from);
     if (!moving || moving.color !== before.color) {
       this.finish({ state: StateType.Paused });
       return false;
@@ -378,7 +378,7 @@ export class Game {
     }
 
     const nextIsHuman = config.opponent === OpponentType.Human || next.color === config.myColor;
-    const nextBoard = read(next.pieces);
+    const { pieces: nextBoard } = read(next.pieces, boardDimensions);
     if (nextIsHuman && captured) {
       next = await this.applyRoyaltyCapture(next, nextBoard, captured, signal);
       signal.throwIfAborted();
@@ -390,7 +390,7 @@ export class Game {
       : undefined;
     const checkers = await this.engine.checkers(coronation ?? next.to);
     signal.throwIfAborted();
-    const checker = checkers.map((key) => nextBoard[key]).find((piece) => piece !== undefined);
+    const checker = checkers.map((key) => nextBoard.get(key)).find((piece) => piece !== undefined);
     const check = checker ? opposite(checker.color) : undefined;
     const validMoves = await this.engine.validMoves(coronation ?? next.to);
     signal.throwIfAborted();
@@ -407,7 +407,7 @@ export class Game {
     const mate = result?.state === StateType.Win && result.reason === WinReason.Mate;
     this.history.push({
       from, to, captured, check: Boolean(check), mate,
-      piece: moving.role === pieces.king ? moving : (nextBoard[to] ?? moving),
+      piece: moving.role === pieces.king ? moving : (nextBoard.get(to) ?? moving),
       color: before.color, fen: next.to, coronationPosition: coronation,
     });
     this.position = next;
@@ -435,7 +435,7 @@ export class Game {
 
   private async applyRoyaltyCapture(
     position: Fen,
-    board: ReturnType<typeof read>,
+    board: Pieces,
     captured: Piece,
     signal: AbortSignal
   ): Promise<Fen> {
@@ -445,13 +445,13 @@ export class Game {
     }
     const next = { ...position, princess: { ...position.princess, [color]: false } };
     if (role === pieces.queen) {
-      const princess = Object.entries(board).find(([, piece]) =>
-        piece?.color === color && piece.role === pieces.princess
+      const princess = Array.from(board).find(([, piece]) =>
+        piece.color === color && piece.role === pieces.princess
       );
       if (princess && await this.options.confirmPrincessPromotion(signal)) {
         signal.throwIfAborted();
-        board[princess[0] as Key] = { color, role: pieces.queen, promoted: true };
-        next.pieces = fixBoardFen(write(board, dimension.dim10x10));
+        board.set(princess[0], { color, role: pieces.queen, promoted: true });
+        next.pieces = fixBoardFen(writeBoard(board, boardDimensions));
       }
     }
     next.to = fenToString(next);
@@ -590,8 +590,8 @@ export class Game {
       if (config.opponent === OpponentType.Computer && position.color !== config.myColor &&
           last?.captured?.role === pieces.queen && position.princess[position.color]) {
         const previous = save?.moves.at(-2)?.fen ?? startFen;
-        const pawnPromoted = read(parseFen(previous).pieces)[last.from]?.role === pieces.pawn &&
-          last.piece.role !== pieces.pawn;
+        const { pieces: previousBoard } = read(parseFen(previous).pieces, boardDimensions);
+        const pawnPromoted = previousBoard.get(last.from)?.role === pieces.pawn && last.piece.role !== pieces.pawn;
         const candidate = last.coronationPosition ??
           `${previous} moves ${last.from}${last.to}${pawnPromoted ? last.piece.role[0] : ""}`;
         if ((await this.engine.fen(candidate)).to === position.to) {
@@ -668,12 +668,12 @@ function hasMoves(moves: ValidMoves): boolean {
 
 function capturedPiece(
   fen: Fen,
-  board: ReturnType<typeof read>,
+  board: Pieces,
   moving: Piece,
   from: Key,
   to: Key
 ): Piece | undefined {
-  const target = board[to];
+  const target = board.get(to);
   if (target && target.color !== moving.color) {
     return target;
   }
@@ -686,7 +686,7 @@ function capturedPiece(
   const first = rank(passed.from);
   const last = rank(passed.to);
   const destination = rank(to);
-  const pawn = board[passed.to];
+  const pawn = board.get(passed.to);
   if (destination > Math.min(first, last) && destination < Math.max(first, last) &&
       pawn?.role === pieces.pawn && pawn.color !== moving.color) {
     return pawn;

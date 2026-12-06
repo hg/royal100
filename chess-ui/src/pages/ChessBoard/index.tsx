@@ -57,7 +57,7 @@ export function ChessBoard({ config, state }: Props) {
       <div className={`${styles.layout} ${showSidebar ? "" : styles.zen}`}>
         <section className={styles.boardWrap} aria-label="Шахматная доска">
           <div className={`${styles.board} ${settings.background}`}>
-            <div ref={ref} className={`cg-wrap ${settings.background}`} />
+            <div ref={ref} className="cg-wrap" />
           </div>
         </section>
 

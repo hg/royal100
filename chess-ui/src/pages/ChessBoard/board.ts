@@ -1,23 +1,22 @@
 import { Chessground } from "chessgroundx";
 import type { DrawShape } from "chessgroundx/draw";
+import type { Key } from "chessgroundx/types";
 import { cloneAddressRows } from "./address";
 import type { Game } from "../../game/game";
 import { playMoveSound, playSelectSound } from "./sounds";
-import { dimension } from "../../utils/consts";
+import { boardDimensions } from "../../utils/consts";
 
 export function attachBoard(element: HTMLElement, game: Game, onError: (error: unknown) => void) {
   let attached = true;
   const ground = Chessground(element, {
     fen: game.fen?.pieces ?? "10/10/10/10/10/10/10/10/10/10",
-    geometry: dimension.dim10x10,
-    variant: "chess",
+    dimensions: boardDimensions,
     autoCastle: false,
-    resizable: true,
     movable: { free: false, showDests: true, rookCastle: true },
     premovable: { enabled: false },
     events: {
-      insert() {
-        cloneAddressRows(element);
+      insert({ container }) {
+        cloneAddressRows(container);
       },
       move(from, to) {
         if (attached) {
@@ -29,7 +28,7 @@ export function attachBoard(element: HTMLElement, game: Game, onError: (error: u
       },
       select(key) {
         if (attached) {
-          playSelectSound(ground.state.pieces[key]);
+          playSelectSound(ground.state.boardState.pieces.get(key));
         }
       },
     },
@@ -55,13 +54,17 @@ export function attachBoard(element: HTMLElement, game: Game, onError: (error: u
     previousMoveCount = game.moves.length;
     wasPlaying = game.isPlaying;
     renderedFen = game.fen;
+    const destinations = game.destinations;
     ground.set({
       fen: positionChanged ? game.fen?.pieces : undefined,
       orientation: game.bottomColor,
       turnColor: game.turnColor,
       check: game.check ?? false,
       lastMove: lastMove ? [lastMove.from, lastMove.to] : undefined,
-      movable: { color: game.canMove ? game.turnColor : undefined, dests: game.destinations },
+      movable: {
+        color: game.canMove ? game.turnColor : undefined,
+        dests: destinations && new Map(Object.entries(destinations) as [Key, Key[]][]),
+      },
     });
 
     if (positionChanged || hint !== game.hint || choices !== game.moveChoices || reviewedMove !== reviewing) {
@@ -83,16 +86,11 @@ export function attachBoard(element: HTMLElement, game: Game, onError: (error: u
   }
 
   const unsubscribe = game.subscribe(() => sync());
-  const redraw = () => ground.redrawAll();
-  const resizer = new ResizeObserver(redraw);
-  resizer.observe(element);
   sync(true);
-  redraw();
 
   return () => {
     attached = false;
     unsubscribe();
-    resizer.disconnect();
     ground.destroy();
   };
 }
