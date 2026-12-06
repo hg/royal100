@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { FaChessKing, FaChessQueen } from "react-icons/fa";
 import { FiFolder, FiPlus } from "react-icons/fi";
-import { navigate } from "wouter/use-hash-location";
 import { GameConfig, GameState, OpponentType, StateType } from "../../game/game";
 import { parseState, recoverCoronationTimeout, SerializedClocks, SerializedState } from "../../game/state";
 import type { StateSetter } from "../../types";
@@ -12,7 +11,7 @@ import { notify } from "../../utils/notices";
 import { formatTime } from "../../utils/time";
 import { generate960 } from "../../utils/variants";
 import { formatGameResult } from "../ChessBoard/format";
-import { routes } from "../routes";
+import { navigateTo, routes } from "../routes";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { Settings, SideChoice } from "./Settings";
 import icon from "../../assets/icon.svg";
@@ -39,12 +38,12 @@ function NewGame({ config, setConfig }: Pick<Props, "config" | "setConfig">) {
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const variant960 = submitter instanceof HTMLButtonElement && submitter.value === "960";
     const myColor = config.opponent === OpponentType.Human ? "white" : side;
-    setConfig({
+    const nextConfig = {
       ...config,
       fen: variant960 ? generate960() : config.fen,
       myColor: myColor === "random" ? randomColor() : myColor,
-    });
-    navigate(routes.chess);
+    };
+    navigateTo(routes.chess, { prepare: () => setConfig(nextConfig) });
   }
 
   return (
@@ -120,8 +119,7 @@ function ContinueGame({ onLoadState }: Pick<Props, "onLoadState">) {
 
   function loadGame() {
     if (state) {
-      onLoadState(state);
-      navigate(routes.chess);
+      navigateTo(routes.chess, { prepare: () => onLoadState(state) });
     }
   }
 
@@ -159,7 +157,7 @@ export function StartNewGame({ config, setConfig, onLoadState }: Props) {
   }, [onLoadState]);
 
   return (
-    <main className={styles.wrap}>
+    <main className={`${styles.wrap} app-screen`}>
       <header className={styles.header}>
         <img src={icon} width={64} height={64} alt="" />
         <div>
@@ -178,10 +176,10 @@ export function StartNewGame({ config, setConfig, onLoadState }: Props) {
           </button>
         </div>
 
-        <div id="setup-game" hidden={loadingSave}>
+        <div id="setup-game" className={styles.modePanel} hidden={loadingSave}>
           <NewGame config={config} setConfig={setConfig} />
         </div>
-        <div id="load-game" hidden={!loadingSave}>
+        <div id="load-game" className={styles.modePanel} hidden={!loadingSave}>
           <ContinueGame onLoadState={onLoadState} />
         </div>
       </div>

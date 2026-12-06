@@ -10,8 +10,7 @@ import { FaChess, FaRegHandPeace } from "react-icons/fa";
 import { FiFlag, FiSettings } from "react-icons/fi";
 import { GiStopSign } from "react-icons/gi";
 import { FC, Fragment, useCallback, useRef } from "react";
-import { navigate } from "wouter/use-hash-location";
-import { routes } from "../../routes";
+import { navigateTo, routes } from "../../routes";
 import { saveFile } from "../../../utils/file";
 import { Dialog } from "../../../components/Dialog";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
@@ -137,19 +136,21 @@ async function save(game: Game) {
   const state = JSON.stringify(game.serialize());
   saveFile(state);
 
-  game.stop();
-  navigate(routes.home, { replace: true });
-
-  notify("Игра сохранена", {
-    kind: "success",
-    description:
-      "Загрузите сохранение на главном экране, чтобы продолжить игру.",
-    duration: 10000,
+  navigateTo(routes.home, {
+    replace: true,
+    prepare: () => {
+      notify("Игра сохранена", {
+        kind: "success",
+        description:
+          "Загрузите сохранение на главном экране, чтобы продолжить игру.",
+        duration: 10000,
+      });
+    },
   });
 }
 
 function NonPlayingButtons({ game }: Props) {
-  const newGame = useCallback(() => navigate(routes.home), []);
+  const newGame = useCallback(() => navigateTo(routes.home), []);
   const current = game.currentMove || 0;
   const prevMove = useCallback(
     () => game.undoMove((game.currentMove || 0) - 1),

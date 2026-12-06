@@ -5,6 +5,9 @@
   border-radius: var(--radius);
   padding: 0.75rem;
   background: var(--surface);
+  transition:
+    border-color var(--motion-quick),
+    background-color var(--motion-quick);
 
   &.active {
     border-color: #a7946b;

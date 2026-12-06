@@ -80,6 +80,12 @@
   }
 }
 
+:is(.historyTable tr, .compactMoves li) {
+  transition:
+    background-color var(--motion-quick),
+    color var(--motion-quick);
+}
+
 .current {
   background: var(--selected);
   color: var(--accent);

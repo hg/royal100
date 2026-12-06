@@ -80,12 +80,17 @@
   box-shadow: 0 0.85rem 2.5rem #080d0b80;
   background: #e8cf9a;
   color: #302513;
+  transition: background-color var(--motion-standard);
 
   &:global(.brown) { background: #e8d8bf; }
   &:global(.blue) { background: #d2e5eb; }
   &:global(.green) { background: #dfebc7; }
   &:global(.wood) { background: #795030; color: #fff2d9; }
   &:global(.metal) { background: #5b615f; color: #fff; }
+}
+
+:global(:root:active-view-transition-type(zen)) .board {
+  view-transition-name: chess-board;
 }
 
 .control {

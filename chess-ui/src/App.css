@@ -14,6 +14,10 @@
   --selected: #354034;
   --danger: #f4aaa0;
   --radius: 0.9rem;
+  --motion-quick: 130ms;
+  --motion-standard: 190ms;
+  --motion-screen: 250ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
   --piece-scale: 9%;
   --board-margin: 8px;
   font: 100%/1.5 system-ui, sans-serif;
@@ -29,6 +33,24 @@
 body {
   margin: 0;
   min-block-size: 100dvh;
+}
+
+/* Also covers browser Back/Forward and browsers without view transitions. */
+.app-screen {
+  transition: opacity var(--motion-screen) var(--ease-out);
+
+  @starting-style {
+    opacity: 0.55;
+  }
+}
+
+:root:active-view-transition-type(screen) .app-screen {
+  transition: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--motion-screen);
+  animation-timing-function: var(--ease-out);
 }
 
 :where(h1, h2, h3, p, dl, dd) {
@@ -59,6 +81,10 @@ body {
   background: var(--control);
   color: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--motion-quick),
+    border-color var(--motion-quick),
+    color var(--motion-quick);
 
   &:hover:not(:disabled) {
     border-color: var(--muted);
@@ -182,6 +208,10 @@ input[type="range"] {
   border: 1px solid var(--border);
   border-radius: 0.55rem;
   background: var(--control);
+  transition:
+    background-color var(--motion-quick),
+    border-color var(--motion-quick),
+    color var(--motion-quick);
 
   &:hover {
     border-color: var(--muted);
@@ -259,6 +289,21 @@ input[type="range"] {
   }
 }
 
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  .disclosure::details-content {
+    block-size: 0;
+    overflow: clip;
+    interpolate-size: allow-keywords;
+    transition:
+      block-size var(--motion-standard) var(--ease-out),
+      content-visibility var(--motion-standard) allow-discrete;
+  }
+
+  .disclosure[open]::details-content {
+    block-size: auto;
+  }
+}
+
 :where(kbd, code) {
   display: inline-block;
   font: 0.85em/1.4 ui-monospace, monospace;
@@ -280,9 +325,43 @@ input[type="range"] {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 1.5rem 4rem #0008;
+  opacity: 0;
+  translate: 0 0.5rem;
+  transition:
+    opacity var(--motion-standard) var(--ease-out),
+    translate var(--motion-standard) var(--ease-out),
+    display var(--motion-standard) allow-discrete,
+    overlay var(--motion-standard) allow-discrete;
 
   &::backdrop {
-    background: #0c1311b8;
+    background-color: transparent;
+    transition:
+      background-color var(--motion-standard) var(--ease-out),
+      display var(--motion-standard) allow-discrete,
+      overlay var(--motion-standard) allow-discrete;
+  }
+
+  &:not([open]),
+  &:not([open])::backdrop {
+    pointer-events: none;
+  }
+
+  &[open] {
+    opacity: 1;
+    translate: none;
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 0.5rem;
+    }
+  }
+
+  &[open]::backdrop {
+    background-color: #0c1311b8;
+
+    @starting-style {
+      background-color: transparent;
+    }
   }
 
   > h2 {
@@ -348,6 +427,17 @@ input[type="range"] {
   }
 }
 
+.notices > .notice {
+  transition:
+    opacity var(--motion-standard) var(--ease-out),
+    translate var(--motion-standard) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}
+
 .notice-close {
   position: absolute;
   inset-inline-end: 0.35rem;
@@ -368,6 +458,12 @@ input[type="range"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-quick: 0s;
+    --motion-standard: 0s;
+    --motion-screen: 0s;
+  }
+
   .board-wrap piece,
   .cg-wrap cg-board {
     transition: none;

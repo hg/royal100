@@ -10,6 +10,7 @@ import { SerializedState } from "../../game/state";
 import { ChessHelpButton } from "./ChessHelp/ChessHelpButton";
 import { Dialog, DialogClose } from "../../components/Dialog";
 import { appName } from "../../utils/consts";
+import { transitionView } from "../../utils/viewTransition";
 import { formatGameResult } from "./format";
 import icon from "../../assets/icon.svg";
 
@@ -28,12 +29,14 @@ export function ChessBoard({ config, state }: Props) {
   const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
 
   const toggleSidebar = useCallback(
-    () => setSettings((old) => ({ ...old, showSidebar: !old.showSidebar })),
+    () => transitionView("zen", () => {
+      setSettings((old) => ({ ...old, showSidebar: !old.showSidebar }));
+    }),
     [setSettings]
   );
 
   return (
-    <main className={`${styles.wrap} board-wrap ${settings.pieces}`}>
+    <main className={`${styles.wrap} app-screen board-wrap ${settings.pieces}`}>
       <header className={styles.topbar}>
         <div className={styles.brand}>
           <img src={icon} width={36} height={36} alt="" />

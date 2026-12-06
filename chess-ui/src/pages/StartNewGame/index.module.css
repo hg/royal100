@@ -50,6 +50,18 @@
   }
 }
 
+.modePanel:not([hidden]) {
+  transition: opacity var(--motion-standard) var(--ease-out);
+
+  @starting-style {
+    opacity: 0.4;
+  }
+}
+
+:global(:root:active-view-transition-type(screen)) .modePanel {
+  transition: none;
+}
+
 .setup,
 .loadGame {
   display: grid;
