@@ -1,4 +1,4 @@
-(function () {
+;(function () {
   // Message listeners
 
   var quit = false;

@@ -20,6 +20,10 @@
 
 #include <iostream>
 
+#ifdef ROYAL_WASM
+#include <emscripten.h>
+#endif
+
 #include "bitboard.h"
 #include "position.h"
 #include "search.h"
@@ -39,7 +43,10 @@ int main(int argc, char* argv[]) {
   Threads.set(size_t(Options["Threads"]));
   Search::clear(); // After threads are up
 
-#ifndef ROYAL_WASM
+#ifdef ROYAL_WASM
+  // Keep the search thread alive for commands from JavaScript.
+  emscripten_exit_with_live_runtime();
+#else
   UCI::loop(argc, argv);
   Threads.set(0);
 #endif

@@ -21,6 +21,8 @@
 ### Section 1. General Configuration
 ### ==========================================================================
 
+.DEFAULT_GOAL := build
+
 ### Executable name
 ifeq ($(COMP),mingw)
 EXE = royal100.exe
@@ -74,6 +76,7 @@ endif
 # at the end of the line for flag values.
 
 ### 2.1. General and architecture defaults
+ARCH ?= wasm
 optimize = yes
 debug = no
 sanitize = no
@@ -245,8 +248,9 @@ endif
 ifeq ($(COMP),emscripten)
 	comp=clang
 	CXX=em++
-	EMFLAGS += -s MODULARIZE=1 -s EXPORT_NAME="Royal100" -s ENVIRONMENT=web,worker -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=1
-	EMFLAGS += -s EXIT_RUNTIME=0 -s "EXTRA_EXPORTED_RUNTIME_METHODS=['ccall']" --pre-js pre.js
+	EMFLAGS += -pthread -s MODULARIZE=1 -s EXPORT_NAME="Royal100" -s ENVIRONMENT=web,worker -s PTHREAD_POOL_SIZE=1
+	EMFLAGS += -s EXIT_RUNTIME=0 -s EXPORTED_RUNTIME_METHODS=ccall --pre-js pre.js
+	EMFLAGS += -s INCOMING_MODULE_JS_API=print,postRun
 	EMFLAGS += -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=71303168 -s MAXIMUM_MEMORY=2147483648
 	EMFLAGS += -s FILESYSTEM=0 --closure 1
 	EMFLAGS += -s STRICT=1 -s ASSERTIONS=0
@@ -390,7 +394,8 @@ endif
 
 help:
 	@echo ""
-	@echo "To compile royal100, type: "
+	@echo "Run 'make' with the Emscripten SDK active to build WebAssembly."
+	@echo "To select another target or architecture, type:"
 	@echo ""
 	@echo "make target ARCH=arch [COMP=compiler] [COMPCXX=cxx]"
 	@echo ""
