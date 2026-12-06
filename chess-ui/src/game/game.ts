@@ -1,6 +1,7 @@
 import { Api } from "chessgroundx/api";
 import { Color, FEN, Key, Letter, Piece, Role } from "chessgroundx/types";
 import { Chessground } from "chessgroundx";
+import { read } from "chessgroundx/fen";
 import { Clock } from "./clock";
 import { choosePromotion, confirmPrincessPromotion } from "./gameUi";
 import {
@@ -13,7 +14,7 @@ import {
 } from "mobx";
 import { assert } from "../utils/assert";
 import { opposite } from "chessgroundx/util";
-import { BestMove, Score, ScoreType } from "../utils/chess";
+import { BestMove, parseFen, Score, ScoreType } from "../utils/chess";
 import { numCpus } from "../utils/system";
 import { isEmpty } from "../utils/util";
 import {
@@ -34,7 +35,7 @@ import {
 } from "../utils/consts";
 import { playMoveSound, playSelectSound } from "./sounds";
 import { secToMs } from "../utils/time";
-import { SerializedState } from "./state";
+import type { SerializedState } from "./state";
 import { cloneAddressRows } from "./address";
 
 export enum OpponentType {
@@ -79,6 +80,7 @@ export interface Move {
   mate: boolean;
   piece: Piece;
   fen: string;
+  coronationPosition?: string;
 }
 
 export interface Clocks {
@@ -117,11 +119,9 @@ export class Game {
   private readonly engine: Engine;
   private readonly ground: Api;
   private undidMove?: Color;
-  private previousFen = "";
+  private coronationPosition?: string;
   private reactionDisposers: IReactionDisposer[] = [];
   private validMoves?: ValidMoves;
-  private promotion?: Letter;
-  private coronation?: "K" | "Q";
   private plyIncrement = 0;
   private showAnalysis = true;
   @observable private opponent = OpponentType.Computer;
@@ -314,7 +314,7 @@ export class Game {
     // Если не играем — больше ничего делать не нужно,
     // даём спокойно изучать историю вперёд/назад.
     if (!this.isPlaying) {
-      await this.setFen(undoMove.fen, []);
+      await this.setFen(undoMove.fen);
       this.ground.setShapes([
         { orig: undoMove.from, dest: undoMove.to, brush: "blue" },
       ]);
@@ -335,8 +335,7 @@ export class Game {
       this.clocks.black.stop();
 
       // Повторяем последний шаг, который нужно сохранить
-      await this.setFen(prevPrevMove.fen, []);
-      this.previousFen = prevPrevMove.fen;
+      await this.setFen(prevPrevMove.fen);
       this.undidMove = undoMove.color;
       this.ground.move(prevMove.from, prevMove.to);
     }
@@ -448,8 +447,9 @@ export class Game {
 
   private async detectCheck(): Promise<Color | undefined> {
     const { pieces } = this.ground.state;
+    const position = this.coronationPosition ?? this.fen.to;
 
-    for (const key of await this.engine.checkers()) {
+    for (const key of await this.engine.checkers(position)) {
       const piece = pieces[key];
       if (piece) {
         const check = opposite(piece.color);
@@ -463,12 +463,19 @@ export class Game {
     return undefined;
   }
 
-  private async onMove(orig: Key, dest: Key, capturedPiece?: Piece) {
-    this.premove = undefined;
-
-    if (this.isPlaying) {
-      this.currentMove = undefined;
+  private async onMove(
+    orig: Key,
+    dest: Key,
+    capturedPiece?: Piece,
+    engineMove?: BestMove
+  ) {
+    if (!this.isPlaying) {
+      return;
     }
+
+    this.premove = undefined;
+    this.currentMove = undefined;
+    const mover = this.turnColor;
 
     if (!capturedPiece) {
       const enpTo = this.fen.enPassant?.to;
@@ -489,19 +496,49 @@ export class Game {
       }
     }
 
-    playMoveSound();
+    const promotion = engineMove
+      ? engineMove.promotion
+      : await this.checkPawnPromotions(orig, dest);
+    if (!this.isPlaying) {
+      return;
+    }
 
-    if (this.turnColor === this.undidMove) {
+    const token = `${engineMove?.coronation || ""}${orig}${dest}${promotion || ""}`;
+    const position = this.coronationPosition
+      ? `${this.coronationPosition} ${token}`
+      : `${this.fen.to} moves ${token}`;
+    const nextFen = await this.engine.fen(position);
+    if (!this.isPlaying) {
+      return;
+    }
+    if (nextFen.color === mover) {
+      console.error("Engine did not apply move:", token);
+      this.applyFen(this.fen);
+      this.setState({ state: StateType.Paused });
+      return;
+    }
+
+    this.applyFen(nextFen);
+    if (capturedPiece) {
+      await this.checkRoyaltyPromotions(capturedPiece);
+    }
+    if (!this.isPlaying) {
+      return;
+    }
+
+    // FEN alone cannot tell the engine that the queen was just captured.
+    this.coronationPosition =
+      this.isOpponentAComputer &&
+      this.turnColor !== this.myColor &&
+      capturedPiece?.role === pieces.queen &&
+      this.fen.princess[this.turnColor]
+        ? position
+        : undefined;
+
+    playMoveSound();
+    if (mover === this.undidMove) {
       this.undidMove = undefined;
     }
-
-    if (this.isMyTurn) {
-      this.promotion = await this.checkPawnPromotions(orig, dest);
-    }
-
-    await this.setFen(this.fen.to, [`${orig}${dest}${this.promotion || ""}`]);
-
-    this.promotion = undefined;
 
     this.ground.set({
       check: false,
@@ -513,48 +550,24 @@ export class Game {
       to: dest,
       captured: capturedPiece,
       piece: this.ground.state.pieces[dest]!,
-      color: opposite(this.turnColor),
+      color: mover,
       fen: this.fen.to,
+      coronationPosition: this.coronationPosition,
       mate: false,
       check: false,
     };
 
-    this.previousFen = this.fen.to;
-
-    if (capturedPiece) {
-      await this.checkRoyaltyPromotions(capturedPiece);
-    }
-
-    if (this.isOpponentAComputer && this.turnColor === this.myColor) {
-      if (this.coronation === "Q") {
-        const princess = this.locatePiece(
-          pieces.princess,
-          opposite(this.turnColor)
-        );
-        if (princess) {
-          this.ground.setPieces({
-            [princess]: {
-              role: pieces.queen,
-              color: opposite(this.turnColor),
-              promoted: true,
-            },
-          });
-          this.fen.pieces = fixBoardFen(this.ground.getFen());
-          this.fen.to = fenToString(this.fen);
-        }
-        this.coronation = undefined;
-      }
-    }
-
     if (this.clocks.used) {
-      const prevClock = this.clocks[opposite(this.turnColor)];
+      const prevClock = this.clocks[mover];
       prevClock.stop();
       prevClock.add(this.plyIncrement);
       this.clocks[this.turnColor].continue();
     }
 
     const check = await this.detectCheck();
-    await this.detectEndGame(check);
+    if (this.isPlaying) {
+      await this.detectEndGame(check);
+    }
 
     move.check = Boolean(check);
     move.mate = this.isMate;
@@ -576,6 +589,7 @@ export class Game {
     // Срубили принцессу — её больше нельзя превратить
     if (role === pieces.princess) {
       this.fen.princess[color] = false;
+      this.fen.to = fenToString(this.fen);
     }
 
     // Если срубили ферзя — пробуем поднять принцессу в ферзя
@@ -584,6 +598,7 @@ export class Game {
         return;
       }
       this.fen.princess[color] = false;
+      this.fen.to = fenToString(this.fen);
       const princessLocation = this.locatePiece(pieces.princess, color);
       if (!princessLocation) {
         return;
@@ -680,13 +695,37 @@ export class Game {
       state.clocks.black.total
     );
 
-    const lastMove = state.moves[state.moves.length - 1];
-    await this.setFen(lastMove?.fen || state.config.fen || fens.start, []);
+    const lastMove = state.moves.at(-1);
+    const startFen = state.config.fen || fens.start;
+    await this.setFen(lastMove?.fen || startFen);
 
     this.setState(state.state);
 
     if (this.isPlaying) {
+      if (
+        this.isOpponentAComputer &&
+        this.turnColor !== this.myColor &&
+        lastMove?.captured?.role === pieces.queen &&
+        this.fen.princess[this.turnColor]
+      ) {
+        const previousFen = state.moves.at(-2)?.fen || startFen;
+        const previousPieces = read(parseFen(previousFen).pieces);
+        const movedPawn = previousPieces[lastMove.from]?.role === pieces.pawn;
+        const promotion =
+          movedPawn && lastMove.piece.role !== pieces.pawn
+            ? lastMove.piece.role[0]
+            : "";
+        const position =
+          lastMove.coronationPosition ??
+          `${previousFen} moves ${lastMove.from}${lastMove.to}${promotion}`;
+        if ((await this.engine.fen(position)).to === this.fen.to) {
+          this.coronationPosition = position;
+        }
+      }
       await this.updateValidMoves(this.fen);
+      if (this.clocks.used) {
+        this.clocks[this.turnColor].continue();
+      }
       await this.makeOpponentMove();
     }
   }
@@ -725,7 +764,7 @@ export class Game {
 
     this.currentMove = undefined;
     await this.assignConfig(config);
-    await this.setFen(config.fen || fens.start, []);
+    await this.setFen(config.fen || fens.start);
 
     this.setState({ state: StateType.Playing });
     await this.updateValidMoves(this.fen);
@@ -733,8 +772,13 @@ export class Game {
     await this.makeOpponentMove();
   }
 
-  private async setFen(fen: string, moves: string[]) {
-    this.fen = await this.engine.fen(fen, moves);
+  private async setFen(fen: string) {
+    this.coronationPosition = undefined;
+    this.applyFen(await this.engine.fen(fen));
+  }
+
+  private applyFen(fen: Fen) {
+    this.fen = fen;
     this.ground.set({
       fen: this.fen.pieces,
       turnColor: this.turnColor,
@@ -747,8 +791,11 @@ export class Game {
   }
 
   private async updateValidMoves(fen: Fen) {
-    const str = fenToString(fen);
-    this.validMoves = await this.engine.validMoves(str);
+    const position =
+      fen.color === this.turnColor && this.coronationPosition
+        ? this.coronationPosition
+        : fenToString(fen);
+    this.validMoves = await this.engine.validMoves(position);
 
     this.ground.set({
       movable: {
@@ -866,24 +913,21 @@ export class Game {
   }
 
   private async makeOpponentMove() {
-    if (this.isOpponentHuman || this.turnColor === this.myColor) {
+    if (
+      !this.isPlaying ||
+      this.isOpponentHuman ||
+      this.turnColor === this.myColor
+    ) {
       return;
     }
 
-    const lastMove = this.moves[this.moves.length - 1];
-
-    const fen = lastMove
-      ? `${this.fen.from} moves ${lastMove.from}${lastMove.to}`
-      : this.fen.to;
-
     this.setThinking(true);
     try {
-      const move = await this.engine.calculateMove(fen);
-      if (move) {
-        this.coronation = move.coronation;
-        this.promotion = move.promotion;
+      const position = this.coronationPosition ?? this.fen.to;
+      const move = await this.engine.calculateMove(position);
+      if (move && this.isPlaying) {
         const captured = this.ground.state.pieces[move.to];
-        await this.onMove(move.from, move.to, captured);
+        await this.onMove(move.from, move.to, captured, move);
       }
     } finally {
       this.setThinking(false);

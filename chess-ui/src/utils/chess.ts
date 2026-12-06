@@ -44,7 +44,7 @@ export interface PieceMove {
   promotion?: string;
 }
 
-const reMove = /\b(\w\d+)(\w\d+)(\w?)\b/g;
+const reMove = /\bQ?([a-j]\d+)([a-j]\d+)([a-z]?)\b/g;
 
 export function parseMoves(data: string): PieceMove[] {
   const moves = data.matchAll(reMove);
@@ -72,7 +72,6 @@ export function parseFen(fen: string): Fen {
     fen.split(reWs);
 
   return {
-    from: "",
     to: fen,
     pieces: compressPieces(pieces),
     color: color === "w" ? "white" : "black",
@@ -161,7 +160,8 @@ export interface BestMove {
   coronation?: "K" | "Q";
 }
 
-const reBestMove = /\bbestmove ([KQ]?)([a-j]\d+)([a-j]\d+)(\w?)\b/;
+const reBestMove =
+  /^bestmove ([KQ]?)([a-j](?:10|[1-9]))([a-j](?:10|[1-9]))([a-z]?)(?=\s|$)/;
 
 export function parseBestMove(data: string): BestMove | undefined {
   const matchMove = data.match(reBestMove);

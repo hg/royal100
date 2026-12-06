@@ -51,6 +51,9 @@ export class Clock {
 
   @action.bound
   continue() {
+    if (this.interval !== undefined) {
+      return;
+    }
     this.lastMs = performance.now();
     this.interval = setInterval(this.updateClock, updateInterval);
   }

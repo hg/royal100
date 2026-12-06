@@ -34,7 +34,6 @@ interface CastlingAvailability {
 }
 
 export interface Fen {
-  from: string;
   to: string;
   pieces: string;
   color: Color;
@@ -140,10 +139,11 @@ export class Engine {
     }
   }
 
-  async checkers(): Promise<Key> {
+  async checkers(position: string): Promise<Key[]> {
     assert(this.engine);
 
     while (true) {
+      this.position(position);
       this.engine.postMessage("checkers");
 
       try {
@@ -154,26 +154,17 @@ export class Engine {
     }
   }
 
-  async fen(currentFen: string, moves: string[]): Promise<Fen> {
+  async fen(position: string): Promise<Fen> {
     assert(this.engine);
 
     while (true) {
-      const moveList = moves.join(" ").replaceAll(":", "10");
-
-      this.engine.postMessage(
-        `position fen ${currentFen}${
-          moveList.length ? " moves " + moveList : ""
-        }`
-      );
+      this.position(position);
       this.engine.postMessage("fen");
 
       try {
         const fen: string = await this.wait(EngineEvent.Fen, 5000);
         if (fen) {
-          return {
-            ...parseFen(fen),
-            from: currentFen,
-          };
+          return parseFen(fen);
         }
       } catch (e) {
         await this.restartEngine();

@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import { appName } from "../../utils/consts";
 import styles from "./index.module.css";
-import { GameConfig, GameState } from "../../game/game";
+import { GameConfig, GameState, StateType } from "../../game/game";
 import { Settings } from "./Settings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { AiOutlineCloudUpload, AiOutlinePlusSquare } from "react-icons/ai";
@@ -20,6 +20,7 @@ import { routes } from "../routes";
 import { navigate } from "wouter/use-hash-location";
 import {
   parseState,
+  recoverCoronationTimeout,
   SerializedClocks,
   SerializedState,
 } from "../../game/state";
@@ -51,6 +52,9 @@ const NewGame: FC<Props> = ({ config, setConfig }) => (
 );
 
 function stateToString(state: GameState) {
+  if (state.state === StateType.Playing) {
+    return "Игра не завершена";
+  }
   const { message, reason } = formatGameResult(state, false);
   return `${message}: ${reason}`;
 }
@@ -72,7 +76,14 @@ const ContinueGame: FC<Pick<StartProps, "onLoadState">> = ({ onLoadState }) => {
     const json = await file.text();
     const state = parseState(json);
     if (state) {
-      setState(state);
+      const recovered = recoverCoronationTimeout(state);
+      setState(recovered ?? state);
+      if (recovered) {
+        notification.info({
+          message: "Партия восстановлена до ошибочного хода",
+          description: "Время компьютера восстановлено по оставшемуся времени игрока.",
+        });
+      }
     } else {
       const input = fileRef.current;
       if (input) {
