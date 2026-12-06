@@ -1,6 +1,5 @@
-import { createRef } from "react";
-import type { ReactNode } from "react";
-import ReactDOM from "react-dom";
+import type { ReactNode, SyntheticEvent } from "react";
+import { createRoot } from "react-dom/client";
 import { Dialog } from "../components/Dialog";
 
 interface Action<Value extends string> {
@@ -28,56 +27,71 @@ export async function showDialog<Value extends string>({
 }: Options<Value>): Promise<Value | undefined> {
   signal?.throwIfAborted();
   const host = document.createElement("div");
-  const ref = createRef<HTMLDialogElement>();
-  ReactDOM.render(
-    <Dialog ref={ref} heading={title}>
-      {content}
-      <form method="dialog" className={`actions dialog-actions ${actionClass}`}>
-        {actions.map(({ value, label, primary }) => (
-          <button key={value} value={value} className={primary ? "primary" : undefined}>
-            {label}
-          </button>
-        ))}
-      </form>
-    </Dialog>,
-    host
-  );
-  const dialog = ref.current!;
 
   return new Promise((resolve, reject) => {
+    const root = createRoot(host, { onUncaughtError: fail });
+    let dialog: HTMLDialogElement | null = null;
+    let settled = false;
+
     function cleanup() {
+      settled = true;
       signal?.removeEventListener("abort", onAbort);
-      dialog.removeEventListener("close", onClose);
-      if (dialog.open) {
+      if (dialog?.open) {
         dialog.close();
       }
-      ReactDOM.unmountComponentAtNode(host);
-      host.remove();
+      // An abort can come from another root's effect cleanup.
+      queueMicrotask(() => {
+        root.unmount();
+        host.remove();
+      });
     }
 
-    function onClose() {
-      const result = actions.find(({ value }) => value === dialog.returnValue)?.value;
+    function fail(error: unknown) {
+      if (settled) return;
+      cleanup();
+      reject(error);
+    }
+
+    function onClose(event: SyntheticEvent<HTMLDialogElement>) {
+      if (settled) return;
+      const result = actions.find(({ value }) => value === event.currentTarget.returnValue)?.value;
       cleanup();
       resolve(result);
     }
 
     function onAbort() {
-      cleanup();
-      reject(signal?.reason);
+      fail(signal?.reason);
     }
 
-    if (!cancelable) {
-      dialog.addEventListener("cancel", (event) => event.preventDefault());
+    function openDialog(element: HTMLDialogElement | null) {
+      if (!element || settled) return;
+      dialog = element;
+      try {
+        element.showModal();
+      } catch (error) {
+        fail(error);
+      }
     }
-    dialog.addEventListener("close", onClose, { once: true });
+
     signal?.addEventListener("abort", onAbort, { once: true });
     document.body.append(host);
-    try {
-      dialog.showModal();
-    } catch (error) {
-      cleanup();
-      reject(error);
-    }
+    root.render(
+      <Dialog
+        ref={openDialog}
+        heading={title}
+        onClose={onClose}
+        onCancel={cancelable ? undefined : (event) => event.preventDefault()}
+      >
+        {content}
+        <form method="dialog" className={`actions dialog-actions ${actionClass}`}>
+          {actions.map(({ value, label, primary }) => (
+            <button key={value} value={value} className={primary ? "primary" : undefined}>
+              {label}
+            </button>
+          ))}
+        </form>
+      </Dialog>
+    );
   });
 }
 

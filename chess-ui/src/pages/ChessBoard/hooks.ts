@@ -1,5 +1,6 @@
 import { Game, GameConfig } from "../../game/game";
-import { MutableRefObject, useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
+import type { RefObject } from "react";
 import { navigate } from "wouter/use-hash-location";
 import { notify } from "../../utils/notices";
 import { routes } from "../routes";
@@ -11,7 +12,7 @@ import { numCpus } from "../../utils/system";
 import { attachBoard } from "./board";
 
 export function useGame(
-  board: MutableRefObject<HTMLDivElement | null>,
+  board: RefObject<HTMLDivElement | null>,
   config: GameConfig,
   state?: SerializedState
 ) {
@@ -43,15 +44,19 @@ export function useGame(
     });
     setGame(game);
 
-    const start = state ? game.restoreGame(state) : game.newGame(config);
-    start.catch(() => {
-      if (!session.signal.aborted) {
-        notify(
-          state ? "Не удалось восстановить игру." : "Не удалось начать игру.",
-          { kind: "error" }
-        );
-        navigate(routes.home);
-      }
+    // Avoid starting a worker for the session immediately disposed by Strict Mode.
+    queueMicrotask(() => {
+      if (session.signal.aborted) return;
+      const start = state ? game.restoreGame(state) : game.newGame(config);
+      start.catch(() => {
+        if (!session.signal.aborted) {
+          notify(
+            state ? "Не удалось восстановить игру." : "Не удалось начать игру.",
+            { kind: "error" }
+          );
+          navigate(routes.home);
+        }
+      });
     });
 
     return () => {

@@ -1,4 +1,5 @@
-import { FC, Fragment } from "react";
+import { Fragment } from "react";
+import type { ReactNode } from "react";
 import { useHotkey } from "../../utils/hotkeys";
 import styles from "./index.module.css";
 
@@ -6,9 +7,10 @@ interface Props {
   title?: string;
   hotkey: string;
   action: () => void;
+  children: ReactNode;
 }
 
-export const Hotkey: FC<Props> = ({ hotkey, action, title, children }) => {
+export function Hotkey({ hotkey, action, title, children }: Props) {
   useHotkey(hotkey, action);
 
   return (
@@ -16,4 +18,4 @@ export const Hotkey: FC<Props> = ({ hotkey, action, title, children }) => {
       {children} <kbd className={styles.hotkey}>{title || hotkey}</kbd>
     </Fragment>
   );
-};
+}

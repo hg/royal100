@@ -1,10 +1,10 @@
 import {
   createContext,
-  FC,
   useContext,
   useLayoutEffect,
   useState,
 } from "react";
+import type { PropsWithChildren } from "react";
 import { remove } from "./util";
 
 export const hotkeys = {
@@ -65,7 +65,7 @@ function useCreateContext(): HotkeyContext {
   return value;
 }
 
-export const HotkeyContextProvider: FC = ({ children }) => (
+export const HotkeyContextProvider = ({ children }: PropsWithChildren) => (
   <Context.Provider value={useCreateContext()}>{children}</Context.Provider>
 );
 
