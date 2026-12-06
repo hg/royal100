@@ -1,61 +1,68 @@
 import { GameConfig, UndoMove } from "../../game/game";
-import { Checkbox, Form, Input, Radio, TimePicker } from "antd";
-import { formLayout } from "../../utils/forms";
-import { momentToSeconds, secondsToMoment } from "../../utils/time";
-import React, { FC } from "react";
-import { StateSetter } from "../../types";
+import type { StateSetter } from "../../types";
+import { DurationInput } from "./TimeControl";
+import styles from "./index.module.css";
 
 interface Props {
   config: GameConfig;
   setConfig: StateSetter<GameConfig>;
+  invalidFen: boolean;
 }
 
-export const AdvancedSettings: FC<Props> = ({ config, setConfig }) => (
-  <Form {...formLayout}>
-    <Form.Item label="Отмена ходов">
-      <Radio.Group
-        value={config.undo}
-        onChange={(e) => setConfig({ ...config, undo: e.target.value })}
-      >
-        <Radio value={UndoMove.None}>Без отмены</Radio>
-        <Radio value={UndoMove.Single}>Только последний ход</Radio>
-        <Radio value={UndoMove.Full}>Свободный ход по истории</Radio>
-      </Radio.Group>
-    </Form.Item>
+const undoOptions = [
+  [UndoMove.None, "Без отмены"],
+  [UndoMove.Single, "Только последний ход"],
+  [UndoMove.Full, "Свободный ход по истории"],
+] as const;
 
-    <Form.Item label="Перевес">
-      <Checkbox
-        checked={config.showAnalysis}
-        onChange={(e) =>
-          setConfig({ ...config, showAnalysis: e.target.checked })
-        }
-      >
+export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
+  return (
+    <div className={styles.advancedFields}>
+      <div className="field">
+        <label htmlFor="undo">Отмена ходов</label>
+        <select
+          id="undo"
+          value={config.undo}
+          onChange={(event) => setConfig({ ...config, undo: event.currentTarget.value as UndoMove })}
+        >
+          {undoOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor="ply-time">Время на один ход компьютера</label>
+        <DurationInput
+          id="ply-time"
+          value={config.plyTime}
+          onChange={(plyTime) => setConfig({ ...config, plyTime })}
+        />
+        <small className="muted">Ноль или пустое поле — без ограничения.</small>
+      </div>
+
+      <div className={`field ${styles.fen}`}>
+        <label htmlFor="fen">Начальная позиция (FEN)</label>
+        <input
+          id="fen"
+          type="text"
+          placeholder="Стандартная позиция"
+          autoComplete="off"
+          spellCheck={false}
+          value={config.fen ?? ""}
+          aria-invalid={invalidFen || undefined}
+          aria-describedby={invalidFen ? "fen-error" : undefined}
+          onChange={(event) => setConfig({ ...config, fen: event.currentTarget.value })}
+        />
+        {invalidFen && <small className="field-error" id="fen-error">Проверьте запись позиции.</small>}
+      </div>
+
+      <label className={`check-label ${styles.fen}`}>
+        <input
+          type="checkbox"
+          checked={config.showAnalysis}
+          onChange={(event) => setConfig({ ...config, showAnalysis: event.currentTarget.checked })}
+        />
         Показывать оценку перевеса противника
-      </Checkbox>
-    </Form.Item>
-
-    <Form.Item label="Время на один ход компьютера">
-      <TimePicker
-        showNow={false}
-        placeholder="(не ограничено)"
-        className="full-width"
-        value={config.plyTime ? secondsToMoment(config.plyTime) : undefined}
-        onChange={(time) => {
-          if (time) {
-            setConfig({ ...config, plyTime: momentToSeconds(time) });
-          }
-        }}
-      />
-    </Form.Item>
-
-    <Form.Item label="Начальная позиция (в нотации FEN)">
-      <Input
-        placeholder="(стандартная позиция)"
-        className="full-width"
-        value={config.fen}
-        allowClear
-        onChange={(e) => setConfig({ ...config, fen: e.target.value })}
-      />
-    </Form.Item>
-  </Form>
-);
+      </label>
+    </div>
+  );
+}

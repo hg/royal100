@@ -36,7 +36,16 @@ function useCreateContext(): HotkeyContext {
   });
 
   useLayoutEffect(() => {
-    function keydownHandler({ code }: KeyboardEvent) {
+    function keydownHandler(event: KeyboardEvent) {
+      const { code, target } = event;
+      if (
+        event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        document.querySelector("dialog:modal") ||
+        (target instanceof HTMLElement &&
+          (target.isContentEditable || target.matches("input, select, textarea")))
+      ) {
+        return;
+      }
       const handlers = value.handlers[code];
       if (handlers) {
         for (const handler of handlers) {

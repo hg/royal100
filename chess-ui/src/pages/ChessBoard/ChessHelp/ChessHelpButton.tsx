@@ -1,28 +1,30 @@
-import { Button, Modal } from "antd";
+import { Dialog, DialogClose } from "../../../components/Dialog";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
 import { AiOutlineQuestionCircle } from "react-icons/ai";
-import React, { FC, Fragment, useCallback, useState } from "react";
+import { useCallback, useRef } from "react";
 import { ChessHelp } from "./index";
 
-export const ChessHelpButton: FC = () => {
-  const [show, setShow] = useState(false);
-  const toggle = useCallback(() => setShow((old) => !old), []);
+export function ChessHelpButton() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const open = useCallback(() => dialog.current?.showModal(), []);
 
-  useHotkey(hotkeys.help, toggle);
+  useHotkey(hotkeys.help, open);
 
   return (
-    <Fragment>
-      <Modal visible={show} onCancel={toggle} footer={null} width={1000}>
-        <ChessHelp />
-      </Modal>
-
-      <Button
-        shape="circle"
-        title={`Показать справку (${hotkeys.help})`}
-        onClick={toggle}
+    <>
+      <button
+        type="button"
+        className="icon-button"
+        title={`Справка (${hotkeys.help})`}
+        aria-label="Справка"
+        onClick={open}
       >
-        <AiOutlineQuestionCircle className="icon-float" />
-      </Button>
-    </Fragment>
+        <AiOutlineQuestionCircle aria-hidden="true" />
+      </button>
+      <Dialog ref={dialog} heading="Справка" className="dialog-wide">
+        <ChessHelp />
+        <DialogClose />
+      </Dialog>
+    </>
   );
-};
+}

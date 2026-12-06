@@ -1,27 +1,28 @@
-import React, { FC } from "react";
-import { Button } from "antd";
-import { AiOutlineArrowLeft, AiOutlineArrowRight } from "react-icons/ai";
+import { FiMaximize, FiMinimize } from "react-icons/fi";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
 
 interface Props {
   shown: boolean;
+  disabled: boolean;
   onToggle: () => void;
 }
 
-export const ZenButton: FC<Props> = ({ shown, onToggle }) => {
-  useHotkey(hotkeys.sidebar, onToggle);
+export function ZenButton({ shown, disabled, onToggle }: Props) {
+  useHotkey(hotkeys.sidebar, () => {
+    if (!disabled) onToggle();
+  });
 
   return (
-    <Button
-      shape="circle"
-      title={`Переключить панели (${hotkeys.sidebar})`}
+    <button
+      type="button"
+      className="icon-button"
+      title={`Только доска (${hotkeys.sidebar})`}
+      aria-label="Только доска"
+      aria-pressed={!shown}
+      disabled={disabled}
       onClick={onToggle}
     >
-      {shown ? (
-        <AiOutlineArrowLeft className="icon-float" />
-      ) : (
-        <AiOutlineArrowRight className="icon-float" />
-      )}
-    </Button>
+      {shown ? <FiMaximize aria-hidden="true" /> : <FiMinimize aria-hidden="true" />}
+    </button>
   );
-};
+}

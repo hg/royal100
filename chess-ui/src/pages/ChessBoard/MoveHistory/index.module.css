@@ -1,78 +1,89 @@
+.scroll {
+  overflow: auto;
+}
+
 .historyTable {
-  table-layout: fixed;
-  width: 100%;
+  inline-size: 100%;
   border-collapse: collapse;
-}
-
-.historyTable td,
-.historyTable th {
+  font: 0.85rem/1.4 ui-monospace, monospace;
   text-align: center;
-  border: 1px solid var(--border-color);
-  padding: 0;
-}
 
-.historyTable tbody tr {
-  cursor: pointer;
-}
+  :is(th, td) {
+    padding: 0.22rem 0.1rem;
+    border-block-end: 1px solid var(--border);
+  }
 
-.historyTable tbody tr:nth-child(odd) {
-  background: var(--active-color);
+  th {
+    color: var(--muted);
+    font: 600 0.75rem/1.4 system-ui, sans-serif;
+    padding-block: 0.45rem;
+  }
+
+  button {
+    min-inline-size: 1.65rem;
+    min-block-size: 1.65rem;
+    padding: 0.08rem 0.2rem;
+  }
 }
 
 .piece {
-  background-size: cover;
   display: inline-block;
-  width: 32px;
-  height: 32px;
+  flex: none;
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+  vertical-align: middle;
+  background-size: contain;
+  background-repeat: no-repeat;
+
+  &:global(.black) {
+    filter: drop-shadow(0 0 1px var(--muted));
+  }
 }
 
-.piece:global(.black) {
-  filter: drop-shadow(1px 1px 0 var(--border-color)) drop-shadow(-1px -1px 0 var(--border-color));
-}
-
-.noMoves {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
+.empty {
+  padding: 1rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .compactMoves {
   display: grid;
-  grid-template-columns: 50% 50%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+
+  li {
+    border-radius: 0.4rem;
+  }
+
+  :is(button, .coordinates) {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.15rem;
+    inline-size: 100%;
+    min-block-size: 2rem;
+    padding: 0.15rem 0.1rem;
+    font: 0.8rem/1.4 ui-monospace, monospace;
+    white-space: nowrap;
+  }
+
+  button {
+    background: transparent;
+  }
+
+  .piece {
+    inline-size: 1.05rem;
+    block-size: 1.05rem;
+  }
 }
 
-.compactMove {
-  border: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: monospace;
-  background: unset;
-  white-space: nowrap;
+.current {
+  background: var(--selected);
+  color: var(--accent);
 }
 
-.compactMove.canMove {
-  cursor: pointer;
-}
-
-.moves {
-  margin: 0 4px;
-}
-
-.row {
-  transition: background-color 250ms ease-in-out;
-}
-
-.currentMove {
-  background: var(--selected-color) !important;
-}
-
-.check {
-  outline: 1px solid yellow;
-}
-
-.mate {
-  outline: 1px solid red;
-}
+.check { box-shadow: inset 2px 0 #efd196; }
+.mate { box-shadow: inset 2px 0 var(--danger); }

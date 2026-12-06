@@ -1,76 +1,149 @@
-.appIcon {
-  display: inline-block;
-  height: 64px;
-  width: 64px;
-  background-image: url(../../assets/icon.svg);
-  background-size: contain;
-  background-repeat: no-repeat;
-  margin-right: 16px;
+.wrap {
+  min-block-size: 100dvh;
+  padding: clamp(1rem, 5vw, 3.5rem) max(1rem, calc((100% - 64rem) / 2));
+  background:
+    radial-gradient(ellipse at 38% 0%, #385049 0%, transparent 60%),
+    var(--page);
 }
 
 .header {
-  font-size: 28px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding-bottom: 16px;
-}
+  gap: clamp(0.75rem, 2.5vw, 1.45rem);
+  margin-block-end: clamp(1.4rem, 3vw, 2.2rem);
 
-.depthAlert {
-  margin-top: 32px !important;
-}
+  img {
+    inline-size: clamp(2.75rem, 7vw, 4.5rem);
+    block-size: auto;
+    padding: 0.35rem;
+    border: 1px solid #a7946b;
+    border-radius: 0.85rem;
+    background: var(--accent);
+  }
 
-.wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  background: var(--bg-lighter);
+  h1 {
+    margin-block-start: 0.2rem;
+    font: 600 clamp(1.8rem, 5vw, 3.25rem)/1.05 Georgia, serif;
+    text-wrap: balance;
+  }
 }
 
 .form {
-  width: 1100px;
-  padding: 16px 32px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-dark);
-  max-height: 95vh;
-  overflow-y: auto;
+  min-inline-size: 0;
+  padding: clamp(0.85rem, 2.5vw, 1.65rem);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.2rem);
+  background: var(--surface);
+  box-shadow: 0 1.5rem 4rem #0b110f66;
 }
 
-.sideButton {
-  background: transparent;
-  border: 1px solid var(--border-color);
-  border-radius: 2px;
-  margin-right: 8px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.sideButtonContent {
+.modes {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-block-end: 1.15rem;
+  padding-block-end: 1rem;
+  border-block-end: 1px solid var(--border);
+
+  > button {
+    font-weight: 650;
+  }
+}
+
+.setup,
+.loadGame {
+  display: grid;
+  gap: 1rem;
+}
+
+.setupGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.setupCard {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-inline-size: 0;
+  padding: clamp(0.75rem, 2vw, 1.15rem);
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--inset);
+}
+
+:is(.choices, .presets, .rangeLabel, .duration) {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 8px;
+  gap: 0.45rem;
 }
 
-.sideButton.active {
-  background: var(--active-color);
+.duration output {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.sideIcon {
-  width: 48px;
-  height: 48px;
-  margin-right: 8px;
-  background-size: cover;
-  background-position: center;
-  filter: drop-shadow(4px 4px 0 var(--border-color))
-    drop-shadow(-3px -3px 0 var(--border-color));
+.presets {
+  button {
+    min-block-size: 2rem;
+    padding: 0.18rem 0.5rem;
+    font-size: 0.85rem;
+  }
 }
 
-.timeControl {
-  display: flex;
+.rangeLabel {
+  justify-content: space-between;
+
+  label {
+    font-weight: 650;
+  }
+
+  output {
+    color: var(--accent);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-.timePicker {
-  width: available;
+.advancedFields,
+.saveSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.fen {
+  grid-column: 1 / -1;
+}
+
+.saveSummary {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--inset);
+
+  dt {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  dd {
+    font-weight: 650;
+  }
+}
+
+@media (width < 44rem) {
+  .setupGrid,
+  .advancedFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .modes > button {
+    padding-inline: 0.65rem;
+    font-size: 0.9rem;
+  }
 }

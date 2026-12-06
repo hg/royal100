@@ -1,9 +1,7 @@
-import React, { Fragment, useLayoutEffect, useReducer } from "react";
+import { useLayoutEffect, useReducer } from "react";
 import styles from "./index.module.css";
 import { Color } from "chessgroundx/types";
 import { Clock } from "../../../game/clock";
-import { Progress } from "antd";
-import { ProgressGradient } from "antd/lib/progress/progress";
 import { formatTime } from "../../../utils/time";
 
 interface Props {
@@ -11,32 +9,22 @@ interface Props {
   clock: Clock;
 }
 
-const progressGradient: ProgressGradient = {
-  from: "#e99910",
-  to: "#8fea62",
-};
-
 export function TimeClock({ color, clock }: Props) {
   const [, refresh] = useReducer((revision: number) => revision + 1, 0);
   useLayoutEffect(() => clock.subscribe(refresh), [clock]);
 
+  const side = color === "white" ? "Белые" : "Чёрные";
+  const remaining = clock.remainingMs;
   return (
-    <Fragment>
-      <div
-        className={`${styles.clock} ${
-          color === "white" ? styles.white : styles.black
-        }`}
-      >
-        {formatTime(clock.remainingMs)}
+    <div className={`${styles.clock} ${clock.isActive ? styles.active : ""}`}>
+      <div className={styles.side}>
+        <span className={`${styles.dot} ${styles[color]}`} aria-hidden="true" />
+        {side}
       </div>
-
-      <Progress
-        type="line"
-        percent={clock.remainingPct}
-        showInfo={false}
-        size="small"
-        strokeColor={progressGradient}
-      />
-    </Fragment>
+      <time className={styles.time} dateTime={`PT${Math.round(remaining / 1000)}S`}>
+        {formatTime(remaining)}
+      </time>
+      <progress max={100} value={clock.remainingPct} aria-label={`Оставшееся время: ${side}`} />
+    </div>
   );
 }

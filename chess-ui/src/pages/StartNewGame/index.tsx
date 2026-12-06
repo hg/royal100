@@ -1,95 +1,120 @@
-import { Button, Collapse, Descriptions, Form, notification, Tabs } from "antd";
-import React, {
-  ChangeEvent,
-  FC,
-  Fragment,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { appName } from "../../utils/consts";
-import styles from "./index.module.css";
-import { GameConfig, GameState, StateType } from "../../game/game";
-import { Settings } from "./Settings";
-import { AdvancedSettings } from "./AdvancedSettings";
-import { AiOutlineCloudUpload, AiOutlinePlusSquare } from "react-icons/ai";
-import { FaChessKing } from "react-icons/fa";
-import { FiSettings } from "react-icons/fi";
-import { StartGameButtons } from "./StartGameButtons";
-import { routes } from "../routes";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
+import { FaChessKing, FaChessQueen } from "react-icons/fa";
+import { FiFolder, FiPlus } from "react-icons/fi";
 import { navigate } from "wouter/use-hash-location";
-import {
-  parseState,
-  recoverCoronationTimeout,
-  SerializedClocks,
-  SerializedState,
-} from "../../game/state";
+import { GameConfig, GameState, OpponentType, StateType } from "../../game/game";
+import { parseState, recoverCoronationTimeout, SerializedClocks, SerializedState } from "../../game/state";
+import type { StateSetter } from "../../types";
+import { appName } from "../../utils/consts";
+import { randomColor, validateFen } from "../../utils/chess";
+import { notify } from "../../utils/notices";
 import { formatTime } from "../../utils/time";
-import { StateSetter } from "../../types";
+import { generate960 } from "../../utils/variants";
 import { formatGameResult } from "../ChessBoard/format";
+import { routes } from "../routes";
+import { AdvancedSettings } from "./AdvancedSettings";
+import { Settings, SideChoice } from "./Settings";
+import icon from "../../assets/icon.svg";
+import styles from "./index.module.css";
 
 interface Props {
   config: GameConfig;
   setConfig: StateSetter<GameConfig>;
+  onLoadState: (state?: SerializedState) => void;
 }
 
-const NewGame: FC<Props> = ({ config, setConfig }) => (
-  <Fragment>
-    <Settings config={config} setConfig={setConfig} />
+function NewGame({ config, setConfig }: Pick<Props, "config" | "setConfig">) {
+  const [side, setSide] = useState<SideChoice>(config.myColor);
+  const invalidFen = Boolean(config.fen && !validateFen(config.fen));
 
-    <Collapse>
-      <Collapse.Panel
-        key="advanced"
-        header="Дополнительные настройки"
-        extra={<FiSettings className="icon-collapse" />}
-      >
-        <AdvancedSettings config={config} setConfig={setConfig} />
-      </Collapse.Panel>
-    </Collapse>
+  useLayoutEffect(() => {
+    setConfig((previous) => ({ ...previous, fen: undefined }));
+  }, [setConfig]);
 
-    <StartGameButtons config={config} setConfig={setConfig} />
-  </Fragment>
-);
+  function startGame(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (invalidFen) return;
+
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const variant960 = submitter instanceof HTMLButtonElement && submitter.value === "960";
+    const myColor = config.opponent === OpponentType.Human ? "white" : side;
+    setConfig({
+      ...config,
+      fen: variant960 ? generate960() : config.fen,
+      myColor: myColor === "random" ? randomColor() : myColor,
+    });
+    navigate(routes.chess);
+  }
+
+  return (
+    <form className={styles.setup} onSubmit={startGame}>
+      <Settings config={config} setConfig={setConfig} side={side} setSide={setSide} />
+
+      <details className="disclosure">
+        <summary>Дополнительные настройки</summary>
+        <AdvancedSettings config={config} setConfig={setConfig} invalidFen={invalidFen} />
+      </details>
+
+      <div className="actions">
+        <button className="primary" disabled={invalidFen}>
+          <FaChessKing aria-hidden="true" /> Начать игру
+        </button>
+        <button value="960" disabled={invalidFen}>
+          <FaChessQueen aria-hidden="true" /> Начать игру (960)
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function stateToString(state: GameState) {
   if (state.state === StateType.Playing) {
     return "Игра не завершена";
   }
   const { message, reason } = formatGameResult(state);
-  return `${message}: ${reason}`;
+  return message ? `${message}: ${reason}` : "Игра приостановлена";
 }
 
 function formatSideTime(clock: SerializedClocks[keyof SerializedClocks]) {
-  return `${formatTime(clock.remaining)} /  ${formatTime(clock.total)}`;
+  return `${formatTime(clock.remaining)} / ${formatTime(clock.total)}`;
 }
 
-const ContinueGame: FC<Pick<StartProps, "onLoadState">> = ({ onLoadState }) => {
-  const fileRef = useRef<HTMLInputElement | null>(null);
+function ContinueGame({ onLoadState }: Pick<Props, "onLoadState">) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<SerializedState>();
 
-  async function onLoadSave(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.item(0);
-    if (!file || !file.name.endsWith(".royal100")) {
-      notification.error({ message: "Выберите файл с сохранением игры." });
+  async function onLoadSave(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    setState(undefined);
+    if (!file) return;
+    if (!file.name.endsWith(".royal100")) {
+      input.value = "";
+      notify("Выберите файл с сохранением игры.", { kind: "error" });
       return;
     }
-    const json = await file.text();
-    const state = parseState(json);
-    if (state) {
-      const recovered = recoverCoronationTimeout(state);
-      setState(recovered ?? state);
-      if (recovered) {
-        notification.info({
-          message: "Партия восстановлена до ошибочного хода",
-          description: "Время компьютера восстановлено по оставшемуся времени игрока.",
-        });
-      }
-    } else {
-      const input = fileRef.current;
-      if (input) {
-        input.value = "";
-      }
-      notification.error({ message: "Не удалось загрузить сохранённую игру." });
+
+    let saved: SerializedState | undefined;
+    try {
+      saved = parseState(await file.text());
+    } catch {
+      // Read errors are handled like invalid saves below.
+    }
+    if (fileRef.current !== input || input.files?.[0] !== file) return;
+
+    if (!saved) {
+      input.value = "";
+      notify("Не удалось загрузить сохранённую игру.", { kind: "error" });
+      return;
+    }
+
+    const recovered = recoverCoronationTimeout(saved);
+    setState(recovered ?? saved);
+    if (recovered) {
+      notify("Партия восстановлена до ошибочного хода", {
+        description: "Время компьютера восстановлено по оставшемуся времени игрока.",
+      });
     }
   }
 
@@ -101,93 +126,65 @@ const ContinueGame: FC<Pick<StartProps, "onLoadState">> = ({ onLoadState }) => {
   }
 
   return (
-    <Fragment>
-      <Form.Item label="Сохранённая игра">
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".royal100"
-          onChange={onLoadSave}
-        />
-      </Form.Item>
+    <div className={styles.loadGame}>
+      <div className="field">
+        <label htmlFor="saved-game">Сохранённая игра</label>
+        <input id="saved-game" ref={fileRef} type="file" accept=".royal100" onChange={onLoadSave} />
+        <small className="muted">Выберите файл .royal100</small>
+      </div>
 
       {state && (
-        <Form.Item>
-          <Descriptions bordered size="small">
-            <Descriptions.Item label="Результат" span={3}>
-              {stateToString(state.state)}
-            </Descriptions.Item>
-
-            <Descriptions.Item label="Всего полуходов">
-              {state.moves.length}
-            </Descriptions.Item>
-
-            <Descriptions.Item label="Время белых">
-              {formatSideTime(state.clocks.white)}
-            </Descriptions.Item>
-
-            <Descriptions.Item label="Время чёрных">
-              {formatSideTime(state.clocks.black)}
-            </Descriptions.Item>
-          </Descriptions>
-        </Form.Item>
+        <dl className={styles.saveSummary}>
+          <div><dt>Результат</dt><dd>{stateToString(state.state)}</dd></div>
+          <div><dt>Всего полуходов</dt><dd>{state.moves.length}</dd></div>
+          <div><dt>Время белых</dt><dd>{formatSideTime(state.clocks.white)}</dd></div>
+          <div><dt>Время чёрных</dt><dd>{formatSideTime(state.clocks.black)}</dd></div>
+        </dl>
       )}
 
-      <Button.Group size="large" className="footer">
-        <Button type="primary" disabled={!state} onClick={loadGame}>
-          <FaChessKing className="icon" /> Продолжить игру
-        </Button>
-      </Button.Group>
-    </Fragment>
+      <div className="actions">
+        <button type="button" className="primary" disabled={!state} onClick={loadGame}>
+          <FaChessKing aria-hidden="true" /> Продолжить игру
+        </button>
+      </div>
+    </div>
   );
-};
-
-interface StartProps extends Props {
-  onLoadState: (state?: SerializedState) => void;
 }
 
-export const StartNewGame: FC<StartProps> = ({
-  config,
-  setConfig,
-  onLoadState,
-}) => {
+export function StartNewGame({ config, setConfig, onLoadState }: Props) {
+  const [loadingSave, setLoadingSave] = useState(false);
+
   useLayoutEffect(() => {
     onLoadState(undefined);
   }, [onLoadState]);
 
   return (
-    <div className={styles.wrap}>
+    <main className={styles.wrap}>
+      <header className={styles.header}>
+        <img src={icon} width={64} height={64} alt="" />
+        <div>
+          <p className="eyebrow">Шахматы на доске 10 × 10</p>
+          <h1>{appName}</h1>
+        </div>
+      </header>
+
       <div className={styles.form}>
-        <header className={styles.header}>
-          <div className={styles.appIcon} />
-          {appName}
-        </header>
+        <div className={styles.modes} role="group" aria-label="Подготовка партии">
+          <button type="button" aria-pressed={!loadingSave} aria-controls="setup-game" onClick={() => setLoadingSave(false)}>
+            <FiPlus aria-hidden="true" /> Новая игра
+          </button>
+          <button type="button" aria-pressed={loadingSave} aria-controls="load-game" onClick={() => setLoadingSave(true)}>
+            <FiFolder aria-hidden="true" /> Продолжить игру
+          </button>
+        </div>
 
-        <Tabs centered type="card">
-          <Tabs.TabPane
-            key="new"
-            tab={
-              <>
-                <AiOutlinePlusSquare className="icon" /> Новая игра
-              </>
-            }
-          >
-            <NewGame config={config} setConfig={setConfig} />
-          </Tabs.TabPane>
-
-          <Tabs.TabPane
-            key="continue"
-            tab={
-              <>
-                <AiOutlineCloudUpload className="icon" />
-                Продолжить игру
-              </>
-            }
-          >
-            <ContinueGame onLoadState={onLoadState} />
-          </Tabs.TabPane>
-        </Tabs>
+        <div id="setup-game" hidden={loadingSave}>
+          <NewGame config={config} setConfig={setConfig} />
+        </div>
+        <div id="load-game" hidden={!loadingSave}>
+          <ContinueGame onLoadState={onLoadState} />
+        </div>
       </div>
-    </div>
+    </main>
   );
-};
+}

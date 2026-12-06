@@ -8,6 +8,7 @@ import { dimension } from "../../utils/consts";
 export function attachBoard(element: HTMLElement, game: Game, onError: (error: unknown) => void) {
   let attached = true;
   const ground = Chessground(element, {
+    fen: game.fen?.pieces ?? "10/10/10/10/10/10/10/10/10/10",
     geometry: dimension.dim10x10,
     variant: "chess",
     autoCastle: false,
@@ -15,6 +16,9 @@ export function attachBoard(element: HTMLElement, game: Game, onError: (error: u
     movable: { free: false, showDests: true, rookCastle: true },
     premovable: { enabled: false },
     events: {
+      insert() {
+        cloneAddressRows(element);
+      },
       move(from, to) {
         if (attached) {
           game.move(from, to).then(
@@ -79,10 +83,7 @@ export function attachBoard(element: HTMLElement, game: Game, onError: (error: u
   }
 
   const unsubscribe = game.subscribe(() => sync());
-  const redraw = () => {
-    ground.redrawAll();
-    cloneAddressRows(element);
-  };
+  const redraw = () => ground.redrawAll();
   const resizer = new ResizeObserver(redraw);
   resizer.observe(element);
   sync(true);

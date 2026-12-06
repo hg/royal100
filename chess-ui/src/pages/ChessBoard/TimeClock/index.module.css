@@ -1,18 +1,52 @@
 .clock {
-  font-size: 38px;
-  text-align: center;
-  border-radius: 2px;
-  font-family: monospace;
+  display: grid;
+  gap: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem;
+  background: var(--surface);
+
+  &.active {
+    border-color: #a7946b;
+    background: var(--selected);
+  }
+
+  progress {
+    appearance: none;
+    inline-size: 100%;
+    block-size: 0.35rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 1rem;
+    background: var(--border);
+    color: var(--accent);
+
+    &::-webkit-progress-bar { background: var(--border); }
+    &::-webkit-progress-value { background: var(--accent); }
+    &::-moz-progress-bar { background: var(--accent); }
+  }
 }
 
-.clock.white {
-  background: #dedede;
-  color: black;
-  border: 1px solid #080808;
+.side {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
-.clock.black {
-  background: black;
-  color: white;
-  border: 1px solid #aeaeae;
+.dot {
+  inline-size: 0.68rem;
+  block-size: 0.68rem;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+
+  &.white { background: #f6f1e7; }
+  &.black { background: #141514; }
+}
+
+.time {
+  font: 650 clamp(1.25rem, 5vw, 2rem)/1.25 ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }

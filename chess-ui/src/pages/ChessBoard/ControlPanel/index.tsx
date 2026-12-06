@@ -1,5 +1,4 @@
 import { Game } from "../../../game/game";
-import React from "react";
 import { TimeClock } from "../TimeClock";
 import styles from "./index.module.css";
 import { GameScore } from "./GameScore";
@@ -12,24 +11,24 @@ interface Props {
 
 export const ControlPanel = ({ game, onShowSettings }: Props) => (
   <div className={styles.panel}>
-    <div className={styles.clock}>
-      {game.clocks.used && (
+    {game.clocks.used && (
+      <div className={styles.topClock}>
         <TimeClock color={game.topColor} clock={game.clocks[game.topColor]} />
-      )}
-    </div>
+      </div>
+    )}
 
     <div className={styles.buttons}>
       <GameScore game={game} />
       <GameButtons game={game} onShowSettings={onShowSettings} />
     </div>
 
-    <div className={styles.clock}>
-      {game.clocks.used && (
+    {game.clocks.used && (
+      <div className={styles.bottomClock}>
         <TimeClock
           color={game.bottomColor}
           clock={game.clocks[game.bottomColor]}
         />
-      )}
-    </div>
+      </div>
+    )}
   </div>
 );

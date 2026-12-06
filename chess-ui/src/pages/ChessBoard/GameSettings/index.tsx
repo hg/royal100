@@ -1,14 +1,11 @@
-import React, { FC, useEffect, useLayoutEffect, useState } from "react";
-import { Button, Checkbox, Form, Radio, Slider } from "antd";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { localStore } from "../../../utils/store";
 import styles from "./index.module.css";
 import { BackgroundButton } from "./BackgroundButton";
 import { sound } from "../audio";
 import { StateSetter } from "../../../types";
-import { AiOutlineClose } from "react-icons/ai";
 
 interface Props {
-  onHide: () => void;
   value: Settings;
   onSet: (settings: Partial<Settings>) => void;
 }
@@ -64,85 +61,89 @@ export function useSettings(): [Settings, StateSetter<Settings>] {
   return [settings, setSettings];
 }
 
-export const GameSettings: FC<Props> = ({ onHide, value, onSet }) => (
-  <Form layout="vertical" className={styles.settingsForm}>
-    <h1>Настройки</h1>
+const backgrounds = [
+  ["brown", "Коричневый"],
+  ["gold", "Золото"],
+  ["wood", "Дерево"],
+  ["metal", "Металл"],
+  ["blue", "Синий"],
+  ["green", "Зелёный"],
+] as const;
 
-    <Form.Item label="Фон доски">
-      <div className={styles.imageBtns}>
-        <BackgroundButton onSet={onSet} type="brown" title="Корич." />
-        <BackgroundButton onSet={onSet} type="gold" title="Золото" />
-        <BackgroundButton onSet={onSet} type="wood" title="Дерево" />
-        <BackgroundButton onSet={onSet} type="metal" title="Металл" />
-        <BackgroundButton onSet={onSet} type="blue" title="Синий" />
-        <BackgroundButton onSet={onSet} type="green" title="Зелёный" />
+const pieceSets = [
+  ["royal", "Первый"],
+  ["default", "Второй"],
+  ["merida", "Третий"],
+] as const;
+
+export const GameSettings = ({ value, onSet }: Props) => (
+  <div className={styles.settings}>
+    <fieldset>
+      <legend>Фон доски</legend>
+      <div className={styles.previews}>
+        {backgrounds.map(([type, title]) => (
+          <BackgroundButton key={type} type={type} title={title} selected={value.background === type} onSet={onSet} />
+        ))}
       </div>
-    </Form.Item>
+    </fieldset>
 
-    <Form.Item label="Размер доски">
-      <Slider
-        value={value.boardMargin}
-        min={8}
-        max={256}
-        onChange={(boardMargin: number) => onSet({ boardMargin })}
-        reverse
+    <div className="field">
+      <label htmlFor="board-size">Размер доски</label>
+      <input
+        id="board-size"
+        type="range"
+        min={0}
+        max={248}
+        value={256 - value.boardMargin}
+        onChange={(event) => onSet({ boardMargin: 256 - event.currentTarget.valueAsNumber })}
       />
-    </Form.Item>
+    </div>
 
-    <Form.Item label="Набор фигур">
-      <div className={styles.imageBtns}>
-        <button
-          type="button"
-          onClick={() => onSet({ pieces: "royal" })}
-          className={`${styles.imageBtn} ${styles.royal}`}
-          title="Первый набор"
-        />
-        <button
-          type="button"
-          onClick={() => onSet({ pieces: "default" })}
-          className={`${styles.imageBtn} ${styles.default}`}
-          title="Второй набор"
-        />
-        <button
-          type="button"
-          onClick={() => onSet({ pieces: "merida" })}
-          className={`${styles.imageBtn} ${styles.merida}`}
-          title="Третий набор"
-        />
+    <fieldset>
+      <legend>Набор фигур</legend>
+      <div className={styles.previews}>
+        {pieceSets.map(([pieces, label]) => (
+          <label className={`choice ${styles.preview}`} key={pieces}>
+            <input type="radio" name="pieces" checked={value.pieces === pieces} onChange={() => onSet({ pieces })} />
+            <span className={`${styles.image} ${styles[pieces]}`} aria-hidden="true" />
+            {label}
+          </label>
+        ))}
       </div>
-    </Form.Item>
+    </fieldset>
 
-    <Form.Item label="Размер фигур">
-      <Slider
-        value={value.pieceScale}
+    <div className="field">
+      <label htmlFor="piece-size">Размер фигур</label>
+      <input
+        id="piece-size"
+        type="range"
         min={6}
         max={11}
         step={0.1}
-        onChange={(pieceScale: number) => onSet({ pieceScale })}
+        value={value.pieceScale}
+        onChange={(event) => onSet({ pieceScale: event.currentTarget.valueAsNumber })}
       />
-    </Form.Item>
+    </div>
 
-    <Form.Item label="Звук">
-      <Checkbox
+    <label className="check-label">
+      <input
+        type="checkbox"
         checked={value.sound}
-        onChange={(e) => onSet({ sound: e.target.checked })}
-      >
-        Включить звук
-      </Checkbox>
-    </Form.Item>
+        onChange={(event) => onSet({ sound: event.currentTarget.checked })}
+      />
+      Включить звук
+    </label>
 
-    <Form.Item label="История ходов">
-      <Radio.Group
+    <div className="field">
+      <label htmlFor="history-format">История ходов</label>
+      <select
+        id="history-format"
         value={value.history}
-        onChange={(e) => onSet({ history: e.target.value })}
+        onChange={(event) => onSet({ history: event.currentTarget.value as Settings["history"] })}
       >
-        <Radio value="detailed">Подробная запись</Radio>
-        <Radio value="compact">Компактная запись</Radio>
-      </Radio.Group>
-    </Form.Item>
-
-    <Button type="primary" block size="large" onClick={onHide}>
-      <AiOutlineClose className="icon" /> Закрыть
-    </Button>
-  </Form>
+        <option value="detailed">Подробная запись</option>
+        <option value="compact">Компактная запись</option>
+      </select>
+    </div>
+  </div>
 );

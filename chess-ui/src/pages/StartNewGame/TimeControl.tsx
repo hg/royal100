@@ -1,38 +1,59 @@
+import { formatTimeInput, parseTimeInput } from "../../utils/time";
 import styles from "./index.module.css";
-import { momentToSeconds, secondsToMoment } from "../../utils/time";
-import { FC, ReactNode } from "react";
-import { Button, Form, Input, TimePicker } from "antd";
+
+interface DurationProps {
+  id: string;
+  value?: number;
+  required?: boolean;
+  onChange: (value: number | undefined) => void;
+}
+
+export function DurationInput({ id, value, required, onChange }: DurationProps) {
+  const time = value === undefined ? "" : formatTimeInput(value);
+  const [hours, minutes, seconds] = time.split(":");
+  return (
+    <div className={styles.duration}>
+      <input
+        id={id}
+        type="time"
+        step={1}
+        min={required ? "00:00:01" : undefined}
+        required={required}
+        value={time}
+        onChange={(event) => onChange(parseTimeInput(event.currentTarget.value))}
+      />
+      {time && <output htmlFor={id}>{hours} ч {minutes} мин {seconds} с</output>}
+    </div>
+  );
+}
 
 export interface TimeRange {
   seconds: number;
   title: string;
 }
 
-interface Props {
-  title: ReactNode;
-  value: number;
-  onChange: (value: number) => void;
+interface Props extends DurationProps {
+  title: string;
   ranges: TimeRange[];
 }
 
-export const TimeControl: FC<Props> = ({ title, value, onChange, ranges }) => (
-  <Form.Item label={title} className={styles.timeControl}>
-    <Input.Group compact>
-      <TimePicker
-        showNow={false}
-        value={secondsToMoment(value)}
-        onChange={(time) => {
-          if (time) {
-            onChange(momentToSeconds(time));
-          }
-        }}
-        className={styles.timePicker}
-      />
-      {ranges.map((range) => (
-        <Button key={range.seconds} onClick={() => onChange(range.seconds)}>
-          {range.title}
-        </Button>
-      ))}
-    </Input.Group>
-  </Form.Item>
-);
+export function TimeControl({ id, title, value, onChange, required, ranges }: Props) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{title}</label>
+      <DurationInput id={id} value={value} required={required} onChange={onChange} />
+      <div className={styles.presets} role="group" aria-label={`${title}: готовые значения`}>
+        {ranges.map(({ seconds, title }) => (
+          <button
+            key={seconds}
+            type="button"
+            aria-pressed={value === seconds}
+            onClick={() => onChange(seconds)}
+          >
+            {title}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

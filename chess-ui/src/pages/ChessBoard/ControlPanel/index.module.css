@@ -1,43 +1,75 @@
 .panel {
-  height: 100%;
-  width: 100%;
-  overflow-y: hidden;
-}
+  display: grid;
+  gap: 0.7rem;
 
-.clock {
-  height: 20vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  &:has(.topClock) {
+    min-block-size: 100%;
+    grid-template-rows: auto 1fr auto;
+  }
 }
 
 .buttons {
-  height: calc(60vh - 32px);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
+  display: grid;
+  align-self: center;
+  gap: 0.45rem;
+  min-inline-size: 0;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 
-.buttons > * {
-  margin: 4px 0;
+  > button {
+    justify-content: start;
+    font-size: 0.875rem;
+    text-align: start;
+  }
 }
 
 .stat {
-  margin-bottom: 16px !important;
-  text-align: center;
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.45rem 0.65rem;
+
+  dt {
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  dd {
+    color: var(--accent);
+    font-size: 1.15rem;
+    font-weight: 650;
+  }
 }
 
 .keys {
-  padding: 4px 16px;
-  font-family: monospace;
-  transform: translateX(-50%);
   position: fixed;
-  font-size: 36px;
-  top: 50vh;
-  left: 50vw;
-  z-index: 1;
-  background: rgba(0, 0, 0, 0.65);
-  color: white;
+  z-index: 10;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  padding: 0.3rem 1rem;
+  border-radius: 0.4rem;
+  background: #0c1311db;
+  font: 2rem/1.4 ui-monospace, monospace;
   pointer-events: none;
-  border-radius: 4px;
+}
+
+@media (width < 43rem) {
+  .panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    &:has(.topClock) {
+      grid-template-rows: auto auto;
+    }
+  }
+
+  .buttons {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .topClock,
+  .bottomClock {
+    grid-row: 1;
+  }
 }

@@ -1,13 +1,7 @@
-import React, { Fragment, useState } from "react";
+import { Fragment, Suspense, useState } from "react";
 import { Route, Router } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
-import ruRu from "antd/lib/locale-provider/ru_RU";
-import { Alert, ConfigProvider } from "antd";
-import { FullScreenWrap } from "./components/FullScreenWrap";
-import { Spinner } from "./components/Spinner";
 import { ChessBoard } from "./pages/ChessBoard";
-import "moment/locale/ru";
-import moment from "moment";
 import { StartNewGame } from "./pages/StartNewGame";
 import { routes } from "./pages/routes";
 import { defaultConfig } from "./game/game";
@@ -16,37 +10,20 @@ import { useWasmCheck } from "./utils/wasm";
 import { SerializedState } from "./game/state";
 import { HotkeyContextProvider } from "./utils/hotkeys";
 
-moment.locale("ru");
-
 const suspenseFallback = (
-  <FullScreenWrap>
-    <Spinner loading />
-  </FullScreenWrap>
+  <div className="fullscreen-status" role="status">Загрузка…</div>
 );
 
 const WasmUnsupported = () => (
-  <div
-    style={{
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      height: "100vh",
-    }}
-  >
-    <Alert
-      showIcon
-      type="error"
-      message="Ваш браузер не поддерживается"
-      description={
-        <Fragment>
-          Перейдите на последнюю версию
-          <a href="https://firefox.com/"> Firefox </a>
-          или <a href="https://google.com/chrome/"> Chrome</a>.
-        </Fragment>
-      }
-    />
-  </div>
+  <main className="fullscreen-status">
+    <section className="notice error">
+      <strong>Ваш браузер не поддерживается</strong>
+      <p>
+        Перейдите на последнюю версию <a href="https://firefox.com/">Firefox</a>
+        {" или "}<a href="https://google.com/chrome/">Chrome</a>.
+      </p>
+    </section>
+  </main>
 );
 
 function AppRoutes() {
@@ -74,13 +51,11 @@ function AppRoutes() {
 }
 
 export const App = () => (
-  <ConfigProvider locale={ruRu}>
-    <Router hook={useHashLocation}>
-      <React.Suspense fallback={suspenseFallback}>
-        <HotkeyContextProvider>
-          <AppRoutes />
-        </HotkeyContextProvider>
-      </React.Suspense>
-    </Router>
-  </ConfigProvider>
+  <Router hook={useHashLocation}>
+    <Suspense fallback={suspenseFallback}>
+      <HotkeyContextProvider>
+        <AppRoutes />
+      </HotkeyContextProvider>
+    </Suspense>
+  </Router>
 );

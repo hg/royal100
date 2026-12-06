@@ -1,11 +1,12 @@
-import moment from "moment";
-
 export function saveFile(data: BlobPart) {
-  const name = moment().format("YYYY-MM-DD_HH-mm-ss");
+  const now = new Date();
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(pad).join("-");
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(pad).join("-");
   const blob = new Blob([data]);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `${name}.royal100`;
+  link.download = `${date}_${time}.royal100`;
   link.click();
-  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
 }

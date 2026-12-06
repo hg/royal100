@@ -1,23 +1,16 @@
-import React, { FC, Fragment } from "react";
-import { Tabs } from "antd";
-import { BsArrowsMove } from "react-icons/bs";
-import { FaChessKnight, FaKeyboard } from "react-icons/fa";
-import Text from "antd/lib/typography/Text";
+import { Fragment } from "react";
+import type { FC } from "react";
 import { hotkeys } from "../../../utils/hotkeys";
-
-const C: FC = ({ children }) => <Text code>{children}</Text>;
 
 const HelpKeyboardMoves: FC = () => (
   <Fragment>
-    <h2>Ходы с клавиатуры</h2>
-
     <p>Ходить фигурами можно с клавиатуры без использования мыши. Для этого:</p>
 
     <ol>
       <li>Дождитесь своего хода.</li>
       <li>
         Введите координаты целевой клетки, в которую желаете ходить.
-        Последовательность клавиш не играет роли: для клетки <C>e5</C>
+        Последовательность клавиш не играет роли: для клетки <code>e5</code>
         можно нажать как <kbd>e</kbd>
         <kbd>5</kbd>, так и <kbd>5</kbd>
         <kbd>e</kbd>.
@@ -41,14 +34,14 @@ const HelpKeyboardMoves: FC = () => (
     <h3>Примеры</h3>
 
     <p>
-      Вы хотите переместить фигуру <C>c3</C> в клетку <C>h8</C>, и в эту клетку
-      может ходить только <C>c3</C>. Вам нужно нажать <kbd>h</kbd>
+      Вы хотите переместить фигуру <code>c3</code> в клетку <code>h8</code>, и в эту клетку
+      может ходить только <code>c3</code>. Вам нужно нажать <kbd>h</kbd>
       <kbd>8</kbd>.
     </p>
 
     <p>
-      Вы хотите переместить фигуру <C>a3</C> в клетку <C>d6</C>, и в эту клетку
-      может ходить <C>a3</C> либо <C>j6</C>. Вам нужно нажать <kbd>d</kbd>
+      Вы хотите переместить фигуру <code>a3</code> в клетку <code>d6</code>, и в эту клетку
+      может ходить <code>a3</code> либо <code>j6</code>. Вам нужно нажать <kbd>d</kbd>
       <kbd>6</kbd>
       <kbd>a</kbd>
       <kbd>3</kbd>.
@@ -58,7 +51,6 @@ const HelpKeyboardMoves: FC = () => (
 
 const HelpHotkeys: FC = () => (
   <Fragment>
-    <h2>Горячие клавиши</h2>
     <p>
       Каждую кнопку на экране, содержащую значок клавиши (<kbd>K</kbd>), можно
       вызвать нажатием соответствующей клавиши на клавиатуре.
@@ -100,38 +92,20 @@ const HelpHotkeys: FC = () => (
 );
 
 export const ChessHelp: FC = () => (
-  <Tabs tabPosition="right">
-    <Tabs.TabPane
-      key="keyboard-moves"
-      tab={
-        <Fragment>
-          <BsArrowsMove className="icon-collapse" /> Ходы с клавиатуры
-        </Fragment>
-      }
-    >
+  <div className="disclosures">
+    <details className="disclosure" name="help" open>
+      <summary>Ходы с клавиатуры</summary>
       <HelpKeyboardMoves />
-    </Tabs.TabPane>
+    </details>
 
-    <Tabs.TabPane
-      key="hotkeys"
-      tab={
-        <Fragment>
-          <FaKeyboard className="icon-collapse" /> Горячие клавиши
-        </Fragment>
-      }
-    >
+    <details className="disclosure" name="help">
+      <summary>Горячие клавиши</summary>
       <HelpHotkeys />
-    </Tabs.TabPane>
+    </details>
 
-    <Tabs.TabPane
-      key="rules"
-      tab={
-        <Fragment>
-          <FaChessKnight className="icon" /> Правила игры
-        </Fragment>
-      }
-    >
-      Справки по правилам пока нет
-    </Tabs.TabPane>
-  </Tabs>
+    <details className="disclosure" name="help">
+      <summary>Правила игры</summary>
+      <p>Справки по правилам пока нет.</p>
+    </details>
+  </div>
 );

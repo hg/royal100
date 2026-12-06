@@ -1,7 +1,7 @@
 import { Game, GameConfig } from "../../game/game";
 import { MutableRefObject, useEffect, useReducer, useState } from "react";
 import { navigate } from "wouter/use-hash-location";
-import { notification } from "antd";
+import { notify } from "../../utils/notices";
 import { routes } from "../routes";
 import { SerializedState } from "../../game/state";
 import { onGameStateChanged } from "./endgame";
@@ -30,33 +30,32 @@ export function useGame(
     });
     const detach = attachBoard(board.current, game, (error) => {
       console.error(error);
-      notification.error({ message: "Не удалось сделать ход." });
+      notify("Не удалось сделать ход.", { kind: "error" });
     });
-    let active = true;
+    const session = new AbortController();
     let previousState = game.state;
     const unsubscribe = game.subscribe(() => {
       refresh();
       if (game.state !== previousState) {
         previousState = game.state;
-        onGameStateChanged(game);
+        onGameStateChanged(game, session.signal);
       }
     });
     setGame(game);
 
     const start = state ? game.restoreGame(state) : game.newGame(config);
     start.catch(() => {
-      if (active) {
-        notification.error({
-          message: state
-            ? "Не удалось восстановить игру."
-            : "Не удалось начать игру.",
-        });
+      if (!session.signal.aborted) {
+        notify(
+          state ? "Не удалось восстановить игру." : "Не удалось начать игру.",
+          { kind: "error" }
+        );
         navigate(routes.home);
       }
     });
 
     return () => {
-      active = false;
+      session.abort();
       unsubscribe();
       detach();
       game.dispose();

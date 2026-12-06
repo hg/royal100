@@ -1,6 +1,6 @@
 import { Game } from "../../../game/game";
 import { useCallback, useEffect, useState } from "react";
-import { notification } from "antd";
+import { notify } from "../../../utils/notices";
 import { useHotkey } from "../../../utils/hotkeys";
 import { addSquareKey, inputSquare, squareKeys } from "./squareInput";
 import type { SquareInput } from "./squareInput";
@@ -24,12 +24,12 @@ export function useKeyboardControl(game: Game) {
       let active = true;
       game.chooseSquare(square).then((result) => {
         if (active && result === "invalid") {
-          notification.error({ message: "Нет ходов в эту клетку" });
+          notify("Нет ходов в эту клетку", { kind: "error" });
         }
       }).catch((error) => {
         if (active) {
           console.error(error);
-          notification.error({ message: "Не удалось сделать ход." });
+          notify("Не удалось сделать ход.", { kind: "error" });
         }
       });
       const timer = setTimeout(() => setCombo({}), 500);

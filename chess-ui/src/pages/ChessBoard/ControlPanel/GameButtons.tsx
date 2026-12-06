@@ -1,5 +1,4 @@
 import { Game } from "../../../game/game";
-import { Button, message, Modal, notification, Popconfirm } from "antd";
 import {
   AiOutlineLeft,
   AiOutlineRight,
@@ -10,12 +9,13 @@ import { BiHelpCircle } from "react-icons/bi";
 import { FaChess, FaRegHandPeace } from "react-icons/fa";
 import { FiFlag, FiSettings } from "react-icons/fi";
 import { GiStopSign } from "react-icons/gi";
-import React, { FC, Fragment, useCallback } from "react";
+import { FC, Fragment, useCallback, useRef } from "react";
 import { navigate } from "wouter/use-hash-location";
 import { routes } from "../../routes";
 import { saveFile } from "../../../utils/file";
-import { confirmMsg } from "../../../utils/dialogs";
-import { hotkeys } from "../../../utils/hotkeys";
+import { Dialog } from "../../../components/Dialog";
+import { hotkeys, useHotkey } from "../../../utils/hotkeys";
+import { notify } from "../../../utils/notices";
 import styles from "./index.module.css";
 import { useKeyboardControl } from "./keyboard";
 import { Hotkey } from "../../../components/Hotkey";
@@ -29,22 +29,36 @@ interface ButtonsProps extends Props {
   onShowSettings: () => void;
 }
 
-const resignMsg = "Вы действительно хотите сдаться?";
-
 const Resign: FC<Props> = ({ game }) => {
-  const confirmResignation = useCallback(
-    () => confirmMsg(resignMsg).then(game.resign, () => undefined),
-    [game]
-  );
+  const dialog = useRef<HTMLDialogElement>(null);
+  const open = useCallback(() => {
+    if (dialog.current) {
+      dialog.current.returnValue = "";
+      dialog.current.showModal();
+    }
+  }, []);
 
   return (
-    <Popconfirm title={resignMsg} onConfirm={game.resign}>
-      <Button size="large" block>
-        <Hotkey hotkey={hotkeys.resign} action={confirmResignation}>
-          <FiFlag className="icon" /> Сдаться
+    <>
+      <button type="button" onClick={open}>
+        <Hotkey hotkey={hotkeys.resign} action={open}>
+          <FiFlag aria-hidden="true" /> Сдаться
         </Hotkey>
-      </Button>
-    </Popconfirm>
+      </button>
+      <Dialog
+        ref={dialog}
+        heading="Сдаться?"
+        onClose={(event) => {
+          if (event.currentTarget.returnValue === "resign") game.resign();
+        }}
+      >
+        <p>Вы действительно хотите сдаться?</p>
+        <form method="dialog" className="actions dialog-actions">
+          <button value="cancel">Отмена</button>
+          <button value="resign" className="danger">Сдаться</button>
+        </form>
+      </Dialog>
+    </>
   );
 };
 
@@ -53,7 +67,7 @@ function WaitingModeButtons({ game }: Props) {
     if (game.canOfferDraw) {
       const success = await game.offerDraw();
       if (game.isPlaying && !success) {
-        Modal.error({ title: "Компьютер отказался принимать ничью." });
+        notify("Компьютер отказался принимать ничью.", { kind: "error" });
       }
     }
   }, [game]);
@@ -67,49 +81,49 @@ function WaitingModeButtons({ game }: Props) {
       return;
     }
     if (!move) {
-      message.error({ content: "Хороших ходов нет" });
+      notify("Хороших ходов нет", { kind: "error" });
     } else {
-      notification.info({ message: `Попробуйте ${formatMove(move.from)}—${formatMove(move.to)}` });
+      notify(`Попробуйте ${formatMove(move.from)}—${formatMove(move.to)}`);
     }
   }, [game]);
 
   return (
     <Fragment>
       {game.canMove && (
-        <Button size="large" type="primary" block onClick={getHint}>
+        <button type="button" className="primary" onClick={getHint}>
           <Hotkey hotkey={hotkeys.hint} action={getHint}>
-            <BiHelpCircle className="icon" /> Подсказка
+            <BiHelpCircle aria-hidden="true" /> Подсказка
           </Hotkey>
-        </Button>
+        </button>
       )}
 
       {game.canUndoLastMove && (
-        <Button size="large" block onClick={game.undoLastMove}>
+        <button type="button" onClick={game.undoLastMove}>
           <Hotkey hotkey={hotkeys.undoMove} action={game.undoLastMove}>
-            <AiOutlineRollback className="icon" /> Отменить ход
+            <AiOutlineRollback aria-hidden="true" /> Отменить ход
           </Hotkey>
-        </Button>
+        </button>
       )}
 
       <Resign game={game} />
 
       {game.canOfferDraw && (
-        <Button size="large" block onClick={askForDraw}>
+        <button type="button" onClick={askForDraw}>
           <Hotkey hotkey={hotkeys.offerDraw} action={askForDraw}>
-            <FaRegHandPeace className="icon" /> Предложить ничью
+            <FaRegHandPeace aria-hidden="true" /> Предложить ничью
           </Hotkey>
-        </Button>
+        </button>
       )}
     </Fragment>
   );
 }
 
 const ThinkingButtons = ({ game }: Props) => (
-  <Button size="large" block danger onClick={game.stopThinking}>
+  <button type="button" className="danger" onClick={game.stopThinking}>
     <Hotkey hotkey={hotkeys.stopThinking} action={game.stopThinking}>
-      <GiStopSign className="icon" /> Остановить поиск
+      <GiStopSign aria-hidden="true" /> Остановить поиск
     </Hotkey>
-  </Button>
+  </button>
 );
 
 const ActiveGameButtons = ({ game }: Props) =>
@@ -126,11 +140,11 @@ async function save(game: Game) {
   game.stop();
   navigate(routes.home, { replace: true });
 
-  notification.success({
-    message: "Игра сохранена",
+  notify("Игра сохранена", {
+    kind: "success",
     description:
       "Загрузите сохранение на главном экране, чтобы продолжить игру.",
-    duration: 10,
+    duration: 10000,
   });
 }
 
@@ -148,33 +162,31 @@ function NonPlayingButtons({ game }: Props) {
 
   return (
     <Fragment>
-      <Button size="large" block onClick={newGame}>
+      <button type="button" onClick={newGame}>
         <Hotkey hotkey={hotkeys.newGame} action={newGame}>
-          <FaChess className="icon" /> Новая партия
+          <FaChess aria-hidden="true" /> Новая партия
         </Hotkey>
-      </Button>
+      </button>
 
-      <Button
-        size="large"
-        block
+      <button
+        type="button"
         onClick={prevMove}
         disabled={!game.canUndo(current - 1)}
       >
         <Hotkey hotkey={hotkeys.prevMove} action={prevMove} title="←">
-          <AiOutlineLeft className="icon" /> Предыдущий ход
+          <AiOutlineLeft aria-hidden="true" /> Предыдущий ход
         </Hotkey>
-      </Button>
+      </button>
 
-      <Button
-        size="large"
-        block
+      <button
+        type="button"
         onClick={nextMove}
         disabled={!game.canUndo(current + 1)}
       >
         <Hotkey hotkey={hotkeys.nextMove} action={nextMove} title="→">
-          <AiOutlineRight className="icon" /> Следующий ход
+          <AiOutlineRight aria-hidden="true" /> Следующий ход
         </Hotkey>
-      </Button>
+      </button>
     </Fragment>
   );
 }
@@ -191,18 +203,18 @@ export function GameButtons({ game, onShowSettings }: ButtonsProps) {
         <NonPlayingButtons game={game} />
       )}
 
-      <Button size="large" block onClick={onShowSettings}>
+      <button type="button" onClick={onShowSettings}>
         <Hotkey hotkey={hotkeys.settings} action={onShowSettings}>
-          <FiSettings className="icon" /> Настройки
+          <FiSettings aria-hidden="true" /> Настройки
         </Hotkey>
-      </Button>
+      </button>
 
       {game.isReady && (
-        <Button size="large" block onClick={saveGame}>
+        <button type="button" onClick={saveGame}>
           <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
-            <AiOutlineSave className="icon" /> Отложить игру
+            <AiOutlineSave aria-hidden="true" /> Отложить игру
           </Hotkey>
-        </Button>
+        </button>
       )}
 
       {combo.file || combo.rank ? (

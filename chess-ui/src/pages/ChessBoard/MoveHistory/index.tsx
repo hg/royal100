@@ -1,13 +1,10 @@
-import styles from "./index.module.css";
-import { AiOutlineArrowDown } from "react-icons/ai";
-import { BsArrowUpRight } from "react-icons/bs";
-import { FaChessKnight } from "react-icons/fa";
-import { HiOutlineRefresh } from "react-icons/hi";
-import React, { FC, Ref, useEffect, useRef } from "react";
-import { Move } from "../../../game/game";
-import { Button, Empty, notification } from "antd";
+import { useEffect, useRef } from "react";
+import { FiCopy } from "react-icons/fi";
+import type { Color, Role } from "chessgroundx/types";
+import type { Move } from "../../../game/game";
+import { notify } from "../../../utils/notices";
 import { formatMove } from "./util";
-import { Color, Role } from "chessgroundx/types";
+import styles from "./index.module.css";
 
 interface Props {
   detailed: boolean;
@@ -17,180 +14,136 @@ interface Props {
   setMove: (moveNumber: number) => void;
 }
 
-function copyFen(num: number, fen: string) {
-  notification.success({
-    message: `Нотация хода №${num + 1} скопирована в буфер обмена`,
-  });
-  navigator.clipboard.writeText(fen);
+async function copyFen(number: number, fen: string) {
+  try {
+    await navigator.clipboard.writeText(fen);
+    notify(`Нотация хода №${number} скопирована в буфер обмена`, { kind: "success" });
+  } catch {
+    notify("Не удалось скопировать позицию.", { kind: "error" });
+  }
 }
 
-const TableHeader = () => (
-  <thead>
-    <tr>
-      <th title="Номер полухода">№</th>
-      <th title="Фигура">
-        <FaChessKnight />
-      </th>
-      <th title="Из позиции">
-        <BsArrowUpRight />
-      </th>
-      <th title="В позицию">
-        <AiOutlineArrowDown />
-      </th>
-      <th title="Взятие">
-        <HiOutlineRefresh />
-      </th>
-    </tr>
-  </thead>
-);
-
-interface RowProps {
+interface MoveProps {
   move: Move;
-  num: number;
-  isLast: boolean;
-  isCurrent: boolean;
-  setMove?: () => void;
+  number: number;
+  current: boolean;
+  onSelect?: () => void;
 }
 
-function useScrolling(isLast: boolean) {
-  const ref = useRef<Element | null>(null);
-
+function useScrollToMove<T extends HTMLElement>(current: boolean) {
+  const ref = useRef<T>(null);
   useEffect(() => {
-    if (isLast) {
-      ref.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [isLast]);
+    if (!current || !ref.current) return;
+    const scroller = ref.current.closest(`.${styles.scroll}`);
+    if (!scroller) return;
 
+    const move = ref.current.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    if (move.top < viewport.top) {
+      scroller.scrollTop += move.top - viewport.top;
+    } else if (move.bottom > viewport.bottom) {
+      scroller.scrollTop += move.bottom - viewport.bottom;
+    }
+  }, [current]);
   return ref;
 }
 
-const TableRow: FC<RowProps> = ({ move, num, setMove, isLast, isCurrent }) => {
-  const ref = useScrolling(isCurrent || isLast);
+const MovePiece = ({ role, color }: { role: Role; color: Color }) => (
+  <span className={`${role} ${color} ${styles.piece}`} aria-hidden="true" />
+);
+
+function moveClass(move: Move, current: boolean) {
+  return `${current ? styles.current : ""} ${move.mate ? styles.mate : move.check ? styles.check : ""}`;
+}
+
+function TableRow({ move, number, current, onSelect }: MoveProps) {
+  const ref = useScrollToMove<HTMLTableRowElement>(current);
 
   return (
-    <tr
-      ref={ref as Ref<HTMLTableRowElement>}
-      title="Скопировать позицию в нотации FEN"
-      role="button"
-      onClick={() => copyFen(num, move.fen)}
-      className={`${styles.row} ${isCurrent ? styles.currentMove : ""} ${
-        move.check && styles.check
-      } ${move.mate && styles.mate}`}
-    >
+    <tr ref={ref} aria-current={current || undefined} className={moveClass(move, current)}>
       <td>
-        {setMove ? (
-          <Button
-            size="small"
-            type="primary"
-            title="Вернуться к ходу"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMove();
-            }}
-          >
-            {num + 1}
-          </Button>
-        ) : (
-          num + 1
-        )}
+        {onSelect ? (
+          <button type="button" title={`Вернуться к ходу №${number}`} onClick={onSelect}>
+            {number}
+          </button>
+        ) : number}
       </td>
-      <td>
-        <MovePiece role={move.piece?.role} color={move.color} />
-      </td>
+      <td><MovePiece role={move.piece.role} color={move.color} /></td>
       <td>{formatMove(move.from)}</td>
       <td>{formatMove(move.to)}</td>
       <td>
-        {move.captured ? (
-          <MovePiece role={move.captured.role} color={move.captured.color} />
-        ) : (
-          "—"
-        )}
+        {move.captured ? <MovePiece role={move.captured.role} color={move.captured.color} /> : "—"}
+      </td>
+      <td>
+        <button
+          type="button"
+          aria-label={`Скопировать FEN хода №${number}`}
+          title="Скопировать позицию (FEN)"
+          onClick={() => copyFen(number, move.fen)}
+        >
+          <FiCopy aria-hidden="true" />
+        </button>
       </td>
     </tr>
   );
-};
+}
 
-const NoMovesPlaceholder = () => (
-  <div className={styles.noMoves}>
-    <Empty description="Ходов пока нет." />
-  </div>
-);
+function CompactMove({ move, number, current, onSelect }: MoveProps) {
+  const ref = useScrollToMove<HTMLLIElement>(current);
+  const coordinates = `${formatMove(move.from)}–${formatMove(move.to)}`;
+  const content = (
+    <>
+      <MovePiece role={move.piece.role} color={move.color} />
+      {coordinates}
+      {move.captured && <MovePiece role={move.captured.role} color={move.captured.color} />}
+    </>
+  );
+  return (
+    <li ref={ref} aria-current={current || undefined} className={moveClass(move, current)}>
+      {onSelect ? (
+        <button type="button" title={`Вернуться к ходу №${number}`} onClick={onSelect}>{content}</button>
+      ) : (
+        <span className={styles.coordinates}>{content}</span>
+      )}
+    </li>
+  );
+}
 
-const MovePiece: FC<{ role?: Role; color: Color }> = ({ role, color }) => (
-  <div className={`${role} ${color} ${styles.piece}`} />
-);
+export function MoveHistory({ moves, canMove, setMove, current, detailed }: Props) {
+  if (!moves.length) {
+    return <p className={styles.empty}>Ходов пока нет</p>;
+  }
 
-const CompactMove: FC<{
-  move: Move;
-  isLast: boolean;
-  setMove?: () => void;
-}> = ({ move, isLast, setMove }) => {
-  const ref = useScrolling(isLast);
+  const MoveEntry = detailed ? TableRow : CompactMove;
+  const entries = moves.map((move, index) => (
+    <MoveEntry
+      key={index}
+      move={move}
+      number={index + 1}
+      current={index === (current ?? moves.length - 1)}
+      onSelect={canMove(index) ? () => setMove(index) : undefined}
+    />
+  ));
 
   return (
-    <button
-      className={`${styles.compactMove} ${setMove && styles.canMove} ${
-        move.check && styles.check
-      } ${move.mate && styles.mate}`}
-      ref={ref as Ref<HTMLButtonElement>}
-      title={setMove && "Вернуться к ходу"}
-      onClick={setMove}
-    >
-      <MovePiece role={move.piece.role} color={move.color} />
-      <span className={styles.moves}>
-        {formatMove(move.from)} {formatMove(move.to)}
-      </span>
-      {move.captured && (
-        <MovePiece role={move.captured.role} color={move.captured.color} />
+    <div className={styles.scroll}>
+      {detailed ? (
+        <table className={styles.historyTable}>
+          <thead>
+            <tr>
+              <th scope="col" title="Номер полухода">№</th>
+              <th scope="col" abbr="Фигура">Фиг.</th>
+              <th scope="col">Из</th>
+              <th scope="col">В</th>
+              <th scope="col" abbr="Взятие">Вз.</th>
+              <th scope="col">FEN</th>
+            </tr>
+          </thead>
+          <tbody>{entries}</tbody>
+        </table>
+      ) : (
+        <ol className={styles.compactMoves}>{entries}</ol>
       )}
-    </button>
+    </div>
   );
-};
-
-export const CompactMoveHistory = ({ moves, canMove, setMove }: Props) => (
-  <div className={styles.compactMoves}>
-    {moves.map((move, index) => (
-      <CompactMove
-        key={index}
-        move={move}
-        isLast={index === moves.length - 1}
-        setMove={canMove(index) ? () => setMove(index) : undefined}
-      />
-    ))}
-  </div>
-);
-
-export const DetailedMoveHistory = ({
-  moves,
-  canMove,
-  setMove,
-  current,
-}: Props) => (
-  <table className={styles.historyTable}>
-    <TableHeader />
-
-    <tbody>
-      {moves.map((move, index) => (
-        <TableRow
-          key={index}
-          num={index}
-          move={move}
-          isCurrent={index === current}
-          isLast={index === moves.length - 1}
-          setMove={canMove(index) ? () => setMove(index) : undefined}
-        />
-      ))}
-    </tbody>
-  </table>
-);
-
-export const MoveHistory = (props: Props) =>
-  props.moves.length ? (
-    props.detailed ? (
-      <DetailedMoveHistory {...props} />
-    ) : (
-      <CompactMoveHistory {...props} />
-    )
-  ) : (
-    <NoMovesPlaceholder />
-  );
+}

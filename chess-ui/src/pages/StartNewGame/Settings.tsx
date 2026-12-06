@@ -1,185 +1,192 @@
-import { Alert, Form, Radio, Slider } from "antd";
-import { formLayout } from "../../utils/forms";
-import { depth } from "../../utils/consts";
-import styles from "./index.module.css";
-import React, { FC, Fragment, useLayoutEffect } from "react";
-import { GameConfig, OpponentType } from "../../game/game";
-import { SliderMarks } from "antd/lib/slider";
+import { useState } from "react";
 import { BiBot } from "react-icons/bi";
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
-import { ImHourGlass } from "react-icons/im";
 import { IoIosPerson } from "react-icons/io";
-import { ToggleButton } from "./ToggleButton";
-import { TimeControl, TimeRange } from "./TimeControl";
-import { StateSetter } from "../../types";
+import { GameConfig, OpponentType } from "../../game/game";
+import type { StateSetter } from "../../types";
+import { depth } from "../../utils/consts";
+import { TimeControl } from "./TimeControl";
+import type { TimeRange } from "./TimeControl";
+import styles from "./index.module.css";
+
+export type SideChoice = GameConfig["myColor"] | "random";
 
 interface Props {
   config: GameConfig;
   setConfig: StateSetter<GameConfig>;
+  side: SideChoice;
+  setSide: (side: SideChoice) => void;
 }
 
-const depthMarks: SliderMarks = {
-  [depth.max + 1]: <ImHourGlass />,
-  [depth.novice]: "новичок",
-  [depth.amateur]: "любитель",
-  [depth.master]: "мастер",
-  [depth.grandmaster]: "гроссмейстер",
-  [depth.champion]: "чемпион",
-};
-
-const DepthSetting: FC<Props> = ({ config, setConfig }) => (
-  <Form.Item
-    label={`Уровень ${
-      config.opponent === OpponentType.Computer ? "игры" : "подсказок"
-    } компьютера`}
-  >
-    <Slider
-      min={depth.min}
-      max={depth.max + 1}
-      value={config.depth}
-      onChange={(depth: number) => {
-        setConfig({ ...config, depth });
-      }}
-      marks={depthMarks}
-    />
-
-    {config.depth > depth.max && (
-      <Alert
-        type="info"
-        showIcon
-        message="Глубина поиска ходов ограничена только временем."
-        className={styles.depthAlert}
-      />
-    )}
-  </Form.Item>
-);
+const levels = [
+  [depth.champion, "чемпион"],
+  [depth.grandmaster, "гроссмейстер"],
+  [depth.master, "мастер"],
+  [depth.amateur, "любитель"],
+  [depth.min, "новичок"],
+] as const;
 
 const totalRanges: TimeRange[] = [
-  { seconds: 5 * 60, title: "5 минут" },
-  { seconds: 10 * 60, title: "10 минут" },
-  { seconds: 15 * 60, title: "15 минут" },
-  { seconds: 30 * 60, title: "полчаса" },
-  { seconds: 60 * 60, title: "час" },
-  { seconds: 180 * 60, title: "три часа" },
+  { seconds: 5 * 60, title: "5 мин" },
+  { seconds: 10 * 60, title: "10 мин" },
+  { seconds: 15 * 60, title: "15 мин" },
+  { seconds: 30 * 60, title: "30 мин" },
+  { seconds: 60 * 60, title: "1 ч" },
+  { seconds: 180 * 60, title: "3 ч" },
 ];
 
 const plyRanges: TimeRange[] = [
-  { seconds: 0, title: "нет" },
-  { seconds: 5, title: "5 секунд" },
-  { seconds: 10, title: "10 секунд" },
-  { seconds: 15, title: "15 секунд" },
-  { seconds: 20, title: "20 секунд" },
-  { seconds: 30, title: "30 секунд" },
-  { seconds: 60, title: "минута" },
+  { seconds: 0, title: "Нет" },
+  { seconds: 5, title: "5 с" },
+  { seconds: 10, title: "10 с" },
+  { seconds: 15, title: "15 с" },
+  { seconds: 20, title: "20 с" },
+  { seconds: 30, title: "30 с" },
+  { seconds: 60, title: "1 мин" },
 ];
 
-const TimeControlMode: FC<Props> = ({ config, setConfig }) => (
-  <Form.Item label="Контроль времени">
-    <Radio.Group
-      value={config.totalTime === 0}
-      onChange={(e) =>
-        setConfig({ ...config, totalTime: e.target.value ? 0 : 600 })
-      }
-    >
-      <Radio value={false}>По часам</Radio>
-      <Radio value={true}>Без ограничений</Radio>
-    </Radio.Group>
-  </Form.Item>
-);
+const sides = [
+  ["white", "Белыми"],
+  ["black", "Чёрными"],
+  ["random", "Случайными"],
+] as const;
 
-const TimeSetting: FC<Props> = ({ config, setConfig }) => (
-  <Fragment>
-    <TimeControlMode config={config} setConfig={setConfig} />
-
-    {config.totalTime > 0 && (
-      <Fragment>
-        <TimeControl
-          title="Время ходов стороны"
-          value={config.totalTime}
-          onChange={(totalTime) => setConfig({ ...config, totalTime })}
-          ranges={totalRanges}
-        />
-        <TimeControl
-          title="Добавление времени после хода"
-          value={config.plyIncrement}
-          onChange={(plyIncrement) => setConfig({ ...config, plyIncrement })}
-          ranges={plyRanges}
-        />
-      </Fragment>
-    )}
-  </Fragment>
-);
-
-const OpponentSetting: FC<Props> = ({ config, setConfig }) => (
-  <Form.Item label="Противник">
-    <ToggleButton
-      config={config}
-      setConfig={setConfig}
-      configKey="opponent"
-      value={OpponentType.Computer}
-      icon={<BiBot className={styles.sideIcon} />}
-      title="Играть c компьютером"
-    />
-    <ToggleButton
-      config={config}
-      setConfig={setConfig}
-      configKey="opponent"
-      value={OpponentType.Human}
-      icon={<IoIosPerson className={styles.sideIcon} />}
-      title="Играть с другом"
-    />
-  </Form.Item>
-);
-
-const SideSetting: FC<Props> = ({ config, setConfig }) => (
-  <Form.Item label="Играть" className="board-wrap default">
-    <ToggleButton
-      config={config}
-      setConfig={setConfig}
-      configKey="myColor"
-      value="white"
-      icon={<div className={`${styles.sideIcon} q-piece white`} />}
-      title="Белыми"
-    />
-    <ToggleButton
-      config={config}
-      setConfig={setConfig}
-      configKey="myColor"
-      value="black"
-      icon={<div className={`${styles.sideIcon} q-piece black`} />}
-      title="Чёрными"
-    />
-    <ToggleButton
-      config={config}
-      setConfig={setConfig}
-      configKey="myColor"
-      value={undefined}
-      icon={<GiPerspectiveDiceSixFacesRandom className={styles.sideIcon} />}
-      title="Случайными"
-    />
-  </Form.Item>
-);
-
-export const Settings: FC<Props> = ({ config, setConfig }) => {
-  useLayoutEffect(() => {
-    setConfig((prev) => ({ ...prev, fen: undefined }));
-  }, [setConfig]);
-
-  useLayoutEffect(() => {
-    if (config.opponent === OpponentType.Human) {
-      setConfig((prev) => ({ ...prev, myColor: "white" }));
-    }
-  }, [config.opponent, setConfig]);
+export function Settings({ config, setConfig, side, setSide }: Props) {
+  const computer = config.opponent === OpponentType.Computer;
+  const timed = config.totalTime > 0;
+  const [totalTime, setTotalTime] = useState<number | undefined>(config.totalTime);
+  const unlimitedDepth = config.depth > depth.max;
+  const level = levels.find(([minimum]) => config.depth >= minimum)?.[1];
 
   return (
-    <Form {...formLayout}>
-      <OpponentSetting config={config} setConfig={setConfig} />
-      <DepthSetting config={config} setConfig={setConfig} />
-      <TimeSetting config={config} setConfig={setConfig} />
+    <div className={styles.setupGrid}>
+      <section className={styles.setupCard} aria-label="Игроки">
+        <fieldset>
+          <legend>Противник</legend>
+          <div className={styles.choices}>
+            <label className="choice">
+              <input
+                type="radio"
+                name="opponent"
+                checked={computer}
+                onChange={() => setConfig({ ...config, opponent: OpponentType.Computer })}
+              />
+              <BiBot aria-hidden="true" /> Компьютер
+            </label>
+            <label className="choice">
+              <input
+                type="radio"
+                name="opponent"
+                checked={!computer}
+                onChange={() => setConfig({ ...config, opponent: OpponentType.Human })}
+              />
+              <IoIosPerson aria-hidden="true" /> Друг
+            </label>
+          </div>
+        </fieldset>
 
-      {config.opponent === OpponentType.Computer && (
-        <SideSetting config={config} setConfig={setConfig} />
-      )}
-    </Form>
+        {computer && (
+          <fieldset>
+            <legend>Играть</legend>
+            <div className={`${styles.choices} board-wrap default`}>
+              {sides.map(([value, label]) => (
+                <label className="choice" key={value}>
+                  <input
+                    type="radio"
+                    name="side"
+                    checked={side === value}
+                    onChange={() => setSide(value)}
+                  />
+                  {value === "random" ? (
+                    <GiPerspectiveDiceSixFacesRandom aria-hidden="true" />
+                  ) : (
+                    <span className={`piece-preview q-piece ${value}`} aria-hidden="true" />
+                  )}
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        <div className="field">
+          <div className={styles.rangeLabel}>
+            <label htmlFor="depth">Уровень {computer ? "игры" : "подсказок"}</label>
+            <output htmlFor="depth">
+              {unlimitedDepth ? "Без ограничения" : `${config.depth} · ${level}`}
+            </output>
+          </div>
+          <input
+            id="depth"
+            type="range"
+            list="depth-levels"
+            min={depth.min}
+            max={depth.max + 1}
+            value={config.depth}
+            aria-valuetext={unlimitedDepth ? "Без ограничения" : `${config.depth}, ${level}`}
+            onChange={(event) => setConfig({ ...config, depth: event.currentTarget.valueAsNumber })}
+          />
+          <datalist id="depth-levels">
+            {[depth.novice, depth.amateur, depth.master, depth.grandmaster, depth.champion, depth.max + 1]
+              .map((value) => <option key={value} value={value} />)}
+          </datalist>
+          {unlimitedDepth && (
+            <p className="muted">Глубина поиска ходов ограничена только временем.</p>
+          )}
+        </div>
+      </section>
+
+      <section className={styles.setupCard} aria-label="Часы">
+        <fieldset>
+          <legend>Контроль времени</legend>
+          <div className={styles.choices}>
+            <label className="choice">
+              <input
+                type="radio"
+                name="timing"
+                checked={timed}
+                onChange={() => {
+                  setTotalTime(600);
+                  setConfig({ ...config, totalTime: 600 });
+                }}
+              />
+              По часам
+            </label>
+            <label className="choice">
+              <input
+                type="radio"
+                name="timing"
+                checked={!timed}
+                onChange={() => setConfig({ ...config, totalTime: 0 })}
+              />
+              Без ограничений
+            </label>
+          </div>
+        </fieldset>
+
+        {timed && (
+          <>
+            <TimeControl
+              id="total-time"
+              title="Время на сторону"
+              value={totalTime}
+              required
+              onChange={(totalTime) => {
+                setTotalTime(totalTime);
+                if (totalTime) setConfig({ ...config, totalTime });
+              }}
+              ranges={totalRanges}
+            />
+            <TimeControl
+              id="ply-increment"
+              title="Добавление времени после хода"
+              value={config.plyIncrement}
+              onChange={(plyIncrement) => setConfig({ ...config, plyIncrement: plyIncrement ?? 0 })}
+              ranges={plyRanges}
+            />
+          </>
+        )}
+      </section>
+    </div>
   );
-};
+}

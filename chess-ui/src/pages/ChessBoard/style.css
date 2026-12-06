@@ -192,14 +192,13 @@ cg-board piece.fading {
   position: absolute;
   display: flex;
   pointer-events: none;
-  opacity: 0.8;
-  font-size: 0.85em;
-  font-weight: bold;
+  color: inherit;
+  font: 700 clamp(0.65rem, 2.8cqi, 0.9rem)/1 ui-monospace, monospace;
 }
 
 .cg-wrap coords.ranks coord {
-  display: flex;
-  align-items: center;
+  display: grid;
+  place-items: center;
 }
 
 .cg-wrap coords.ranks coord:last-child {
@@ -209,29 +208,37 @@ cg-board piece.fading {
 .cg-wrap coords.ranks coord:last-child::before {
   content: "10";
   visibility: visible;
-  margin-left: -6px;
 }
 
 .cg-wrap coords.ranks {
-  right: -44px;
+  right: calc(-1 * var(--board-gutter));
   top: 0;
   flex-flow: column-reverse;
+  width: var(--board-gutter);
   height: 100%;
-  font-size: 18px;
-  font-family: monospace;
-  color: white;
+}
+
+.cg-wrap coords.ranks.ranks-left {
+  right: auto;
+  left: calc(-1 * var(--board-gutter));
 }
 
 .cg-wrap coords.files {
-  bottom: -26px;
-  margin-top: -2px;
+  bottom: calc(-1 * var(--board-gutter));
   left: 0;
   flex-flow: row;
   width: 100%;
-  text-align: center;
-  font-size: 18px;
-  font-family: monospace;
-  color: white;
+  height: var(--board-gutter);
+}
+
+.cg-wrap coords.files.files-top {
+  bottom: auto;
+  top: calc(-1 * var(--board-gutter));
+}
+
+.cg-wrap coords.files coord {
+  display: grid;
+  place-items: center;
 }
 
 .cg-wrap coords.ranks.black {
@@ -243,5 +250,5 @@ cg-board piece.fading {
 }
 
 .cg-wrap coords coord {
-  flex: 1 1 auto;
+  flex: 1 1 0;
 }

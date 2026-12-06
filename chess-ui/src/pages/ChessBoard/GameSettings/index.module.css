@@ -1,69 +1,44 @@
-.imageBtn {
-  all: unset;
-  height: 64px;
-  width: 64px;
+.settings {
+  display: grid;
+  gap: 0.95rem;
+}
+
+.previews {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.preview {
+  position: relative;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem 0.2rem;
+  font-size: 0.8rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+
+  input {
+    position: absolute;
+    inset-block-start: 0.3rem;
+    inset-inline-start: 0.3rem;
+  }
+}
+
+.image {
+  inline-size: 2.55rem;
+  aspect-ratio: 1;
+  border-radius: 0.3rem;
   background-position: center;
   background-size: cover;
-  color: black;
-  text-align: center;
-  cursor: pointer;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  margin: 4px;
 }
 
-.imageBtns {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-}
-
-.settingsForm {
-  overflow-y: auto !important;
-  padding: 0 2px !important;
-  padding-bottom: 36px !important;
-}
-
-.overlayTitle {
-  color: white;
-  background: rgba(0, 0, 0, 0.5);
-  padding: 4px;
-  text-align: center;
-}
-
-.default {
-  background-image: url(../../../assets/images/pieces/default/wK.svg);
-}
-
-.merida {
-  background-image: url(../../../assets/images/pieces/merida/wK.svg);
-}
-
-.royal {
-  background-image: url(../../../assets/images/pieces/royal/wK.svg);
-}
-
-.blue {
-  background-image: url(../../../assets/images/board/blue.svg);
-}
-
-.green {
-  background-image: url(../../../assets/images/board/green.svg);
-}
-
-.brown {
-  background-image: url(../../../assets/images/board/brown.svg);
-}
-
-.gold {
-  background-image: url(../../../assets/images/board/gold.svg);
-}
-
-.metal {
-  background-image: url(../../../assets/images/board/preview/metal.png);
-}
-
-.wood {
-  background-image: url(../../../assets/images/board/preview/wood.png);
-}
+.default { background-image: url(../../../assets/images/pieces/default/wK.svg); }
+.merida { background-image: url(../../../assets/images/pieces/merida/wK.svg); }
+.royal { background-image: url(../../../assets/images/pieces/royal/wK.svg); }
+.blue { background-image: url(../../../assets/images/board/blue.svg); }
+.green { background-image: url(../../../assets/images/board/green.svg); }
+.brown { background-image: url(../../../assets/images/board/brown.svg); }
+.gold { background-image: url(../../../assets/images/board/gold.svg); }
+.metal { background-image: url(../../../assets/images/board/preview/metal.png); }
+.wood { background-image: url(../../../assets/images/board/preview/wood.png); }
