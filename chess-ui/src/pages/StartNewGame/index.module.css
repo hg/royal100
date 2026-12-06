@@ -7,7 +7,8 @@
 }
 
 .header {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: clamp(0.75rem, 2.5vw, 1.45rem);
   margin-block-end: clamp(1.4rem, 3vw, 2.2rem);
@@ -26,6 +27,43 @@
     font: 600 clamp(1.8rem, 5vw, 3.25rem)/1.05 Georgia, serif;
     text-wrap: balance;
   }
+}
+
+.filePicker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-block-size: 2.65rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--inset);
+  cursor: pointer;
+
+  &:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  > input {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+.fileButton {
+  flex: none;
+  background: var(--control);
+  border-radius: 0.3rem;
+  padding: 0.2rem 0.5rem;
+}
+
+.fileName {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .form {
@@ -149,6 +187,14 @@
 }
 
 @media (width < 44rem) {
+  .header {
+    grid-template-columns: auto minmax(0, 1fr);
+
+    > :global(.language-selector) {
+      grid-column: 1 / -1;
+    }
+  }
+
   .setupGrid,
   .advancedFields {
     grid-template-columns: minmax(0, 1fr);

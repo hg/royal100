@@ -24,12 +24,12 @@ export function useKeyboardControl(game: Game) {
       let active = true;
       game.chooseSquare(square).then((result) => {
         if (active && result === "invalid") {
-          notify("Нет ходов в эту клетку", { kind: "error" });
+          notify(({ board }) => board.invalidSquare, { kind: "error" });
         }
       }).catch((error) => {
         if (active) {
           console.error(error);
-          notify("Не удалось сделать ход.", { kind: "error" });
+          notify(({ board }) => board.moveFailed, { kind: "error" });
         }
       });
       const timer = setTimeout(() => setCombo({}), 500);

@@ -130,6 +130,28 @@ button[aria-pressed="true"],
   font-size: 1.2rem;
 }
 
+.language-selector {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--inset);
+
+  > svg {
+    flex: none;
+    margin-inline: 0.35rem;
+    color: var(--accent);
+  }
+
+  > button {
+    min-block-size: 2.75rem;
+    font-weight: 650;
+  }
+}
+
 :where(button, input, select, summary, a):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -157,7 +179,7 @@ legend {
   min-inline-size: 0;
 }
 
-:where(input:is([type="time"], [type="text"], [type="file"]), select) {
+:where(input:is([type="time"], [type="text"]), select) {
   min-inline-size: 0;
   min-block-size: 2.65rem;
   max-inline-size: 100%;
@@ -171,17 +193,6 @@ legend {
 input[type="time"] {
   inline-size: fit-content;
   font-variant-numeric: tabular-nums;
-}
-
-input[type="file"]::file-selector-button {
-  font: inherit;
-  background: var(--control);
-  color: var(--text);
-  border: 0;
-  border-radius: 0.3rem;
-  padding: 0.2rem 0.5rem;
-  margin-inline-end: 0.65rem;
-  cursor: pointer;
 }
 
 input[type="range"] {
@@ -453,8 +464,14 @@ input[type="range"] {
 .fullscreen-status {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 1rem;
   min-block-size: 100dvh;
   padding: 1rem;
+
+  > .language-selector {
+    justify-self: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

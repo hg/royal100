@@ -4,6 +4,7 @@ import styles from "./index.module.css";
 import { BackgroundButton } from "./BackgroundButton";
 import { sound } from "../audio";
 import { StateSetter } from "../../../types";
+import { useMessages } from "../../../i18n";
 
 interface Props {
   value: Settings;
@@ -61,89 +62,86 @@ export function useSettings(): [Settings, StateSetter<Settings>] {
   return [settings, setSettings];
 }
 
-const backgrounds = [
-  ["brown", "Коричневый"],
-  ["gold", "Золото"],
-  ["wood", "Дерево"],
-  ["metal", "Металл"],
-  ["blue", "Синий"],
-  ["green", "Зелёный"],
-] as const;
+const backgrounds = ["brown", "gold", "wood", "metal", "blue", "green"] as const;
+const pieceSets = ["royal", "default", "merida"] as const;
 
-const pieceSets = [
-  ["royal", "Первый"],
-  ["default", "Второй"],
-  ["merida", "Третий"],
-] as const;
+export function GameSettings({ value, onSet }: Props) {
+  const { settings, history } = useMessages();
+  return (
+    <div className={styles.settings}>
+      <fieldset>
+        <legend>{settings.background}</legend>
+        <div className={styles.previews}>
+          {backgrounds.map((type) => (
+            <BackgroundButton
+              key={type}
+              type={type}
+              title={settings.backgrounds[type]}
+              selected={value.background === type}
+              onSet={onSet}
+            />
+          ))}
+        </div>
+      </fieldset>
 
-export const GameSettings = ({ value, onSet }: Props) => (
-  <div className={styles.settings}>
-    <fieldset>
-      <legend>Фон доски</legend>
-      <div className={styles.previews}>
-        {backgrounds.map(([type, title]) => (
-          <BackgroundButton key={type} type={type} title={title} selected={value.background === type} onSet={onSet} />
-        ))}
+      <div className="field">
+        <label htmlFor="board-size">{settings.boardSize}</label>
+        <input
+          id="board-size"
+          type="range"
+          min={0}
+          max={248}
+          value={256 - value.boardMargin}
+          onChange={(event) => onSet({ boardMargin: 256 - event.currentTarget.valueAsNumber })}
+        />
       </div>
-    </fieldset>
 
-    <div className="field">
-      <label htmlFor="board-size">Размер доски</label>
-      <input
-        id="board-size"
-        type="range"
-        min={0}
-        max={248}
-        value={256 - value.boardMargin}
-        onChange={(event) => onSet({ boardMargin: 256 - event.currentTarget.valueAsNumber })}
-      />
-    </div>
+      <fieldset>
+        <legend>{settings.pieceSet}</legend>
+        <div className={styles.previews}>
+          {pieceSets.map((pieces) => (
+            <label className={`choice ${styles.preview}`} key={pieces}>
+              <input type="radio" name="pieces" checked={value.pieces === pieces} onChange={() => onSet({ pieces })} />
+              <span className={`${styles.image} ${styles[pieces]}`} aria-hidden="true" />
+              {settings.pieceSets[pieces]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
-    <fieldset>
-      <legend>Набор фигур</legend>
-      <div className={styles.previews}>
-        {pieceSets.map(([pieces, label]) => (
-          <label className={`choice ${styles.preview}`} key={pieces}>
-            <input type="radio" name="pieces" checked={value.pieces === pieces} onChange={() => onSet({ pieces })} />
-            <span className={`${styles.image} ${styles[pieces]}`} aria-hidden="true" />
-            {label}
-          </label>
-        ))}
+      <div className="field">
+        <label htmlFor="piece-size">{settings.pieceSize}</label>
+        <input
+          id="piece-size"
+          type="range"
+          min={6}
+          max={11}
+          step={0.1}
+          value={value.pieceScale}
+          onChange={(event) => onSet({ pieceScale: event.currentTarget.valueAsNumber })}
+        />
       </div>
-    </fieldset>
 
-    <div className="field">
-      <label htmlFor="piece-size">Размер фигур</label>
-      <input
-        id="piece-size"
-        type="range"
-        min={6}
-        max={11}
-        step={0.1}
-        value={value.pieceScale}
-        onChange={(event) => onSet({ pieceScale: event.currentTarget.valueAsNumber })}
-      />
+      <label className="check-label">
+        <input
+          type="checkbox"
+          checked={value.sound}
+          onChange={(event) => onSet({ sound: event.currentTarget.checked })}
+        />
+        {settings.sound}
+      </label>
+
+      <div className="field">
+        <label htmlFor="history-format">{history.title}</label>
+        <select
+          id="history-format"
+          value={value.history}
+          onChange={(event) => onSet({ history: event.currentTarget.value as Settings["history"] })}
+        >
+          <option value="detailed">{settings.detailed}</option>
+          <option value="compact">{settings.compact}</option>
+        </select>
+      </div>
     </div>
-
-    <label className="check-label">
-      <input
-        type="checkbox"
-        checked={value.sound}
-        onChange={(event) => onSet({ sound: event.currentTarget.checked })}
-      />
-      Включить звук
-    </label>
-
-    <div className="field">
-      <label htmlFor="history-format">История ходов</label>
-      <select
-        id="history-format"
-        value={value.history}
-        onChange={(event) => onSet({ history: event.currentTarget.value as Settings["history"] })}
-      >
-        <option value="detailed">Подробная запись</option>
-        <option value="compact">Компактная запись</option>
-      </select>
-    </div>
-  </div>
-);
+  );
+}

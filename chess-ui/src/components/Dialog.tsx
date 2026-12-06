@@ -1,5 +1,6 @@
 import { forwardRef } from "react";
 import type { ComponentPropsWithoutRef } from "react";
+import { useMessages } from "../i18n";
 
 interface Props extends ComponentPropsWithoutRef<"dialog"> {
   heading: string;
@@ -15,9 +16,10 @@ export const Dialog = forwardRef<HTMLDialogElement, Props>(
 );
 
 export function DialogClose() {
+  const { close } = useMessages();
   return (
     <form method="dialog" className="actions dialog-actions">
-      <button className="primary">Закрыть</button>
+      <button className="primary">{close}</button>
     </form>
   );
 }

@@ -30,7 +30,7 @@ export function useGame(
     });
     const detach = attachBoard(board.current, game, (error) => {
       console.error(error);
-      notify("Не удалось сделать ход.", { kind: "error" });
+      notify(({ board }) => board.moveFailed, { kind: "error" });
     });
     const session = new AbortController();
     let previousState = game.state;
@@ -49,10 +49,7 @@ export function useGame(
       const start = state ? game.restoreGame(state) : game.newGame(config);
       start.catch(() => {
         if (!session.signal.aborted) {
-          notify(
-            state ? "Не удалось восстановить игру." : "Не удалось начать игру.",
-            { kind: "error" }
-          );
+          notify(({ board }) => state ? board.restoreFailed : board.startFailed, { kind: "error" });
           onReturnToSetup();
         }
       });

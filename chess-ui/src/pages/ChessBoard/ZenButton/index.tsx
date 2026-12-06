@@ -1,5 +1,6 @@
 import { FiMaximize, FiMinimize } from "react-icons/fi";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
+import { useMessages } from "../../../i18n";
 
 interface Props {
   shown: boolean;
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export function ZenButton({ shown, disabled, onToggle }: Props) {
+  const { board } = useMessages();
   useHotkey(hotkeys.sidebar, () => {
     if (!disabled) onToggle();
   });
@@ -16,8 +18,8 @@ export function ZenButton({ shown, disabled, onToggle }: Props) {
     <button
       type="button"
       className="icon-button"
-      title={`Только доска (${hotkeys.sidebar})`}
-      aria-label="Только доска"
+      title={`${board.boardOnly} (${hotkeys.sidebar})`}
+      aria-label={board.boardOnly}
       aria-pressed={!shown}
       disabled={disabled}
       onClick={onToggle}

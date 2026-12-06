@@ -9,7 +9,7 @@ import { ZenButton } from "./ZenButton";
 import { SerializedState } from "../../game/state";
 import { ChessHelpButton } from "./ChessHelp/ChessHelpButton";
 import { Dialog, DialogClose } from "../../components/Dialog";
-import { appName } from "../../utils/consts";
+import { useMessages } from "../../i18n";
 import { transitionView } from "../../utils/viewTransition";
 import { formatGameResult } from "./format";
 import icon from "../../assets/icon.svg";
@@ -21,12 +21,14 @@ interface Props {
 }
 
 export function ChessBoard({ config, state, onReturnToSetup }: Props) {
+  const messages = useMessages();
+  const { appName, board, history } = messages;
   const ref = useRef<HTMLDivElement | null>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useSettings();
   const game = useGame(ref, config, state, onReturnToSetup);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
-  const result = game && formatGameResult(game.state);
+  const result = game && formatGameResult(game.state, messages);
   const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
 
   const toggleSidebar = useCallback(
@@ -45,11 +47,11 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
         </div>
         <div className={styles.gameStatus} role="status">
           {!game?.isReady ? (
-            <span>Подготовка партии…</span>
+            <span>{board.preparing}</span>
           ) : game.isPlaying ? (
-            <span>Ход {game.turnColor === "white" ? "белых" : "чёрных"}</span>
+            <span>{board.turn[game.turnColor]}</span>
           ) : (
-            <span>{result?.message || "Партия приостановлена"}</span>
+            <span>{result?.message || board.paused}</span>
           )}
         </div>
         <div className={styles.tools}>
@@ -59,7 +61,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
       </header>
 
       <div className={`${styles.layout} ${showSidebar ? "" : styles.zen}`}>
-        <section className={styles.boardWrap} aria-label="Шахматная доска">
+        <section className={styles.boardWrap} aria-label={board.label}>
           <div className={`${styles.board} ${settings.background}`}>
             <div ref={ref} className="cg-wrap" />
           </div>
@@ -67,15 +69,15 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
 
         {showSidebar && (
           <>
-            <aside className={styles.control} aria-label="Управление партией">
+            <aside className={styles.control} aria-label={board.controls}>
               {game && (
                 <ControlPanel game={game} onShowSettings={showSettings} onReturnToSetup={onReturnToSetup} />
               )}
             </aside>
             <aside className={styles.history} aria-labelledby="history-title">
               <header>
-                <h2 id="history-title">История ходов</h2>
-                <span title="Всего полуходов">{game?.moves.length ?? 0}</span>
+                <h2 id="history-title">{history.title}</h2>
+                <span title={history.count}>{game?.moves.length ?? 0}</span>
               </header>
               {game && (
                 <MoveHistory
@@ -91,7 +93,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
         )}
       </div>
 
-      <Dialog ref={settingsDialog} heading="Настройки">
+      <Dialog ref={settingsDialog} heading={board.settings}>
         <GameSettings value={settings} onSet={(next) => setSettings((previous) => ({ ...previous, ...next }))} />
         <DialogClose />
       </Dialog>

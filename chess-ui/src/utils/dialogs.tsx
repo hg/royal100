@@ -1,6 +1,7 @@
 import type { ReactNode, SyntheticEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Dialog } from "../components/Dialog";
+import { getMessages } from "../i18n";
 
 interface Action<Value extends string> {
   value: Value;
@@ -96,13 +97,14 @@ export async function showDialog<Value extends string>({
 }
 
 export async function confirmDialog(title: string, content?: ReactNode, signal?: AbortSignal) {
+  const { cancel, confirm } = getMessages();
   const result = await showDialog({
     title,
     content,
     signal,
     actions: [
-      { value: "cancel", label: "Отмена" },
-      { value: "confirm", label: "Подтвердить", primary: true },
+      { value: "cancel", label: cancel },
+      { value: "confirm", label: confirm, primary: true },
     ],
   });
   return result === "confirm";

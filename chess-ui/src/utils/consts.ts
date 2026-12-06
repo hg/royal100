@@ -25,8 +25,6 @@ export const fens = {
     "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR w KQkq Ss - 0 1",
 };
 
-export const appName = "Королевские шахматы 100";
-
 export const depth = {
   min: 1,
   max: 30,

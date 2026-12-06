@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DrawReason, StateType, WinReason } from "../src/game/game.ts";
+import { en } from "../src/i18n/en.ts";
+import { ru } from "../src/i18n/ru.ts";
 import { addSquareKey, inputSquare, squareKeys } from "../src/pages/ChessBoard/ControlPanel/squareInput.ts";
 import { formatGameResult, formatScore } from "../src/pages/ChessBoard/format.ts";
 import { formatMove } from "../src/pages/ChessBoard/MoveHistory/util.ts";
@@ -23,26 +25,31 @@ test("square shortcuts accept either input order, preserve the first key and map
 });
 
 test("result messages cover both winners and every recorded reason", () => {
-  assert.deepEqual(formatGameResult({ state: StateType.Playing }), { message: "", reason: "" });
-  for (const [reason, label] of [
-    [WinReason.Mate, "мат"], [WinReason.Timeout, "закончилось время"], [WinReason.Resign, "сдача"],
+  for (const [messages, white, black, draw, wins, draws] of [
+    [en, "White wins", "Black wins", "Draw",
+      ["checkmate", "time ran out", "resignation"], ["by agreement", "stalemate", "50-move rule"]],
+    [ru, "Белые победили", "Чёрные победили", "Ничья",
+      ["мат", "закончилось время", "сдача"], ["по соглашению игроков", "пат", "правило 50 ходов"]],
   ] as const) {
-    assert.deepEqual(formatGameResult({ state: StateType.Win, side: "white", reason }), { message: "Белые победили", reason: label });
-    assert.deepEqual(formatGameResult({ state: StateType.Win, side: "black", reason }), { message: "Чёрные победили", reason: label });
-  }
-  for (const [reason, label] of [
-    [DrawReason.Agreement, "по соглашению игроков"], [DrawReason.Stalemate, "пат"], [DrawReason.HalfMoves, "50 полуходов"],
-  ] as const) {
-    assert.deepEqual(formatGameResult({ state: StateType.Draw, reason }), { message: "Ничья", reason: label });
+    assert.deepEqual(formatGameResult({ state: StateType.Playing }, messages), { message: "", reason: "" });
+    for (const [index, reason] of [WinReason.Mate, WinReason.Timeout, WinReason.Resign].entries()) {
+      assert.deepEqual(formatGameResult({ state: StateType.Win, side: "white", reason }, messages), { message: white, reason: wins[index] });
+      assert.deepEqual(formatGameResult({ state: StateType.Win, side: "black", reason }, messages), { message: black, reason: wins[index] });
+    }
+    for (const [index, reason] of [DrawReason.Agreement, DrawReason.Stalemate, DrawReason.HalfMoves].entries()) {
+      assert.deepEqual(formatGameResult({ state: StateType.Draw, reason }, messages), { message: draw, reason: draws[index] });
+    }
   }
 });
 
-test("score display handles signed percentages and Russian mate-count forms", () => {
-  assert.equal(formatScore({ type: ScoreType.Chances, value: 0 }), "0%");
-  assert.equal(formatScore({ type: ScoreType.Chances, value: 20 }), "+20%");
-  assert.equal(formatScore({ type: ScoreType.Chances, value: -20 }), "−20%");
-  assert.equal(formatScore({ type: ScoreType.Mate, value: -1 }), "мат в 1 ход");
-  assert.equal(formatScore({ type: ScoreType.Mate, value: 11 }), "мат в 11 ходов");
-  assert.equal(formatScore({ type: ScoreType.Mate, value: 21 }), "мат в 21 ход");
-  assert.equal(formatScore({ type: ScoreType.Mate, value: 24 }), "мат в 24 хода");
+test("score display handles signed percentages and localized mate-count forms", () => {
+  assert.equal(formatScore({ type: ScoreType.Chances, value: 0 }, ru), "0%");
+  assert.equal(formatScore({ type: ScoreType.Chances, value: 20 }, ru), "+20%");
+  assert.equal(formatScore({ type: ScoreType.Chances, value: -20 }, en), "−20%");
+  assert.equal(formatScore({ type: ScoreType.Mate, value: -1 }, ru), "мат в 1 ход");
+  assert.equal(formatScore({ type: ScoreType.Mate, value: 11 }, ru), "мат в 11 ходов");
+  assert.equal(formatScore({ type: ScoreType.Mate, value: 21 }, ru), "мат в 21 ход");
+  assert.equal(formatScore({ type: ScoreType.Mate, value: 24 }, ru), "мат в 24 хода");
+  assert.equal(formatScore({ type: ScoreType.Mate, value: -1 }, en), "mate in 1 move");
+  assert.equal(formatScore({ type: ScoreType.Mate, value: 21 }, en), "mate in 21 moves");
 });

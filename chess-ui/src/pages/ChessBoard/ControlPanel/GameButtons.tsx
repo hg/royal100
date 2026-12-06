@@ -18,6 +18,7 @@ import styles from "./index.module.css";
 import { useKeyboardControl } from "./keyboard";
 import { Hotkey } from "../../../components/Hotkey";
 import { formatMove } from "../MoveHistory/util";
+import { useMessages } from "../../../i18n";
 
 interface Props {
   game: Game;
@@ -29,6 +30,7 @@ interface ButtonsProps extends Props {
 }
 
 const Resign: FC<Props> = ({ game }) => {
+  const { board, cancel } = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const open = useCallback(() => {
     if (dialog.current) {
@@ -41,20 +43,20 @@ const Resign: FC<Props> = ({ game }) => {
     <>
       <button type="button" onClick={open}>
         <Hotkey hotkey={hotkeys.resign} action={open}>
-          <FiFlag aria-hidden="true" /> Сдаться
+          <FiFlag aria-hidden="true" /> {board.resign}
         </Hotkey>
       </button>
       <Dialog
         ref={dialog}
-        heading="Сдаться?"
+        heading={board.resignTitle}
         onClose={(event) => {
           if (event.currentTarget.returnValue === "resign") game.resign();
         }}
       >
-        <p>Вы действительно хотите сдаться?</p>
+        <p>{board.resignPrompt}</p>
         <form method="dialog" className="actions dialog-actions">
-          <button value="cancel">Отмена</button>
-          <button value="resign" className="danger">Сдаться</button>
+          <button value="cancel">{cancel}</button>
+          <button value="resign" className="danger">{board.resign}</button>
         </form>
       </Dialog>
     </>
@@ -62,11 +64,12 @@ const Resign: FC<Props> = ({ game }) => {
 };
 
 function WaitingModeButtons({ game }: Props) {
+  const { board } = useMessages();
   const askForDraw = useCallback(async () => {
     if (game.canOfferDraw) {
       const success = await game.offerDraw();
       if (game.isPlaying && !success) {
-        notify("Компьютер отказался принимать ничью.", { kind: "error" });
+        notify(({ board }) => board.drawDeclined, { kind: "error" });
       }
     }
   }, [game]);
@@ -80,9 +83,9 @@ function WaitingModeButtons({ game }: Props) {
       return;
     }
     if (!move) {
-      notify("Хороших ходов нет", { kind: "error" });
+      notify(({ board }) => board.noHint, { kind: "error" });
     } else {
-      notify(`Попробуйте ${formatMove(move.from)}—${formatMove(move.to)}`);
+      notify(({ board }) => board.tryMove(formatMove(move.from), formatMove(move.to)));
     }
   }, [game]);
 
@@ -91,7 +94,7 @@ function WaitingModeButtons({ game }: Props) {
       {game.canMove && (
         <button type="button" className="primary" onClick={getHint}>
           <Hotkey hotkey={hotkeys.hint} action={getHint}>
-            <BiHelpCircle aria-hidden="true" /> Подсказка
+            <BiHelpCircle aria-hidden="true" /> {board.hint}
           </Hotkey>
         </button>
       )}
@@ -99,7 +102,7 @@ function WaitingModeButtons({ game }: Props) {
       {game.canUndoLastMove && (
         <button type="button" onClick={game.undoLastMove}>
           <Hotkey hotkey={hotkeys.undoMove} action={game.undoLastMove}>
-            <AiOutlineRollback aria-hidden="true" /> Отменить ход
+            <AiOutlineRollback aria-hidden="true" /> {board.undo}
           </Hotkey>
         </button>
       )}
@@ -109,7 +112,7 @@ function WaitingModeButtons({ game }: Props) {
       {game.canOfferDraw && (
         <button type="button" onClick={askForDraw}>
           <Hotkey hotkey={hotkeys.offerDraw} action={askForDraw}>
-            <FaRegHandPeace aria-hidden="true" /> Предложить ничью
+            <FaRegHandPeace aria-hidden="true" /> {board.offerDraw}
           </Hotkey>
         </button>
       )}
@@ -117,13 +120,16 @@ function WaitingModeButtons({ game }: Props) {
   );
 }
 
-const ThinkingButtons = ({ game }: Props) => (
-  <button type="button" className="danger" onClick={game.stopThinking}>
-    <Hotkey hotkey={hotkeys.stopThinking} action={game.stopThinking}>
-      <GiStopSign aria-hidden="true" /> Остановить поиск
-    </Hotkey>
-  </button>
-);
+function ThinkingButtons({ game }: Props) {
+  const { board } = useMessages();
+  return (
+    <button type="button" className="danger" onClick={game.stopThinking}>
+      <Hotkey hotkey={hotkeys.stopThinking} action={game.stopThinking}>
+        <GiStopSign aria-hidden="true" /> {board.stopThinking}
+      </Hotkey>
+    </button>
+  );
+}
 
 const ActiveGameButtons = ({ game }: Props) =>
   game.isThinking ? (
@@ -133,6 +139,7 @@ const ActiveGameButtons = ({ game }: Props) =>
   );
 
 function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" | "onReturnToSetup">) {
+  const { board, setup } = useMessages();
   const current = game.currentMove || 0;
   const prevMove = useCallback(
     () => game.undoMove((game.currentMove || 0) - 1),
@@ -147,7 +154,7 @@ function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" 
     <Fragment>
       <button type="button" onClick={onReturnToSetup}>
         <Hotkey hotkey={hotkeys.newGame} action={onReturnToSetup}>
-          <FaChess aria-hidden="true" /> Новая партия
+          <FaChess aria-hidden="true" /> {setup.newGame}
         </Hotkey>
       </button>
 
@@ -157,7 +164,7 @@ function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" 
         disabled={!game.canUndo(current - 1)}
       >
         <Hotkey hotkey={hotkeys.prevMove} action={prevMove} title="←">
-          <AiOutlineLeft aria-hidden="true" /> Предыдущий ход
+          <AiOutlineLeft aria-hidden="true" /> {board.previousMove}
         </Hotkey>
       </button>
 
@@ -167,7 +174,7 @@ function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" 
         disabled={!game.canUndo(current + 1)}
       >
         <Hotkey hotkey={hotkeys.nextMove} action={nextMove} title="→">
-          <AiOutlineRight aria-hidden="true" /> Следующий ход
+          <AiOutlineRight aria-hidden="true" /> {board.nextMove}
         </Hotkey>
       </button>
     </Fragment>
@@ -175,11 +182,12 @@ function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" 
 }
 
 export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsProps) {
+  const { board } = useMessages();
   const saveGame = useCallback(() => {
     saveFile(JSON.stringify(game.serialize()));
-    notify("Игра сохранена", {
+    notify(({ save }) => save.saved, {
       kind: "success",
-      description: "Загрузите сохранение на главном экране, чтобы продолжить игру.",
+      description: ({ save }) => save.savedDetails,
       duration: 10000,
     });
     onReturnToSetup();
@@ -196,14 +204,14 @@ export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsPr
 
       <button type="button" onClick={onShowSettings}>
         <Hotkey hotkey={hotkeys.settings} action={onShowSettings}>
-          <FiSettings aria-hidden="true" /> Настройки
+          <FiSettings aria-hidden="true" /> {board.settings}
         </Hotkey>
       </button>
 
       {game.isReady && (
         <button type="button" onClick={saveGame}>
           <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
-            <AiOutlineSave aria-hidden="true" /> Отложить игру
+            <AiOutlineSave aria-hidden="true" /> {board.saveGame}
           </Hotkey>
         </button>
       )}

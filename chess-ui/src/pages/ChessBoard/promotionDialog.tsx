@@ -1,19 +1,16 @@
 import type { Color, Letter } from "chessgroundx/types";
 import { confirmDialog, showDialog } from "../../utils/dialogs";
 import { sound, Track } from "./audio";
+import { getMessages } from "../../i18n";
 
-const pieces = [
-  ["q", "Ферзь"],
-  ["r", "Ладья"],
-  ["b", "Слон"],
-  ["n", "Конь"],
-] as const;
+const pieces = ["q", "r", "b", "n"] as const;
 
 export function confirmPrincessPromotion(signal: AbortSignal): Promise<boolean> {
+  const { board } = getMessages();
   sound.play(Track.Confirm);
   return confirmDialog(
-    "Превращение принцессы в королеву",
-    <p>Ваша королева была взята. Желаете превратить принцессу в королеву?</p>,
+    board.coronation,
+    <p>{board.coronationPrompt}</p>,
     signal
   );
 }
@@ -23,18 +20,19 @@ export async function choosePromotion(
   promotions: string[],
   signal: AbortSignal
 ): Promise<Letter> {
+  const { board } = getMessages();
   sound.play(Track.Confirm);
   const actions = pieces
-    .filter(([piece]) => promotions.includes(piece))
-    .map(([piece, label]) => ({
+    .filter((piece) => promotions.includes(piece))
+    .map((piece) => ({
       value: piece,
-      label: <><span className={`piece-preview ${piece}-piece ${side}`} aria-hidden="true" />{label}</>,
+      label: <><span className={`piece-preview ${piece}-piece ${side}`} aria-hidden="true" />{board.promotion[piece]}</>,
     }));
   if (!actions.length) {
     throw new Error("No supported pawn promotions");
   }
   const promotion = await showDialog({
-    title: "Выберите фигуру",
+    title: board.choosePromotion,
     actions,
     actionClass: "board-wrap royal promotion-choices",
     cancelable: false,

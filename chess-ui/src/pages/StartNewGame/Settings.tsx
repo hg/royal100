@@ -5,8 +5,8 @@ import { IoIosPerson } from "react-icons/io";
 import { GameConfig, OpponentType } from "../../game/game";
 import type { StateSetter } from "../../types";
 import { depth } from "../../utils/consts";
+import { useMessages } from "../../i18n";
 import { TimeControl } from "./TimeControl";
-import type { TimeRange } from "./TimeControl";
 import styles from "./index.module.css";
 
 export type SideChoice = GameConfig["myColor"] | "random";
@@ -19,50 +19,30 @@ interface Props {
 }
 
 const levels = [
-  [depth.champion, "чемпион"],
-  [depth.grandmaster, "гроссмейстер"],
-  [depth.master, "мастер"],
-  [depth.amateur, "любитель"],
-  [depth.min, "новичок"],
+  [depth.champion, "champion"],
+  [depth.grandmaster, "grandmaster"],
+  [depth.master, "master"],
+  [depth.amateur, "amateur"],
+  [depth.min, "beginner"],
 ] as const;
 
-const totalRanges: TimeRange[] = [
-  { seconds: 5 * 60, title: "5 мин" },
-  { seconds: 10 * 60, title: "10 мин" },
-  { seconds: 15 * 60, title: "15 мин" },
-  { seconds: 30 * 60, title: "30 мин" },
-  { seconds: 60 * 60, title: "1 ч" },
-  { seconds: 180 * 60, title: "3 ч" },
-];
-
-const plyRanges: TimeRange[] = [
-  { seconds: 0, title: "Нет" },
-  { seconds: 5, title: "5 с" },
-  { seconds: 10, title: "10 с" },
-  { seconds: 15, title: "15 с" },
-  { seconds: 20, title: "20 с" },
-  { seconds: 30, title: "30 с" },
-  { seconds: 60, title: "1 мин" },
-];
-
-const sides = [
-  ["white", "Белыми"],
-  ["black", "Чёрными"],
-  ["random", "Случайными"],
-] as const;
+const totalRanges = [5, 10, 15, 30, 60, 180].map((minutes) => minutes * 60);
+const plyRanges = [0, 5, 10, 15, 20, 30, 60];
+const sides = ["white", "black", "random"] as const;
 
 export function Settings({ config, setConfig, side, setSide }: Props) {
+  const { setup } = useMessages();
   const computer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
   const [totalTime, setTotalTime] = useState<number | undefined>(config.totalTime);
   const unlimitedDepth = config.depth > depth.max;
-  const level = levels.find(([minimum]) => config.depth >= minimum)?.[1];
+  const level = setup.levels[levels.find(([minimum]) => config.depth >= minimum)?.[1] ?? "beginner"];
 
   return (
     <div className={styles.setupGrid}>
-      <section className={styles.setupCard} aria-label="Игроки">
+      <section className={styles.setupCard} aria-label={setup.players}>
         <fieldset>
-          <legend>Противник</legend>
+          <legend>{setup.opponent}</legend>
           <div className={styles.choices}>
             <label className="choice">
               <input
@@ -71,7 +51,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                 checked={computer}
                 onChange={() => setConfig({ ...config, opponent: OpponentType.Computer })}
               />
-              <BiBot aria-hidden="true" /> Компьютер
+              <BiBot aria-hidden="true" /> {setup.computer}
             </label>
             <label className="choice">
               <input
@@ -80,16 +60,16 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                 checked={!computer}
                 onChange={() => setConfig({ ...config, opponent: OpponentType.Human })}
               />
-              <IoIosPerson aria-hidden="true" /> Друг
+              <IoIosPerson aria-hidden="true" /> {setup.friend}
             </label>
           </div>
         </fieldset>
 
         {computer && (
           <fieldset>
-            <legend>Играть</legend>
+            <legend>{setup.playAs}</legend>
             <div className={`${styles.choices} board-wrap default`}>
-              {sides.map(([value, label]) => (
+              {sides.map((value) => (
                 <label className="choice" key={value}>
                   <input
                     type="radio"
@@ -102,7 +82,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                   ) : (
                     <span className={`piece-preview q-piece ${value}`} aria-hidden="true" />
                   )}
-                  {label}
+                  {setup.sides[value]}
                 </label>
               ))}
             </div>
@@ -111,9 +91,9 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
 
         <div className="field">
           <div className={styles.rangeLabel}>
-            <label htmlFor="depth">Уровень {computer ? "игры" : "подсказок"}</label>
+            <label htmlFor="depth">{computer ? setup.engineLevel : setup.hintLevel}</label>
             <output htmlFor="depth">
-              {unlimitedDepth ? "Без ограничения" : `${config.depth} · ${level}`}
+              {unlimitedDepth ? setup.unlimitedDepth : `${config.depth} · ${level}`}
             </output>
           </div>
           <input
@@ -123,7 +103,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
             min={depth.min}
             max={depth.max + 1}
             value={config.depth}
-            aria-valuetext={unlimitedDepth ? "Без ограничения" : `${config.depth}, ${level}`}
+            aria-valuetext={unlimitedDepth ? setup.unlimitedDepth : `${config.depth}, ${level}`}
             onChange={(event) => setConfig({ ...config, depth: event.currentTarget.valueAsNumber })}
           />
           <datalist id="depth-levels">
@@ -131,14 +111,14 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
               .map((value) => <option key={value} value={value} />)}
           </datalist>
           {unlimitedDepth && (
-            <p className="muted">Глубина поиска ходов ограничена только временем.</p>
+            <p className="muted">{setup.unlimitedDepthHelp}</p>
           )}
         </div>
       </section>
 
-      <section className={styles.setupCard} aria-label="Часы">
+      <section className={styles.setupCard} aria-label={setup.clocks}>
         <fieldset>
-          <legend>Контроль времени</legend>
+          <legend>{setup.timeControl}</legend>
           <div className={styles.choices}>
             <label className="choice">
               <input
@@ -150,7 +130,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                   setConfig({ ...config, totalTime: 600 });
                 }}
               />
-              По часам
+              {setup.timed}
             </label>
             <label className="choice">
               <input
@@ -159,7 +139,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                 checked={!timed}
                 onChange={() => setConfig({ ...config, totalTime: 0 })}
               />
-              Без ограничений
+              {setup.untimed}
             </label>
           </div>
         </fieldset>
@@ -168,7 +148,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
           <>
             <TimeControl
               id="total-time"
-              title="Время на сторону"
+              title={setup.timePerSide}
               value={totalTime}
               required
               onChange={(totalTime) => {
@@ -179,7 +159,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
             />
             <TimeControl
               id="ply-increment"
-              title="Добавление времени после хода"
+              title={setup.increment}
               value={config.plyIncrement}
               onChange={(plyIncrement) => setConfig({ ...config, plyIncrement: plyIncrement ?? 0 })}
               ranges={plyRanges}

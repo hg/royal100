@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useCallback, useLayoutEffect, useState } from "react";
 import { ChessBoard } from "./pages/ChessBoard";
 import { StartNewGame } from "./pages/StartNewGame";
 import { defaultConfig } from "./game/game";
@@ -9,22 +9,24 @@ import { useWasmCheck } from "./utils/wasm";
 import type { SerializedState } from "./game/state";
 import { HotkeyContextProvider } from "./utils/hotkeys";
 import { transitionView } from "./utils/viewTransition";
+import { useLocale, useMessages } from "./i18n";
+import { LanguageSelector } from "./components/LanguageSelector";
 
-const suspenseFallback = (
-  <div className="fullscreen-status" role="status">Загрузка…</div>
-);
-
-const WasmUnsupported = () => (
-  <main className="fullscreen-status">
-    <section className="notice error">
-      <strong>Ваш браузер не поддерживается</strong>
-      <p>
-        Перейдите на последнюю версию <a href="https://firefox.com/">Firefox</a>
-        {" или "}<a href="https://google.com/chrome/">Chrome</a>.
-      </p>
-    </section>
-  </main>
-);
+function WasmUnsupported() {
+  const messages = useMessages();
+  return (
+    <main className="fullscreen-status">
+      <LanguageSelector />
+      <section className="notice error">
+        <strong>{messages.unsupportedBrowser}</strong>
+        <p>
+          {messages.updateBrowser} <a href="https://firefox.com/">Firefox</a>
+          {" "}{messages.or} <a href="https://google.com/chrome/">Chrome</a>.
+        </p>
+      </section>
+    </main>
+  );
+}
 
 interface GameSession {
   config: GameConfig;
@@ -81,10 +83,20 @@ function GameScreens() {
   );
 }
 
-export const App = () => (
-  <Suspense fallback={suspenseFallback}>
-    <HotkeyContextProvider>
-      <GameScreens />
-    </HotkeyContextProvider>
-  </Suspense>
-);
+export function App() {
+  const locale = useLocale();
+  const { appName, loading } = useMessages();
+
+  useLayoutEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = appName;
+  }, [locale, appName]);
+
+  return (
+    <Suspense fallback={<div className="fullscreen-status" role="status">{loading}</div>}>
+      <HotkeyContextProvider>
+        <GameScreens />
+      </HotkeyContextProvider>
+    </Suspense>
+  );
+}

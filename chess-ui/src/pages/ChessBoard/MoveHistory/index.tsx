@@ -3,6 +3,8 @@ import { FiCopy } from "react-icons/fi";
 import type { Color, Role } from "chessgroundx/types";
 import type { Move } from "../../../game/game";
 import { notify } from "../../../utils/notices";
+import { useMessages } from "../../../i18n";
+import type { Messages } from "../../../i18n/en";
 import { formatMove } from "./util";
 import styles from "./index.module.css";
 
@@ -17,13 +19,14 @@ interface Props {
 async function copyFen(number: number, fen: string) {
   try {
     await navigator.clipboard.writeText(fen);
-    notify(`Нотация хода №${number} скопирована в буфер обмена`, { kind: "success" });
+    notify(({ history }) => history.copiedFen(number), { kind: "success" });
   } catch {
-    notify("Не удалось скопировать позицию.", { kind: "error" });
+    notify(({ history }) => history.copyFailed, { kind: "error" });
   }
 }
 
 interface MoveProps {
+  history: Messages["history"];
   move: Move;
   number: number;
   current: boolean;
@@ -56,14 +59,14 @@ function moveClass(move: Move, current: boolean) {
   return `${current ? styles.current : ""} ${move.mate ? styles.mate : move.check ? styles.check : ""}`;
 }
 
-function TableRow({ move, number, current, onSelect }: MoveProps) {
+function TableRow({ history, move, number, current, onSelect }: MoveProps) {
   const ref = useScrollToMove<HTMLTableRowElement>(current);
 
   return (
     <tr ref={ref} aria-current={current || undefined} className={moveClass(move, current)}>
       <td>
         {onSelect ? (
-          <button type="button" title={`Вернуться к ходу №${number}`} onClick={onSelect}>
+          <button type="button" title={history.goToMove(number)} onClick={onSelect}>
             {number}
           </button>
         ) : number}
@@ -77,8 +80,8 @@ function TableRow({ move, number, current, onSelect }: MoveProps) {
       <td>
         <button
           type="button"
-          aria-label={`Скопировать FEN хода №${number}`}
-          title="Скопировать позицию (FEN)"
+          aria-label={history.copyMoveFen(number)}
+          title={history.copyFen}
           onClick={() => copyFen(number, move.fen)}
         >
           <FiCopy aria-hidden="true" />
@@ -88,7 +91,7 @@ function TableRow({ move, number, current, onSelect }: MoveProps) {
   );
 }
 
-function CompactMove({ move, number, current, onSelect }: MoveProps) {
+function CompactMove({ history, move, number, current, onSelect }: MoveProps) {
   const ref = useScrollToMove<HTMLLIElement>(current);
   const coordinates = `${formatMove(move.from)}–${formatMove(move.to)}`;
   const content = (
@@ -101,7 +104,7 @@ function CompactMove({ move, number, current, onSelect }: MoveProps) {
   return (
     <li ref={ref} aria-current={current || undefined} className={moveClass(move, current)}>
       {onSelect ? (
-        <button type="button" title={`Вернуться к ходу №${number}`} onClick={onSelect}>{content}</button>
+        <button type="button" title={history.goToMove(number)} onClick={onSelect}>{content}</button>
       ) : (
         <span className={styles.coordinates}>{content}</span>
       )}
@@ -110,14 +113,16 @@ function CompactMove({ move, number, current, onSelect }: MoveProps) {
 }
 
 export function MoveHistory({ moves, canMove, setMove, current, detailed }: Props) {
+  const { history } = useMessages();
   if (!moves.length) {
-    return <p className={styles.empty}>Ходов пока нет</p>;
+    return <p className={styles.empty}>{history.empty}</p>;
   }
 
   const MoveEntry = detailed ? TableRow : CompactMove;
   const entries = moves.map((move, index) => (
     <MoveEntry
       key={index}
+      history={history}
       move={move}
       number={index + 1}
       current={index === (current ?? moves.length - 1)}
@@ -131,11 +136,11 @@ export function MoveHistory({ moves, canMove, setMove, current, detailed }: Prop
         <table className={styles.historyTable}>
           <thead>
             <tr>
-              <th scope="col" title="Номер полухода">№</th>
-              <th scope="col" abbr="Фигура">Фиг.</th>
-              <th scope="col">Из</th>
-              <th scope="col">В</th>
-              <th scope="col" abbr="Взятие">Вз.</th>
+              <th scope="col" title={history.number}>{history.numberAbbr}</th>
+              <th scope="col" abbr={history.piece}>{history.pieceAbbr}</th>
+              <th scope="col">{history.from}</th>
+              <th scope="col">{history.to}</th>
+              <th scope="col" abbr={history.capture}>{history.captureAbbr}</th>
               <th scope="col">FEN</th>
             </tr>
           </thead>

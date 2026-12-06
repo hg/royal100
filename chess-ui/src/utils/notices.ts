@@ -1,36 +1,46 @@
+import { getMessages, subscribeLocale } from "../i18n";
+import type { Messages } from "../i18n/en";
+
+type NoticeText = (messages: Messages) => string;
+
 interface Options {
   kind?: "info" | "success" | "error";
-  description?: string;
+  description?: NoticeText;
   duration?: number;
 }
 
 export function notify(
-  title: string,
+  title: NoticeText,
   { kind = "info", description, duration = 5000 }: Options = {}
 ) {
   const notice = document.createElement("div");
   notice.className = `notice ${kind}`;
 
   const heading = document.createElement("strong");
-  heading.textContent = title;
   notice.append(heading);
 
-  if (description) {
-    const text = document.createElement("p");
-    text.textContent = description;
-    notice.append(text);
-  }
+  const text = description && document.createElement("p");
+  if (text) notice.append(text);
 
   const close = document.createElement("button");
   close.type = "button";
   close.className = "notice-close";
   close.textContent = "×";
-  close.setAttribute("aria-label", "Закрыть уведомление");
   notice.append(close);
 
+  function localize() {
+    const messages = getMessages();
+    heading.textContent = title(messages);
+    if (text && description) text.textContent = description(messages);
+    close.setAttribute("aria-label", messages.closeNotice);
+  }
+
+  localize();
+  const unsubscribe = subscribeLocale(localize);
   let timer: ReturnType<typeof setTimeout>;
   function dismiss() {
     clearTimeout(timer);
+    unsubscribe();
     notice.remove();
   }
   function resume() {
