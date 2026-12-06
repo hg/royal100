@@ -4,6 +4,7 @@ import { Color } from "chessgroundx/types";
 import { Clock } from "../../../game/clock";
 import { Progress } from "antd";
 import { ProgressGradient } from "antd/lib/progress/progress";
+import { formatTime } from "../../../utils/time";
 
 interface Props {
   color: Color;
@@ -26,7 +27,7 @@ export function TimeClock({ color, clock }: Props) {
           color === "white" ? styles.white : styles.black
         }`}
       >
-        {clock.remaining}
+        {formatTime(clock.remainingMs)}
       </div>
 
       <Progress

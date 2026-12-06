@@ -1,4 +1,4 @@
-import { swap } from "./util";
+import { swap } from "./util.ts";
 
 export function random(fromInclusive: number, toInclusive: number): number {
   const min = Math.ceil(fromInclusive);

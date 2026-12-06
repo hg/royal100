@@ -1,4 +1,4 @@
-import styles from "./index.module.css";
+import styles from "./board.module.css";
 
 export function cloneAddressRows(element: HTMLElement) {
   const cg = element.querySelector("cg-container");

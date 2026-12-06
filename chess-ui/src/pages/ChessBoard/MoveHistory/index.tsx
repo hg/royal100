@@ -12,7 +12,7 @@ import { Color, Role } from "chessgroundx/types";
 interface Props {
   detailed: boolean;
   current?: number;
-  moves: Move[];
+  moves: readonly Move[];
   canMove: (moveNumber: number) => boolean;
   setMove: (moveNumber: number) => void;
 }

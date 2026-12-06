@@ -5,6 +5,10 @@ import { notification } from "antd";
 import { routes } from "../routes";
 import { SerializedState } from "../../game/state";
 import { onGameStateChanged } from "./endgame";
+import { Engine } from "../../game/engine";
+import { choosePromotion, confirmPrincessPromotion } from "./promotionDialog";
+import { numCpus } from "../../utils/system";
+import { attachBoard } from "./board";
 
 export function useGame(
   board: MutableRefObject<HTMLDivElement | null>,
@@ -19,7 +23,15 @@ export function useGame(
       return;
     }
 
-    const game = new Game(board.current);
+    const game = new Game({
+      createEngine: (clocks) => new Engine(clocks, () => Royal100(), numCpus()),
+      choosePromotion,
+      confirmPrincessPromotion,
+    });
+    const detach = attachBoard(board.current, game, (error) => {
+      console.error(error);
+      notification.error({ message: "Не удалось сделать ход." });
+    });
     let active = true;
     let previousState = game.state;
     const unsubscribe = game.subscribe(() => {
@@ -46,6 +58,7 @@ export function useGame(
     return () => {
       active = false;
       unsubscribe();
+      detach();
       game.dispose();
     };
   }, [board, config, state]);

@@ -1,4 +1,4 @@
-import { random } from "./random";
+import { random } from "./random.ts";
 
 export function isEmpty(
   data: number | Record<string, unknown> | string | undefined | null

@@ -1,19 +1,28 @@
 import React, { Fragment } from "react";
 import { Modal } from "antd";
-import { ButtonProps } from "antd/lib/button";
+import type { ButtonProps } from "antd/lib/button";
 import { sound, Track } from "./audio";
-import { Color, Letter } from "chessgroundx/types";
+import type { Color, Letter } from "chessgroundx/types";
 import { Promotion } from "./Promotion";
 
 const propsHide: ButtonProps = {
   style: { display: "none" },
 };
 
-export function confirmPrincessPromotion(): Promise<boolean> {
+export function confirmPrincessPromotion(signal: AbortSignal): Promise<boolean> {
   sound.play(Track.Confirm);
 
-  return new Promise((resolve) => {
-    Modal.confirm({
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    function abort() {
+      modal.destroy();
+      reject(signal.reason);
+    }
+    function done(value: boolean) {
+      signal.removeEventListener("abort", abort);
+      resolve(value);
+    }
+    const modal = Modal.confirm({
       title: "Превращение принцессы в королеву",
       content: (
         <Fragment>
@@ -21,20 +30,28 @@ export function confirmPrincessPromotion(): Promise<boolean> {
           <p>Желаете превратить принцессу в королеву?</p>
         </Fragment>
       ),
-      onOk: () => resolve(true),
-      onCancel: () => resolve(false),
+      onOk: () => done(true),
+      onCancel: () => done(false),
     });
+    signal.addEventListener("abort", abort, { once: true });
   });
 }
 
 export async function choosePromotion(
   side: Color,
-  promotions: string[]
+  promotions: string[],
+  signal: AbortSignal
 ): Promise<Letter> {
   sound.play(Track.Confirm);
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    function abort() {
+      modal.destroy();
+      reject(signal.reason);
+    }
     function done(promotion: Letter) {
+      signal.removeEventListener("abort", abort);
       modal.destroy();
       resolve(promotion);
     }
@@ -75,5 +92,6 @@ export async function choosePromotion(
         </div>
       ),
     });
+    signal.addEventListener("abort", abort, { once: true });
   });
 }

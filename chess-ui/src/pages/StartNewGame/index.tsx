@@ -26,7 +26,7 @@ import {
 } from "../../game/state";
 import { formatTime } from "../../utils/time";
 import { StateSetter } from "../../types";
-import { formatGameResult } from "../ChessBoard/endgame";
+import { formatGameResult } from "../ChessBoard/format";
 
 interface Props {
   config: GameConfig;
@@ -55,7 +55,7 @@ function stateToString(state: GameState) {
   if (state.state === StateType.Playing) {
     return "Игра не завершена";
   }
-  const { message, reason } = formatGameResult(state, false);
+  const { message, reason } = formatGameResult(state);
   return `${message}: ${reason}`;
 }
 

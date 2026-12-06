@@ -1,7 +1,7 @@
 // Импорт констант по пока не выясненной причине не работает,
 // поэтому перетаскию нужные сюда вручную
 
-import { Role } from "chessgroundx/types";
+import type { Role } from "chessgroundx/types";
 
 export const dimension = {
   dim10x10: 4,

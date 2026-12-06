@@ -19,6 +19,7 @@ import { hotkeys } from "../../../utils/hotkeys";
 import styles from "./index.module.css";
 import { useKeyboardControl } from "./keyboard";
 import { Hotkey } from "../../../components/Hotkey";
+import { formatMove } from "../MoveHistory/util";
 
 interface Props {
   game: Game;
@@ -32,7 +33,7 @@ const resignMsg = "Вы действительно хотите сдаться?"
 
 const Resign: FC<Props> = ({ game }) => {
   const confirmResignation = useCallback(
-    () => confirmMsg(resignMsg).then(game.resign),
+    () => confirmMsg(resignMsg).then(game.resign, () => undefined),
     [game]
   );
 
@@ -51,24 +52,30 @@ function WaitingModeButtons({ game }: Props) {
   const askForDraw = useCallback(async () => {
     if (game.canOfferDraw) {
       const success = await game.offerDraw();
-      if (!success) {
+      if (game.isPlaying && !success) {
         Modal.error({ title: "Компьютер отказался принимать ничью." });
       }
     }
   }, [game]);
 
   const getHint = useCallback(async () => {
+    if (!game.canMove) {
+      return;
+    }
     const move = await game.getHint();
+    if (!game.isPlaying) {
+      return;
+    }
     if (!move) {
       message.error({ content: "Хороших ходов нет" });
     } else {
-      notification.info({ message: `Попробуйте ${move.from}—${move.to}` });
+      notification.info({ message: `Попробуйте ${formatMove(move.from)}—${formatMove(move.to)}` });
     }
   }, [game]);
 
   return (
     <Fragment>
-      {game.isMyTurn && (
+      {game.canMove && (
         <Button size="large" type="primary" block onClick={getHint}>
           <Hotkey hotkey={hotkeys.hint} action={getHint}>
             <BiHelpCircle className="icon" /> Подсказка
@@ -190,11 +197,13 @@ export function GameButtons({ game, onShowSettings }: ButtonsProps) {
         </Hotkey>
       </Button>
 
-      <Button size="large" block onClick={saveGame}>
-        <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
-          <AiOutlineSave className="icon" /> Отложить игру
-        </Hotkey>
-      </Button>
+      {game.isReady && (
+        <Button size="large" block onClick={saveGame}>
+          <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
+            <AiOutlineSave className="icon" /> Отложить игру
+          </Hotkey>
+        </Button>
+      )}
 
       {combo.file || combo.rank ? (
         <div className={styles.keys}>

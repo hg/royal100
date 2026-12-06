@@ -1,15 +1,18 @@
-import { formatTime } from "../utils/time";
-
 const updateInterval = 500;
 
 export class Clock {
   private readonly listeners = new Set<() => void>();
+  private readonly onExpire?: () => void;
+  private readonly now: () => number;
   private msec = 0;
   private total = 0;
   private interval?: ReturnType<typeof setInterval>;
   private lastMs?: number;
 
-  constructor(private readonly onExpire?: () => void) {}
+  constructor(onExpire?: () => void, now = () => performance.now()) {
+    this.onExpire = onExpire;
+    this.now = now;
+  }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -19,10 +22,10 @@ export class Clock {
   }
 
   private updateClock = () => {
-    const now = performance.now();
-    const passedMs = now - (this.lastMs ?? now);
+    const now = this.now();
+    const remaining = this.remainingAt(now);
     this.lastMs = now;
-    this.setInternal(this.msec - passedMs);
+    this.setInternal(remaining);
     if (this.msec === 0) {
       this.onExpire?.();
     }
@@ -33,10 +36,18 @@ export class Clock {
   }
 
   add(ms: number) {
-    this.setInternal(this.msec + ms, this.total + ms);
+    const now = this.now();
+    const remaining = this.remainingAt(now);
+    if (this.isActive) {
+      this.lastMs = now;
+    }
+    this.setInternal(remaining + ms, this.total + ms);
   }
 
   set(ms: number, total?: number) {
+    if (this.isActive) {
+      this.lastMs = this.now();
+    }
     this.setInternal(ms, total ?? ms);
   }
 
@@ -46,7 +57,7 @@ export class Clock {
     this.msec = remaining;
     this.total = total;
     if (remaining === 0) {
-      this.stop();
+      this.clearTimer();
     }
     if (changed) {
       for (const listener of this.listeners) {
@@ -63,16 +74,26 @@ export class Clock {
       this.onExpire?.();
       return;
     }
-    this.lastMs = performance.now();
+    this.lastMs = this.now();
     this.interval = setInterval(this.updateClock, updateInterval);
   }
 
   stop() {
-    if (this.interval !== undefined) {
-      clearInterval(this.interval);
-      this.lastMs = undefined;
-      this.interval = undefined;
+    if (this.isActive) {
+      const remaining = this.remainingMs;
+      this.clearTimer();
+      this.setInternal(remaining);
     }
+  }
+
+  private clearTimer() {
+    clearInterval(this.interval);
+    this.interval = undefined;
+    this.lastMs = undefined;
+  }
+
+  private remainingAt(now: number): number {
+    return Math.max(0, this.msec - (now - (this.lastMs ?? now)));
   }
 
   get remainingSecs(): number {
@@ -80,7 +101,7 @@ export class Clock {
   }
 
   get remainingMs(): number {
-    return this.msec;
+    return this.remainingAt(this.now());
   }
 
   get totalMs(): number {
@@ -91,10 +112,6 @@ export class Clock {
     if (this.total === 0) {
       return 0;
     }
-    return Math.round((this.msec / this.total) * 100);
-  }
-
-  get remaining(): string {
-    return formatTime(this.remainingMs);
+    return Math.round((this.remainingMs / this.total) * 100);
   }
 }

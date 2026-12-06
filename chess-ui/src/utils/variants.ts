@@ -1,6 +1,6 @@
-import { random } from "./random";
-import { isEven, isOdd, pluck, range, remove } from "./util";
-import { Predicate } from "../types";
+import { random } from "./random.ts";
+import { isEven, isOdd, pluck, range, remove } from "./util.ts";
+import type { Predicate } from "../types.ts";
 
 const min = 0;
 const max = 9;

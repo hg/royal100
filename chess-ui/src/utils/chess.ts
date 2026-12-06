@@ -1,7 +1,7 @@
-import { Color, Key, Letter } from "chessgroundx/types";
-import { read } from "chessgroundx/fen";
-import { enginePositionToBoard } from "./interop";
-import { Fen, ValidMoves } from "../game/engine";
+import type { Color, Key, Letter } from "chessgroundx/types";
+import { read } from "chessgroundx/fen.js";
+import { enginePositionToBoard } from "./interop.ts";
+import type { Fen, ValidMoves } from "../game/engine.ts";
 
 const reWs = /\s+/;
 
@@ -44,7 +44,7 @@ export interface PieceMove {
   promotion?: string;
 }
 
-const reMove = /\bQ?([a-j]\d+)([a-j]\d+)([a-z]?)\b/g;
+const reMove = /\b[KQ]?([a-j](?:10|[1-9]))([a-j](?:10|[1-9]))([a-z]?)\b/g;
 
 export function parseMoves(data: string): PieceMove[] {
   const moves = data.matchAll(reMove);
@@ -69,7 +69,7 @@ export function compressPieces(pieces: string): string {
 
 export function parseFen(fen: string): Fen {
   const [pieces, color, castling, princess, enPassant, halfMoves, fullMoves] =
-    fen.split(reWs);
+    fen.trim().split(reWs);
 
   return {
     to: fen,
@@ -102,18 +102,18 @@ export function parseFen(fen: string): Fen {
 }
 
 export function parseCheckersResponse(data: string): Key[] | undefined {
-  const prefix = "checkers: ";
+  const prefix = "checkers:";
 
   if (!data.startsWith(prefix)) {
     return undefined;
   }
 
-  const body = data.substr(prefix.length).trim();
-  const matches = body.matchAll(/([a-j]\d+)/g);
+  const body = data.slice(prefix.length).trim();
+  const matches = body.matchAll(/\b([a-j](?:10|[1-9]))\b/g);
   const keys: Key[] = [];
 
   for (const [, key] of matches) {
-    keys.push(key.replace("10", ":") as Key);
+    keys.push(enginePositionToBoard(key));
   }
 
   return keys;
@@ -130,23 +130,27 @@ export function parseFenResponse(data: string): string | undefined {
 }
 
 export function parseValidMoves(data: string): ValidMoves | undefined {
-  const prefix = "valid_moves: ";
+  const prefix = "valid_moves:";
 
-  if (!data.includes(prefix)) {
+  if (!data.startsWith(prefix)) {
     return undefined;
   }
 
-  const moves = data.substr(data.indexOf(prefix) + prefix.length);
+  const moves = data.slice(prefix.length);
   const result: ValidMoves = { promotions: {}, destinations: {} };
 
   for (const { from, to, promotion } of parseMoves(moves)) {
     result.destinations[from] = result.destinations[from] || [];
-    result.destinations[from].push(to as Key);
+    if (!result.destinations[from].includes(to as Key)) {
+      result.destinations[from].push(to as Key);
+    }
 
     if (promotion) {
       const fromTo = from + to;
       result.promotions[fromTo] = result.promotions[fromTo] || [];
-      result.promotions[fromTo].push(promotion);
+      if (!result.promotions[fromTo].includes(promotion)) {
+        result.promotions[fromTo].push(promotion);
+      }
     }
   }
 
@@ -177,10 +181,11 @@ export function parseBestMove(data: string): BestMove | undefined {
   };
 }
 
-export enum ScoreType {
-  Chances,
-  Mate,
-}
+export const ScoreType = {
+  Chances: "chances",
+  Mate: "mate",
+} as const;
+export type ScoreType = (typeof ScoreType)[keyof typeof ScoreType];
 
 export interface Score {
   type: ScoreType;

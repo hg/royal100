@@ -3,7 +3,7 @@ import { Button, Checkbox, Form, Radio, Slider } from "antd";
 import { localStore } from "../../../utils/store";
 import styles from "./index.module.css";
 import { BackgroundButton } from "./BackgroundButton";
-import { sound } from "../../../game/audio";
+import { sound } from "../audio";
 import { StateSetter } from "../../../types";
 import { AiOutlineClose } from "react-icons/ai";
 

@@ -1,4 +1,5 @@
-import moment, { Moment } from "moment";
+import moment from "moment";
+import type { Moment } from "moment";
 
 const secondsInMinute = 60;
 const secondsInHour = secondsInMinute * 60;
@@ -16,31 +17,9 @@ export function secToMs(sec: number): number {
 }
 
 export function formatTime(ms: number): string {
-  let secs = ms / 1000;
-
-  let hhrs = 0;
-  if (secs >= secondsInHour) {
-    hhrs = Math.floor(secs / secondsInHour);
-    secs -= hhrs * secondsInHour;
-  }
-
-  let mins = 0;
-  if (secs >= secondsInMinute) {
-    mins = Math.floor(secs / secondsInMinute);
-    secs -= mins * secondsInMinute;
-  }
-
-  if (secs === 60) {
-    secs = 0;
-  }
-
-  const hh = hhrs.toFixed(0).padStart(2, "0");
-  const mm = mins.toFixed(0).padStart(2, "0");
-  const ss = secs.toFixed(0).padStart(2, "0");
-
-  if (hhrs === 0) {
-    return `${mm}:${ss}`;
-  } else {
-    return `${hh}:${mm}:${ss}`;
-  }
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(seconds / secondsInHour);
+  const minutes = Math.floor(seconds / secondsInMinute) % 60;
+  const parts = hours ? [hours, minutes, seconds % 60] : [minutes, seconds % 60];
+  return parts.map((part) => String(part).padStart(2, "0")).join(":");
 }

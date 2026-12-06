@@ -1,5 +1,5 @@
 import { Color } from "chessgroundx/types";
-import styles from "../pages/StartNewGame/index.module.css";
+import styles from "../StartNewGame/index.module.css";
 import React from "react";
 
 interface Props {

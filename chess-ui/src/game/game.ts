@@ -1,45 +1,28 @@
-import { Api } from "chessgroundx/api";
-import { Color, FEN, Key, Letter, Piece, Role } from "chessgroundx/types";
-import { Chessground } from "chessgroundx";
-import { read } from "chessgroundx/fen";
-import { Clock } from "./clock";
-import { choosePromotion, confirmPrincessPromotion } from "./gameUi";
-import { assert } from "../utils/assert";
-import { opposite } from "chessgroundx/util";
-import { BestMove, parseFen, Score, ScoreType } from "../utils/chess";
-import { numCpus } from "../utils/system";
-import { isEmpty } from "../utils/util";
-import {
-  Engine,
-  EngineEvent,
-  Fen,
-  fenToString,
-  fixBoardFen,
-  ValidMoves,
-} from "./engine";
-import {
-  depth,
-  dimension,
-  drawHalfMoves,
-  drawMinMoves,
-  fens,
-  pieces,
-} from "../utils/consts";
-import { playMoveSound, playSelectSound } from "./sounds";
-import { secToMs } from "../utils/time";
-import type { SerializedState } from "./state";
-import { cloneAddressRows } from "./address";
+import type { Color, FEN, Key, Letter, Piece } from "chessgroundx/types";
+import { read, write } from "chessgroundx/fen.js";
+import { opposite } from "chessgroundx/util.js";
+import { assert } from "../utils/assert.ts";
+import { parseFen, ScoreType } from "../utils/chess.ts";
+import type { BestMove, Score } from "../utils/chess.ts";
+import { depth, dimension, drawHalfMoves, drawMinMoves, fens, pieces } from "../utils/consts.ts";
+import { secToMs } from "../utils/time.ts";
+import { Clock } from "./clock.ts";
+import { fenToString, fixBoardFen } from "./engine.ts";
+import type { Destinations, Fen, GameEngine, ValidMoves } from "./engine.ts";
+import type { SerializedState } from "./state.ts";
 
-export enum OpponentType {
-  Computer = "Computer",
-  Human = "Human",
-}
+export const OpponentType = {
+  Computer: "Computer",
+  Human: "Human",
+} as const;
+export type OpponentType = (typeof OpponentType)[keyof typeof OpponentType];
 
-export enum UndoMove {
-  None = "None",
-  Single = "Single",
-  Full = "Full",
-}
+export const UndoMove = {
+  None: "None",
+  Single: "Single",
+  Full: "Full",
+} as const;
+export type UndoMove = (typeof UndoMove)[keyof typeof UndoMove];
 
 export interface GameConfig {
   opponent: OpponentType;
@@ -81,97 +64,75 @@ export interface Clocks {
   black: Clock;
 }
 
-export enum StateType {
-  Paused = "Paused",
-  Playing = "Playing",
-  Win = "Win",
-  Draw = "Draw",
-}
+export const StateType = {
+  Paused: "Paused",
+  Playing: "Playing",
+  Win: "Win",
+  Draw: "Draw",
+} as const;
 
 export type GameState =
-  | { state: StateType.Paused }
-  | { state: StateType.Playing }
-  | { state: StateType.Draw; reason: DrawReason }
-  | { state: StateType.Win; side: Color; reason: WinReason };
+  | { state: typeof StateType.Paused }
+  | { state: typeof StateType.Playing }
+  | { state: typeof StateType.Draw; reason: DrawReason }
+  | { state: typeof StateType.Win; side: Color; reason: WinReason };
 
-export enum WinReason {
-  Mate = "Mate",
-  Timeout = "Timeout",
-  Resign = "Resign",
-}
+export const WinReason = {
+  Mate: "Mate",
+  Timeout: "Timeout",
+  Resign: "Resign",
+} as const;
+export type WinReason = (typeof WinReason)[keyof typeof WinReason];
 
-export enum DrawReason {
-  Agreement = "Agreement",
-  Stalemate = "Stalemate",
-  HalfMoves = "HalfMoves",
+export const DrawReason = {
+  Agreement: "Agreement",
+  Stalemate: "Stalemate",
+  HalfMoves: "HalfMoves",
+} as const;
+export type DrawReason = (typeof DrawReason)[keyof typeof DrawReason];
+
+interface GameOptions {
+  createEngine: (clocks: Clocks) => GameEngine;
+  choosePromotion: (color: Color, choices: string[], signal: AbortSignal) => Promise<Letter>;
+  confirmPrincessPromotion: (signal: AbortSignal) => Promise<boolean>;
+  now?: () => number;
 }
 
 export class Game {
+  private readonly options: GameOptions;
   private config?: GameConfig;
-  private readonly engine: Engine;
-  private readonly ground: Api;
-  private readonly resizer: ResizeObserver;
+  private readonly engine: GameEngine;
+  private readonly unsubscribeScore: () => void;
   private readonly listeners = new Set<() => void>();
   private disposed = false;
+  private operation?: AbortController;
   private undidMove?: Color;
   private coronationPosition?: string;
   private validMoves?: ValidMoves;
-  private plyIncrement = 0;
-  private showAnalysis = true;
-  private opponent = OpponentType.Computer;
-  private myColor: Color = "white";
   private score?: Score;
   private undo: UndoMove = UndoMove.Single;
-  currentMove?: number;
-  state: GameState = { state: StateType.Paused };
-  moves: Move[] = [];
-  isThinking = false;
-  bottomColor: Color = "black";
-  readonly clocks: Clocks = {
-    used: true,
-    white: new Clock(() => this.onTimeout("white")),
-    black: new Clock(() => this.onTimeout("black")),
-  };
-  fen: Fen = null!;
-  premove?: { sources: Key[]; target: Key };
-  selected?: Key;
+  private history: Move[] = [];
+  private position?: Fen;
+  private result: GameState = { state: StateType.Paused };
+  private selectedMove?: number;
+  private checkedColor?: Color;
+  private thinking = false;
+  private suggestedMove?: BestMove;
+  private choices?: { sources: Key[]; target: Key };
+  readonly clocks: Clocks;
 
-  get gameScore(): Score | undefined {
-    if (this.showAnalysis) {
-      return this.score;
-    }
-    return undefined;
-  }
-
-  get turnColor(): Color {
-    return this.fen.color;
-  }
-
-  constructor(private readonly element: HTMLElement) {
-    this.onMove = this.onMove.bind(this);
-    this.onSelect = this.onSelect.bind(this);
-
-    this.engine = new Engine(this.clocks);
-    this.engine.on(EngineEvent.Score, this.setScore);
-
-    this.ground = Chessground(element, {
-      geometry: dimension.dim10x10,
-      variant: "chess",
-      autoCastle: false,
-      resizable: true,
-      movable: {
-        free: false,
-        showDests: true,
-      },
-      events: {
-        move: this.onMove,
-        select: this.onSelect,
-      },
+  constructor(options: GameOptions) {
+    this.options = options;
+    this.clocks = {
+      used: false,
+      white: new Clock(() => this.onTimeout("white"), options.now),
+      black: new Clock(() => this.onTimeout("black"), options.now),
+    };
+    this.engine = options.createEngine(this.clocks);
+    this.unsubscribeScore = this.engine.subscribeScore((score) => {
+      this.score = score;
+      this.notifyChange();
     });
-
-    this.resizer = new ResizeObserver(this.redraw);
-    this.resizer.observe(element);
-    this.redraw();
   }
 
   subscribe(listener: () => void): () => void {
@@ -187,758 +148,547 @@ export class Game {
     }
   }
 
-  private onTimeout(loser: Color) {
-    if (this.clocks.used && this.isPlaying) {
-      this.setState({
-        state: StateType.Win,
-        side: opposite(loser),
-        reason: WinReason.Timeout,
-      });
-    }
-  }
-
-  private redraw = () => {
-    this.ground.redrawAll();
-    cloneAddressRows(this.element);
-  };
-
-  dispose() {
-    this.disposed = true;
-    this.listeners.clear();
-    this.engine.off(EngineEvent.Score, this.setScore);
-    this.resizer.disconnect();
-    this.stop();
-    this.ground.destroy();
-  }
-
-  serialize(): SerializedState {
-    assert(this.config);
-
-    return {
-      version: 1,
-      state: this.state,
-      undo: this.undo,
-      clocks: {
-        white: {
-          remaining: this.clocks.white.remainingMs,
-          total: this.clocks.white.totalMs,
-        },
-        black: {
-          remaining: this.clocks.black.remainingMs,
-          total: this.clocks.black.totalMs,
-        },
-      },
-      config: this.config,
-      moves: [...this.moves],
-    };
-  }
-
-  get canUndoLastMove(): boolean {
-    return this.canUndo(this.moves.length - 2);
-  }
-
-  undoLastMove = () => {
-    this.undoMove(this.moves.length - 2);
-  };
-
-  canUndo = (moveNumber: number): boolean => {
-    const move = this.moves[moveNumber];
-    if (!move) {
-      return false;
-    }
-    // Если игра завершена — даём возможность изучать историю
-    if (!this.isPlaying) {
-      return true;
-    }
-    // Если играем с движком — отменять можно только во время своего хода
-    if (this.isOpponentAComputer && this.turnColor !== this.myColor) {
-      return false;
-    }
-    if (this.undo === UndoMove.None) {
-      return false;
-    }
-    // Нам нужна возможность вытаскивать fen из предыдущих двух ходов
-    if (moveNumber < 2) {
-      return false;
-    }
-    // Отмена только своих ходов
-    if (move.color !== this.turnColor) {
-      return false;
-    }
-    if (this.undo === UndoMove.Single) {
-      // Если недавно отменяли — больше нельзя
-      if (this.undidMove === this.turnColor) {
-        return false;
-      }
-      // Отмена только последнего хода
-      if (moveNumber < this.moves.length - 2) {
-        return false;
-      }
-    }
-    return true;
-  };
-
-  undoMove = async (moveNumber: number) => {
-    if (!this.canUndo(moveNumber)) {
+  // The engine has one current position. Keep separate user actions from
+  // interleaving requests, including while waiting for a promotion decision.
+  private async run<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+    if (this.disposed || this.operation) {
       return;
     }
-
-    this.currentMove = moveNumber;
-
-    const undoMove = this.moves[moveNumber];
-    assert(undoMove);
-
-    // Если не играем — больше ничего делать не нужно,
-    // даём спокойно изучать историю вперёд/назад.
-    if (!this.isPlaying) {
+    const operation = new AbortController();
+    this.operation = operation;
+    try {
       this.notifyChange();
-      if (!(await this.setFen(undoMove.fen))) {
-        return;
+      return await action(operation.signal);
+    } catch (error) {
+      if (!operation.signal.aborted) {
+        throw error;
       }
-      this.ground.setShapes([
-        { orig: undoMove.from, dest: undoMove.to, brush: "blue" },
-      ]);
-      this.ground.set({ check: undoMove.check || undoMove.mate });
-      return;
-    }
-
-    const prevMove = this.moves[moveNumber - 1];
-    const prevPrevMove = this.moves[moveNumber - 2];
-
-    if (undoMove && prevMove && prevPrevMove) {
-      // Удаляем всё, начиная с предыдущего шага
-      this.moves.splice(moveNumber - 1);
-
-      // Останавливаем все часы — если белые отменяют свой ход,
-      // это не повод зачислять лишнее время чёрным.
-      this.clocks.white.stop();
-      this.clocks.black.stop();
-      this.notifyChange();
-
-      // Повторяем последний шаг, который нужно сохранить
-      if (!(await this.setFen(prevPrevMove.fen))) {
-        return;
-      }
-      this.undidMove = undoMove.color;
-      this.ground.move(prevMove.from, prevMove.to);
+    } finally {
+      this.operation = undefined;
+      this.thinking = false;
       this.notifyChange();
     }
-  };
-
-  private setScore = (score: Score) => {
-    this.score = score;
-    this.notifyChange();
-  };
-
-  get isOpponentAComputer(): boolean {
-    return this.opponent === OpponentType.Computer;
   }
 
-  get isOpponentHuman(): boolean {
-    return !this.isOpponentAComputer;
+  get state(): GameState {
+    return this.result;
+  }
+
+  get fen(): Fen | undefined {
+    return this.position;
+  }
+
+  get moves(): readonly Move[] {
+    return this.history;
+  }
+
+  get currentMove(): number | undefined {
+    return this.selectedMove;
+  }
+
+  get check(): Color | undefined {
+    return this.checkedColor;
+  }
+
+  get turnColor(): Color {
+    return this.position?.color ?? "white";
+  }
+
+  get bottomColor(): Color {
+    return this.config?.opponent === OpponentType.Computer
+      ? this.config.myColor
+      : "white";
   }
 
   get topColor(): Color {
     return opposite(this.bottomColor);
   }
 
-  get hasWon(): boolean {
-    return (
-      !this.isPlaying &&
-      (this.isOpponentHuman ||
-        (this.state.state === StateType.Win &&
-          this.state.side === this.myColor))
-    );
-  }
-
   get isPlaying(): boolean {
-    return this.state.state === StateType.Playing;
+    return this.result.state === StateType.Playing;
   }
 
-  get isMate(): boolean {
-    return (
-      this.state.state === StateType.Win && this.state.reason === WinReason.Mate
-    );
+  get isThinking(): boolean {
+    return this.thinking;
+  }
+
+  get isReady(): boolean {
+    return this.config !== undefined;
   }
 
   get isMyTurn(): boolean {
-    return (
-      this.isPlaying &&
-      (this.turnColor === this.myColor || this.isOpponentHuman)
+    return this.isPlaying && (
+      this.config?.opponent === OpponentType.Human ||
+      this.turnColor === this.config?.myColor
+    );
+  }
+
+  get canMove(): boolean {
+    return this.isMyTurn && !this.operation;
+  }
+
+  get destinations(): Destinations | undefined {
+    return this.validMoves?.destinations;
+  }
+
+  get moveChoices() {
+    return this.choices;
+  }
+
+  get hint(): BestMove | undefined {
+    return this.suggestedMove;
+  }
+
+  get gameScore(): Score | undefined {
+    return this.config?.showAnalysis ? this.score : undefined;
+  }
+
+  get hasWon(): boolean {
+    return !this.isPlaying && (
+      this.config?.opponent === OpponentType.Human ||
+      (this.result.state === StateType.Win && this.result.side === this.config?.myColor)
     );
   }
 
   get canOfferDraw(): boolean {
-    return Boolean(
-      this.isOpponentAComputer &&
-        this.isPlaying &&
-        this.moves.length >= drawMinMoves &&
-        this.score
-    );
+    return this.isPlaying && !this.operation &&
+      this.config?.opponent === OpponentType.Computer &&
+      this.history.length >= drawMinMoves && this.score !== undefined;
   }
 
-  private setState(state: GameState) {
-    this.state = state;
-
-    if (!this.isPlaying) {
-      this.ground.stop();
-      this.clocks.black.stop();
-      this.clocks.white.stop();
-      this.ground.set({
-        movable: { color: undefined },
-      });
-      this.currentMove = this.moves.length ? this.moves.length - 1 : undefined;
-    }
-    this.notifyChange();
+  get canUndoLastMove(): boolean {
+    return this.canUndo(this.history.length - 2);
   }
 
-  private locatePiece(role: Role, color: Color): Key | undefined {
-    const { pieces } = this.ground.state;
-
-    for (const [key, piece] of Object.entries(pieces)) {
-      if (piece && piece.role === role && piece.color === color) {
-        return key as Key;
-      }
-    }
-
-    return undefined;
-  }
-
-  select(selected?: Key) {
-    this.ground.set({ selected });
-  }
-
-  private onSelect(_key: Key) {
-    const { state } = this.ground;
-    if (state.selected) {
-      const piece = state.pieces[state.selected];
-      playSelectSound(piece);
-    }
-    this.selected = state.selected;
-  }
-
-  private async detectCheck(): Promise<Color | undefined> {
-    const { pieces } = this.ground.state;
-    const position = this.coronationPosition ?? this.fen.to;
-
-    for (const key of await this.engine.checkers(position)) {
-      const piece = pieces[key];
-      if (piece) {
-        const check = opposite(piece.color);
-        this.ground.set({ check });
-        return check;
-      }
-    }
-
-    this.ground.set({ check: false });
-
-    return undefined;
-  }
-
-  private async onMove(
-    orig: Key,
-    dest: Key,
-    capturedPiece?: Piece,
-    engineMove?: BestMove
-  ) {
-    if (!this.isPlaying) {
-      return;
-    }
-
-    this.premove = undefined;
-    if (this.currentMove !== undefined) {
-      this.currentMove = undefined;
-      this.notifyChange();
-    }
-    const mover = this.turnColor;
-
-    if (!capturedPiece) {
-      const enpTo = this.fen.enPassant?.to;
-      if (enpTo) {
-        const [destFile, destRank] = dest;
-        const [enpFile, enpRank] = enpTo;
-        if (destFile === enpFile) {
-          // Have we moved behind the pawn?
-          const expectedSign = this.turnColor === "white" ? 1 : -1;
-          const sign = Math.sign(Number(destRank) - Number(enpRank));
-          if (sign === expectedSign) {
-            capturedPiece = {
-              color: opposite(this.turnColor),
-              role: pieces.pawn,
-            };
-          }
-        }
-      }
-    }
-
-    const promotion = engineMove
-      ? engineMove.promotion
-      : await this.checkPawnPromotions(orig, dest);
-    if (!this.isPlaying) {
-      return;
-    }
-
-    const token = `${engineMove?.coronation || ""}${orig}${dest}${promotion || ""}`;
-    const position = this.coronationPosition
-      ? `${this.coronationPosition} ${token}`
-      : `${this.fen.to} moves ${token}`;
-    const nextFen = await this.engine.fen(position);
-    if (!this.isPlaying) {
-      return;
-    }
-    if (nextFen.color === mover) {
-      console.error("Engine did not apply move:", token);
-      this.applyFen(this.fen);
-      this.setState({ state: StateType.Paused });
-      return;
-    }
-
-    this.applyFen(nextFen);
-    this.notifyChange();
-    if (capturedPiece) {
-      await this.checkRoyaltyPromotions(capturedPiece);
+  canUndo = (index: number): boolean => {
+    const move = this.history[index];
+    if (!move || this.operation) {
+      return false;
     }
     if (!this.isPlaying) {
+      return true;
+    }
+    if (!this.isMyTurn || this.undo === UndoMove.None || index < 2 || move.color !== this.turnColor) {
+      return false;
+    }
+    return this.undo === UndoMove.Full ||
+      (this.undidMove !== this.turnColor && index === this.history.length - 2);
+  };
+
+  undoLastMove = () => this.undoMove(this.history.length - 2);
+
+  undoMove = async (index: number) => {
+    if (!this.canUndo(index)) {
       return;
     }
-
-    // FEN alone cannot tell the engine that the queen was just captured.
-    this.coronationPosition =
-      this.isOpponentAComputer &&
-      this.turnColor !== this.myColor &&
-      capturedPiece?.role === pieces.queen &&
-      this.fen.princess[this.turnColor]
-        ? position
+    await this.run(async (signal) => {
+      const playing = this.isPlaying;
+      const move = this.history[playing ? index - 1 : index];
+      const position = parseFen(move.fen);
+      const validMoves = playing
+        ? await this.engine.validMoves(move.coronationPosition ?? position.to)
         : undefined;
+      signal.throwIfAborted();
 
-    playMoveSound();
-    if (mover === this.undidMove) {
-      this.undidMove = undefined;
-    }
-
-    this.ground.set({
-      check: false,
-      drawable: { shapes: [] },
+      this.position = position;
+      this.checkedColor = move.check || move.mate ? position.color : undefined;
+      this.selectedMove = playing ? undefined : index;
+      this.clearChoices();
+      if (playing) {
+        this.history.splice(index);
+        this.undidMove = this.turnColor;
+        this.coronationPosition = move.coronationPosition;
+        this.validMoves = validMoves;
+      }
     });
+  };
 
-    const move: Move = {
-      from: orig,
-      to: dest,
-      captured: capturedPiece,
-      piece: this.ground.state.pieces[dest]!,
-      color: mover,
-      fen: this.fen.to,
-      coronationPosition: this.coronationPosition,
-      mate: false,
-      check: false,
-    };
+  private clearChoices() {
+    this.choices = undefined;
+    this.suggestedMove = undefined;
+  }
 
-    if (this.clocks.used) {
-      const prevClock = this.clocks[mover];
-      prevClock.stop();
-      prevClock.add(this.plyIncrement);
-      this.clocks[this.turnColor].continue();
+  async chooseSquare(key: Key): Promise<"ignored" | "invalid" | "choose-source" | "moved"> {
+    if (!this.canMove) {
+      return "ignored";
     }
-
-    const check = await this.detectCheck();
-    if (this.isPlaying) {
-      await this.detectEndGame(check);
+    if (this.choices) {
+      const { sources, target } = this.choices;
+      this.choices = undefined;
+      if (sources.includes(key)) {
+        return (await this.move(key, target)) ? "moved" : "ignored";
+      }
+      this.notifyChange();
+      return "invalid";
     }
-
-    move.check = Boolean(check);
-    move.mate = this.isMate;
-    this.moves.push(move);
+    const sources = Object.entries(this.destinations ?? {})
+      .filter(([, targets]) => targets.includes(key))
+      .map(([source]) => source as Key);
+    if (!sources.length) {
+      return "invalid";
+    }
+    if (sources.length === 1) {
+      return (await this.move(sources[0], key)) ? "moved" : "ignored";
+    }
+    this.clearChoices();
+    this.choices = { sources, target: key };
     this.notifyChange();
-
-    if (!this.isPlaying) {
-      return;
-    }
-
-    await this.makeOpponentMove();
+    return "choose-source";
   }
 
-  private async checkRoyaltyPromotions({ color, role }: Piece) {
-    // Движок не проверяем — он сам выполняет замену своих фигур
-    if (!this.isMyTurn) {
-      return;
+  async move(from: Key, to: Key): Promise<boolean> {
+    if (!this.canMove || !this.destinations?.[from]?.includes(to)) {
+      return false;
     }
-
-    // Срубили принцессу — её больше нельзя превратить
-    if (role === pieces.princess) {
-      this.fen.princess[color] = false;
-      this.fen.to = fenToString(this.fen);
-    }
-
-    // Если срубили ферзя — пробуем поднять принцессу в ферзя
-    if (role === pieces.queen) {
-      if (!this.fen.princess[color]) {
-        return;
+    let applied = false;
+    await this.run(async (signal) => {
+      applied = await this.applyMove({ from, to }, signal);
+      if (applied) {
+        await this.makeOpponentMove(signal);
       }
-      this.fen.princess[color] = false;
-      this.fen.to = fenToString(this.fen);
-      const princessLocation = this.locatePiece(pieces.princess, color);
-      if (!princessLocation) {
-        return;
-      }
-      const promote = await confirmPrincessPromotion();
-      if (!promote) {
-        return;
-      }
-      // Подменяем принцессу на ферзя и обновляем FEN
-      this.ground.setPieces({
-        [princessLocation]: {
-          role: pieces.queen,
-          color: color,
-          promoted: true,
-        },
-      });
-      this.fen.pieces = fixBoardFen(this.ground.getFen());
-      this.fen.to = fenToString(this.fen);
-    }
-  }
-
-  private async checkPawnPromotions(
-    orig: Key,
-    dest: Key
-  ): Promise<Letter | undefined> {
-    const promotions = this.validMoves?.promotions;
-    if (promotions && this.isMyTurn) {
-      const available = promotions[orig + dest];
-      if (available?.length) {
-        return await choosePromotion(this.turnColor, available);
-      }
-    }
-    return undefined;
-  }
-
-  private async hasMoves(color: Color): Promise<boolean> {
-    await this.updateValidMoves({ ...this.fen, color });
-    return !(this.validMoves && isEmpty(this.validMoves.destinations));
-  }
-
-  private async detectEndGame(check?: Color) {
-    assert(this.isPlaying);
-
-    // 50 полуходов — ничья
-    if (this.fen.halfMoves >= drawHalfMoves) {
-      this.setState({ state: StateType.Draw, reason: DrawReason.HalfMoves });
-      return;
-    }
-
-    // У текущей стороны есть возможные ходы — игра не закончена
-    if (await this.hasMoves(this.turnColor)) {
-      return;
-    }
-
-    const opponent = opposite(this.turnColor);
-
-    // Если у противника есть ходы — смотрим, находится ли король под шахом
-    if (await this.hasMoves(opponent)) {
-      if (check) {
-        // Король под шахом, мы проиграли
-        this.setState({
-          state: StateType.Win,
-          side: opponent,
-          reason: WinReason.Mate,
-        });
-      } else {
-        // Шаха нет, ничья
-        this.setState({ state: StateType.Draw, reason: DrawReason.Stalemate });
-      }
-    } else {
-      // У противника тоже нет ходов — ничья
-      this.setState({ state: StateType.Draw, reason: DrawReason.Stalemate });
-    }
-  }
-
-  async restoreGame(state: SerializedState) {
-    assert(!this.isPlaying);
-
-    if (state.version !== 1) {
-      throw new Error("invalid state version " + state.version);
-    }
-
-    if (!(await this.assignConfig(state.config))) {
-      return;
-    }
-
-    this.moves = [...state.moves];
-    this.currentMove = state.moves.length ? state.moves.length - 1 : undefined;
-    this.undo = state.undo;
-    this.clocks.white.set(
-      state.clocks.white.remaining,
-      state.clocks.white.total
-    );
-    this.clocks.black.set(
-      state.clocks.black.remaining,
-      state.clocks.black.total
-    );
-
-    const lastMove = state.moves.at(-1);
-    const startFen = state.config.fen || fens.start;
-    if (!(await this.setFen(lastMove?.fen || startFen))) {
-      return;
-    }
-
-    this.setState(state.state);
-
-    if (this.isPlaying) {
-      if (
-        this.isOpponentAComputer &&
-        this.turnColor !== this.myColor &&
-        lastMove?.captured?.role === pieces.queen &&
-        this.fen.princess[this.turnColor]
-      ) {
-        const previousFen = state.moves.at(-2)?.fen || startFen;
-        const previousPieces = read(parseFen(previousFen).pieces);
-        const movedPawn = previousPieces[lastMove.from]?.role === pieces.pawn;
-        const promotion =
-          movedPawn && lastMove.piece.role !== pieces.pawn
-            ? lastMove.piece.role[0]
-            : "";
-        const position =
-          lastMove.coronationPosition ??
-          `${previousFen} moves ${lastMove.from}${lastMove.to}${promotion}`;
-        if ((await this.engine.fen(position)).to === this.fen.to) {
-          this.coronationPosition = position;
-        }
-      }
-      await this.updateValidMoves(this.fen);
-      if (this.isPlaying && this.clocks.used) {
-        this.clocks[this.turnColor].continue();
-      }
-      await this.makeOpponentMove();
-    }
-  }
-
-  private async assignConfig(config: GameConfig): Promise<boolean> {
-    await this.engine.newGame({
-      depth: config.depth > depth.max ? undefined : config.depth,
-      threads: numCpus(),
-      moveTime: config.plyTime,
     });
-    if (this.disposed) {
-      this.engine.quit();
+    return applied;
+  }
+
+  private async applyMove(move: BestMove, signal: AbortSignal): Promise<boolean> {
+    const before = this.position;
+    const config = this.config;
+    assert(before && config);
+    const board = read(before.pieces);
+    const { from, to } = move;
+    const moving = board[from];
+    if (!moving || moving.color !== before.color) {
+      this.finish({ state: StateType.Paused });
+      return false;
+    }
+    const captured = capturedPiece(before, board, moving, from, to);
+    const choices = this.validMoves?.promotions[from + to];
+    const promotion = this.isMyTurn && choices?.length
+      ? await this.options.choosePromotion(moving.color, choices, signal)
+      : move.promotion;
+    signal.throwIfAborted();
+
+    const token = `${move.coronation || ""}${from}${to}${promotion || ""}`;
+    const command = `${this.coronationPosition ?? `${before.to} moves`} ${token}`;
+    let next = await this.engine.fen(command);
+    signal.throwIfAborted();
+    if (next.color === before.color) {
+      this.finish({ state: StateType.Paused });
       return false;
     }
 
-    this.config = config;
-    this.opponent = config.opponent;
-    this.bottomColor = this.isOpponentAComputer ? config.myColor : "white";
-    this.myColor = config.myColor;
-    this.undo = config.undo;
-    this.showAnalysis = config.showAnalysis;
-    this.plyIncrement = secToMs(config.plyIncrement);
-    this.moves = [];
-
-    this.clocks.used = config.totalTime > 0;
-    if (this.clocks.used) {
-      this.clocks.white.set(secToMs(config.totalTime));
-      this.clocks.black.set(secToMs(config.totalTime));
+    const nextIsHuman = config.opponent === OpponentType.Human || next.color === config.myColor;
+    const nextBoard = read(next.pieces);
+    if (nextIsHuman && captured) {
+      next = await this.applyRoyaltyCapture(next, nextBoard, captured, signal);
+      signal.throwIfAborted();
     }
 
-    this.ground.set({
-      orientation: this.bottomColor,
-      movable: { color: this.bottomColor },
-      lastMove: undefined,
+    // A computer coronation needs the capture command, not just the resulting FEN.
+    const coronation = !nextIsHuman && captured?.role === pieces.queen && next.princess[next.color]
+      ? command
+      : undefined;
+    const checkers = await this.engine.checkers(coronation ?? next.to);
+    signal.throwIfAborted();
+    const checker = checkers.map((key) => nextBoard[key]).find((piece) => piece !== undefined);
+    const check = checker ? opposite(checker.color) : undefined;
+    const validMoves = await this.engine.validMoves(coronation ?? next.to);
+    signal.throwIfAborted();
+    const result = await this.getEndgame(next, validMoves, check);
+    signal.throwIfAborted();
+
+    const clock = this.clocks[moving.color];
+    const wasRunning = clock.isActive;
+    clock.stop();
+    if (wasRunning && clock.remainingMs === 0) {
+      this.onTimeout(moving.color);
+      return false;
+    }
+    const mate = result?.state === StateType.Win && result.reason === WinReason.Mate;
+    this.history.push({
+      from, to, captured, check: Boolean(check), mate,
+      piece: moving.role === pieces.king ? moving : (nextBoard[to] ?? moving),
+      color: before.color, fen: next.to, coronationPosition: coronation,
     });
+    this.position = next;
+    this.validMoves = validMoves;
+    this.coronationPosition = coronation;
+    this.checkedColor = check;
+    this.selectedMove = undefined;
+    this.clearChoices();
+    if (this.undidMove === moving.color) {
+      this.undidMove = undefined;
+    }
+    if (this.clocks.used) {
+      clock.add(secToMs(config.plyIncrement));
+    }
+    if (result) {
+      this.finish(result);
+    } else {
+      if (this.clocks.used) {
+        this.clocks[next.color].continue();
+      }
+      this.notifyChange();
+    }
     return true;
+  }
+
+  private async applyRoyaltyCapture(
+    position: Fen,
+    board: ReturnType<typeof read>,
+    captured: Piece,
+    signal: AbortSignal
+  ): Promise<Fen> {
+    const { color, role } = captured;
+    if (role !== pieces.princess && (role !== pieces.queen || !position.princess[color])) {
+      return position;
+    }
+    const next = { ...position, princess: { ...position.princess, [color]: false } };
+    if (role === pieces.queen) {
+      const princess = Object.entries(board).find(([, piece]) =>
+        piece?.color === color && piece.role === pieces.princess
+      );
+      if (princess && await this.options.confirmPrincessPromotion(signal)) {
+        signal.throwIfAborted();
+        board[princess[0] as Key] = { color, role: pieces.queen, promoted: true };
+        next.pieces = fixBoardFen(write(board, dimension.dim10x10));
+      }
+    }
+    next.to = fenToString(next);
+    return next;
+  }
+
+  private async getEndgame(fen: Fen, validMoves: ValidMoves, check?: Color): Promise<GameState | undefined> {
+    if (fen.halfMoves >= drawHalfMoves) {
+      return { state: StateType.Draw, reason: DrawReason.HalfMoves };
+    }
+    if (hasMoves(validMoves)) {
+      return;
+    }
+    const opponent = opposite(fen.color);
+    const opponentMoves = await this.engine.validMoves(fenToString({ ...fen, color: opponent }));
+    if (check && hasMoves(opponentMoves)) {
+      return { state: StateType.Win, side: opponent, reason: WinReason.Mate };
+    }
+    return { state: StateType.Draw, reason: DrawReason.Stalemate };
+  }
+
+  private finish(state: GameState) {
+    this.result = state;
+    this.clocks.white.stop();
+    this.clocks.black.stop();
+    this.selectedMove = this.history.length ? this.history.length - 1 : undefined;
+    this.clearChoices();
+    this.notifyChange();
+  }
+
+  private onTimeout(loser: Color) {
+    if (this.clocks.used && this.isPlaying) {
+      this.endPlay({ state: StateType.Win, side: opposite(loser), reason: WinReason.Timeout });
+    }
+  }
+
+  private endPlay(state: GameState) {
+    this.operation?.abort();
+    this.stopThinking();
+    this.finish(state);
+  }
+
+  resign = () => {
+    if (this.isPlaying && this.config) {
+      const loser = this.config.opponent === OpponentType.Human ? this.turnColor : this.config.myColor;
+      this.endPlay({ state: StateType.Win, side: opposite(loser), reason: WinReason.Resign });
+    }
+  };
+
+  stopThinking = () => {
+    if (this.thinking) {
+      this.engine.stopThinking();
+    }
+  };
+
+  private async calculateMove(position: string, signal: AbortSignal) {
+    this.thinking = true;
+    this.notifyChange();
+    try {
+      const move = await this.engine.calculateMove(position);
+      signal.throwIfAborted();
+      return move;
+    } finally {
+      this.thinking = false;
+    }
+  }
+
+  async getHint(): Promise<BestMove | undefined> {
+    const position = this.position;
+    if (!this.canMove || !position) {
+      return;
+    }
+    return this.run(async (signal) => {
+      this.clearChoices();
+      this.suggestedMove = await this.calculateMove(this.coronationPosition ?? position.to, signal);
+      return this.suggestedMove;
+    });
+  }
+
+  async offerDraw(): Promise<boolean> {
+    const position = this.position;
+    if (!this.canOfferDraw || !position) {
+      return false;
+    }
+    return (await this.run(async (signal) => {
+      await this.calculateMove(this.coronationPosition ?? position.to, signal);
+      if (this.score?.type !== ScoreType.Chances || this.score.value >= 20) {
+        return false;
+      }
+      this.finish({ state: StateType.Draw, reason: DrawReason.Agreement });
+      return true;
+    })) ?? false;
+  }
+
+  private async makeOpponentMove(signal: AbortSignal) {
+    if (!this.isPlaying || this.isMyTurn || !this.position) {
+      return;
+    }
+    const move = await this.calculateMove(this.coronationPosition ?? this.position.to, signal);
+    if (move) {
+      await this.applyMove(move, signal);
+    } else {
+      this.finish({ state: StateType.Paused });
+    }
   }
 
   async newGame(config: GameConfig) {
     assert(!this.isPlaying);
-
-    this.currentMove = undefined;
-    if (!(await this.assignConfig(config))) {
-      return;
-    }
-    if (!(await this.setFen(config.fen || fens.start))) {
-      return;
-    }
-
-    this.setState({ state: StateType.Playing });
-    await this.updateValidMoves(this.fen);
-
-    await this.makeOpponentMove();
+    await this.run((signal) => this.start(config, signal));
   }
 
-  private async setFen(fen: string): Promise<boolean> {
-    this.coronationPosition = undefined;
-    const position = await this.engine.fen(fen);
-    if (this.disposed) {
-      this.engine.quit();
-      return false;
+  async restoreGame(save: SerializedState) {
+    assert(!this.isPlaying);
+    if (save.version !== 1) {
+      throw new Error("invalid state version " + save.version);
     }
-    this.applyFen(position);
-    return true;
+    await this.run((signal) => this.start(save.config, signal, save));
   }
 
-  private applyFen(fen: Fen) {
-    this.fen = fen;
-    this.ground.set({
-      fen: this.fen.pieces,
-      turnColor: this.turnColor,
+  private async start(config: GameConfig, signal: AbortSignal, save?: SerializedState) {
+    await this.engine.newGame({
+      depth: config.depth > depth.max ? undefined : config.depth,
+      moveTime: config.plyTime,
     });
-    if (this.isOpponentHuman) {
-      this.ground.set({
-        movable: { color: this.turnColor },
-      });
-    }
-  }
+    signal.throwIfAborted();
 
-  private async updateValidMoves(fen: Fen) {
-    const position =
-      fen.color === this.turnColor && this.coronationPosition
-        ? this.coronationPosition
-        : fenToString(fen);
-    const validMoves = await this.engine.validMoves(position);
-    if (this.disposed) {
-      this.engine.quit();
-      return;
+    const last = save?.moves.at(-1);
+    const startFen = config.fen || fens.start;
+    const position = await this.engine.fen(last?.fen ?? startFen);
+    signal.throwIfAborted();
+
+    const state = save?.state ?? { state: StateType.Playing };
+    let coronation: string | undefined;
+    let validMoves: ValidMoves | undefined;
+    if (state.state === StateType.Playing) {
+      if (config.opponent === OpponentType.Computer && position.color !== config.myColor &&
+          last?.captured?.role === pieces.queen && position.princess[position.color]) {
+        const previous = save?.moves.at(-2)?.fen ?? startFen;
+        const pawnPromoted = read(parseFen(previous).pieces)[last.from]?.role === pieces.pawn &&
+          last.piece.role !== pieces.pawn;
+        const candidate = last.coronationPosition ??
+          `${previous} moves ${last.from}${last.to}${pawnPromoted ? last.piece.role[0] : ""}`;
+        if ((await this.engine.fen(candidate)).to === position.to) {
+          coronation = candidate;
+        }
+        signal.throwIfAborted();
+      }
+      validMoves = await this.engine.validMoves(coronation ?? position.to);
+      signal.throwIfAborted();
     }
+
+    this.config = { ...config };
+    this.undo = save?.undo ?? config.undo;
+    this.history = save?.moves.slice() ?? [];
+    this.selectedMove = last ? this.history.length - 1 : undefined;
+    this.position = position;
     this.validMoves = validMoves;
-
-    this.ground.set({
-      movable: {
-        dests: this.validMoves.destinations,
-      },
-    });
-  }
-
-  finishMove(source: Key) {
-    const { premove } = this;
-    if (premove?.sources.includes(source)) {
-      this.move(source, premove.target);
+    this.coronationPosition = coronation;
+    this.checkedColor = last?.check || last?.mate ? position.color : undefined;
+    this.undidMove = undefined;
+    this.score = undefined;
+    this.clearChoices();
+    this.clocks.used = config.totalTime > 0;
+    for (const color of ["white", "black"] as const) {
+      const clock = this.clocks[color];
+      const savedClock = save?.clocks[color];
+      clock.stop();
+      clock.set(savedClock?.remaining ?? secToMs(config.totalTime), savedClock?.total);
     }
-    this.premove = undefined;
-  }
-
-  setMove(sources: Key[], target: Key) {
-    assert(sources.length > 1);
-
-    this.ground.setShapes(
-      sources.map((source) => ({
-        orig: source,
-        dest: target,
-        brush: "blue",
-      }))
-    );
-
-    this.premove = { sources, target };
-  }
-
-  move(from: Key, to: Key) {
-    if (this.isMyTurn && this.validMovesTo(to).includes(from)) {
-      this.ground.move(from, to);
-    }
-  }
-
-  validMovesTo(to: Key): Key[] {
-    const destinations = this.validMoves?.destinations;
-    if (!destinations) {
-      return [];
-    }
-    return Object.entries(destinations)
-      .map(([source, targets]) => (targets.includes(to) ? source : null))
-      .filter(Boolean) as Key[];
-  }
-
-  private setThinking(enabled: boolean) {
-    this.isThinking = enabled;
+    this.result = { ...state };
     this.notifyChange();
-  }
-
-  async getHint(): Promise<BestMove | undefined> {
-    this.setThinking(true);
-    try {
-      const move = await this.engine.calculateMove(this.fen.to);
-      if (move) {
-        this.ground.selectSquare(move.from);
-        this.ground.setShapes([
-          {
-            orig: move.from,
-            dest: move.to,
-            brush: "green",
-          },
-        ]);
-      }
-      return move;
-    } finally {
-      this.setThinking(false);
+    if (save && this.isPlaying && this.clocks.used) {
+      this.clocks[position.color].continue();
+    }
+    if (!signal.aborted) {
+      await this.makeOpponentMove(signal);
     }
   }
 
-  async offerDraw() {
-    assert(this.opponent === OpponentType.Computer);
-
-    if (!this.canOfferDraw) {
-      return false;
-    }
-    assert(this.score);
-
-    this.setThinking(true);
-    try {
-      await this.engine.calculateMove(this.fen.to);
-    } finally {
-      this.setThinking(false);
-    }
-
-    if (this.score.type === ScoreType.Mate) {
-      return false;
-    }
-
-    assert(this.score.type === ScoreType.Chances);
-
-    if (this.score.value >= 20) {
-      return false;
-    }
-
-    this.setState({ state: StateType.Draw, reason: DrawReason.Agreement });
-
-    return true;
+  serialize(): SerializedState {
+    assert(this.config);
+    return {
+      version: 1,
+      state: { ...this.result },
+      undo: this.undo,
+      clocks: {
+        white: { remaining: this.clocks.white.remainingMs, total: this.clocks.white.totalMs },
+        black: { remaining: this.clocks.black.remainingMs, total: this.clocks.black.totalMs },
+      },
+      config: { ...this.config },
+      moves: [...this.history],
+    };
   }
-
-  resign = () => {
-    if (this.isPlaying) {
-      const loser = this.isOpponentHuman ? this.turnColor : this.myColor;
-      this.setState({
-        state: StateType.Win,
-        side: opposite(loser),
-        reason: WinReason.Resign,
-      });
-    }
-  };
-
-  private async makeOpponentMove() {
-    if (
-      !this.isPlaying ||
-      this.isOpponentHuman ||
-      this.turnColor === this.myColor
-    ) {
-      return;
-    }
-
-    this.setThinking(true);
-    try {
-      const position = this.coronationPosition ?? this.fen.to;
-      const move = await this.engine.calculateMove(position);
-      if (move && this.isPlaying) {
-        const captured = this.ground.state.pieces[move.to];
-        await this.onMove(move.from, move.to, captured, move);
-      }
-    } finally {
-      this.setThinking(false);
-    }
-  }
-
-  stopThinking = async () => {
-    if (this.isThinking) {
-      await this.engine.stopThinking();
-    }
-  };
 
   stop() {
-    this.setState({ state: StateType.Paused });
+    this.operation?.abort();
     this.engine.quit();
+    this.finish({ state: StateType.Paused });
+  }
+
+  dispose() {
+    if (!this.disposed) {
+      this.disposed = true;
+      this.listeners.clear();
+      this.unsubscribeScore();
+      this.stop();
+    }
+  }
+}
+
+function hasMoves(moves: ValidMoves): boolean {
+  return Object.values(moves.destinations).some((targets) => targets.length > 0);
+}
+
+function capturedPiece(
+  fen: Fen,
+  board: ReturnType<typeof read>,
+  moving: Piece,
+  from: Key,
+  to: Key
+): Piece | undefined {
+  const target = board[to];
+  if (target && target.color !== moving.color) {
+    return target;
+  }
+  const passed = fen.enPassant;
+  if (!passed || target || moving.role !== pieces.pawn || from[0] === to[0] || to[0] !== passed.to[0]) {
+    return;
+  }
+  // The engine records the pawn's entire advance; it may have crossed two squares.
+  const rank = (square: Key) => square[1] === ":" ? 10 : Number(square[1]);
+  const first = rank(passed.from);
+  const last = rank(passed.to);
+  const destination = rank(to);
+  const pawn = board[passed.to];
+  if (destination > Math.min(first, last) && destination < Math.max(first, last) &&
+      pawn?.role === pieces.pawn && pawn.color !== moving.color) {
+    return pawn;
   }
 }

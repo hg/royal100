@@ -1,4 +1,4 @@
-import { Piece } from "chessgroundx/types";
+import type { Piece } from "chessgroundx/types";
 import { sound, Track } from "./audio";
 
 export function playMoveSound(captured?: Piece) {
