@@ -30,11 +30,11 @@
 }
 
 .metal > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/metal.jpg);
+  background-image: url(../../assets/images/board/metal.avif);
 }
 
 .wood > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/wood.jpg);
+  background-image: url(../../assets/images/board/wood.avif);
 }
 
 cg-container {
