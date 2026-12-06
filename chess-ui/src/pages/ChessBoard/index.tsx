@@ -17,13 +17,14 @@ import icon from "../../assets/icon.svg";
 interface Props {
   config: GameConfig;
   state?: SerializedState;
+  onReturnToSetup: () => void;
 }
 
-export function ChessBoard({ config, state }: Props) {
+export function ChessBoard({ config, state, onReturnToSetup }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useSettings();
-  const game = useGame(ref, config, state);
+  const game = useGame(ref, config, state, onReturnToSetup);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
   const result = game && formatGameResult(game.state);
   const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
@@ -67,7 +68,9 @@ export function ChessBoard({ config, state }: Props) {
         {showSidebar && (
           <>
             <aside className={styles.control} aria-label="Управление партией">
-              {game && <ControlPanel game={game} onShowSettings={showSettings} />}
+              {game && (
+                <ControlPanel game={game} onShowSettings={showSettings} onReturnToSetup={onReturnToSetup} />
+              )}
             </aside>
             <aside className={styles.history} aria-labelledby="history-title">
               <header>

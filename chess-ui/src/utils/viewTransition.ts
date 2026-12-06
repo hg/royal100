@@ -10,7 +10,7 @@ export function transitionView(type: "screen" | "zen", update: () => void) {
     return;
   }
 
-  // Capture the new view after React has committed the navigation or layout change.
+  // Capture the new view after React has committed the screen or layout change.
   const transition = document.startViewTransition({
     types: [type],
     update: () => flushSync(update),

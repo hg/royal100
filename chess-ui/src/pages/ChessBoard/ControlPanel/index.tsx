@@ -7,9 +7,10 @@ import { GameButtons } from "./GameButtons";
 interface Props {
   game: Game;
   onShowSettings: () => void;
+  onReturnToSetup: () => void;
 }
 
-export const ControlPanel = ({ game, onShowSettings }: Props) => (
+export const ControlPanel = ({ game, onShowSettings, onReturnToSetup }: Props) => (
   <div className={styles.panel}>
     {game.clocks.used && (
       <div className={styles.topClock}>
@@ -19,7 +20,7 @@ export const ControlPanel = ({ game, onShowSettings }: Props) => (
 
     <div className={styles.buttons}>
       <GameScore game={game} />
-      <GameButtons game={game} onShowSettings={onShowSettings} />
+      <GameButtons game={game} onShowSettings={onShowSettings} onReturnToSetup={onReturnToSetup} />
     </div>
 
     {game.clocks.used && (

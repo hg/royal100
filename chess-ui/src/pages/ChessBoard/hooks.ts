@@ -1,9 +1,7 @@
 import { Game, GameConfig } from "../../game/game";
 import { useEffect, useReducer, useState } from "react";
 import type { RefObject } from "react";
-import { navigate } from "wouter/use-hash-location";
 import { notify } from "../../utils/notices";
-import { routes } from "../routes";
 import { SerializedState } from "../../game/state";
 import { onGameStateChanged } from "./endgame";
 import { Engine } from "../../game/engine";
@@ -14,7 +12,8 @@ import { attachBoard } from "./board";
 export function useGame(
   board: RefObject<HTMLDivElement | null>,
   config: GameConfig,
-  state?: SerializedState
+  state: SerializedState | undefined,
+  onReturnToSetup: () => void
 ) {
   const [game, setGame] = useState<Game | undefined>(undefined);
   const [, refresh] = useReducer((revision: number) => revision + 1, 0);
@@ -54,7 +53,7 @@ export function useGame(
             state ? "Не удалось восстановить игру." : "Не удалось начать игру.",
             { kind: "error" }
           );
-          navigate(routes.home);
+          onReturnToSetup();
         }
       });
     });
@@ -65,7 +64,7 @@ export function useGame(
       detach();
       game.dispose();
     };
-  }, [board, config, state]);
+  }, [board, config, state, onReturnToSetup]);
 
   return game;
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { FaChessKing, FaChessQueen } from "react-icons/fa";
 import { FiFolder, FiPlus } from "react-icons/fi";
@@ -11,7 +11,6 @@ import { notify } from "../../utils/notices";
 import { formatTime } from "../../utils/time";
 import { generate960 } from "../../utils/variants";
 import { formatGameResult } from "../ChessBoard/format";
-import { navigateTo, routes } from "../routes";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { Settings, SideChoice } from "./Settings";
 import icon from "../../assets/icon.svg";
@@ -20,16 +19,13 @@ import styles from "./index.module.css";
 interface Props {
   config: GameConfig;
   setConfig: StateSetter<GameConfig>;
-  onLoadState: (state?: SerializedState) => void;
+  onStartGame: (config: GameConfig) => void;
+  onLoadGame: (state: SerializedState) => void;
 }
 
-function NewGame({ config, setConfig }: Pick<Props, "config" | "setConfig">) {
+function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) {
   const [side, setSide] = useState<SideChoice>(config.myColor);
   const invalidFen = Boolean(config.fen && !validateFen(config.fen));
-
-  useLayoutEffect(() => {
-    setConfig((previous) => ({ ...previous, fen: undefined }));
-  }, [setConfig]);
 
   function startGame(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,12 +34,11 @@ function NewGame({ config, setConfig }: Pick<Props, "config" | "setConfig">) {
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const variant960 = submitter instanceof HTMLButtonElement && submitter.value === "960";
     const myColor = config.opponent === OpponentType.Human ? "white" : side;
-    const nextConfig = {
+    onStartGame({
       ...config,
       fen: variant960 ? generate960() : config.fen,
       myColor: myColor === "random" ? randomColor() : myColor,
-    };
-    navigateTo(routes.chess, { prepare: () => setConfig(nextConfig) });
+    });
   }
 
   return (
@@ -79,7 +74,7 @@ function formatSideTime(clock: SerializedClocks[keyof SerializedClocks]) {
   return `${formatTime(clock.remaining)} / ${formatTime(clock.total)}`;
 }
 
-function ContinueGame({ onLoadState }: Pick<Props, "onLoadState">) {
+function ContinueGame({ onLoadGame }: Pick<Props, "onLoadGame">) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<SerializedState>();
 
@@ -119,7 +114,7 @@ function ContinueGame({ onLoadState }: Pick<Props, "onLoadState">) {
 
   function loadGame() {
     if (state) {
-      navigateTo(routes.chess, { prepare: () => onLoadState(state) });
+      onLoadGame(state);
     }
   }
 
@@ -149,12 +144,8 @@ function ContinueGame({ onLoadState }: Pick<Props, "onLoadState">) {
   );
 }
 
-export function StartNewGame({ config, setConfig, onLoadState }: Props) {
+export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Props) {
   const [loadingSave, setLoadingSave] = useState(false);
-
-  useLayoutEffect(() => {
-    onLoadState(undefined);
-  }, [onLoadState]);
 
   return (
     <main className={`${styles.wrap} app-screen`}>
@@ -177,10 +168,10 @@ export function StartNewGame({ config, setConfig, onLoadState }: Props) {
         </div>
 
         <div id="setup-game" className={styles.modePanel} hidden={loadingSave}>
-          <NewGame config={config} setConfig={setConfig} />
+          <NewGame config={config} setConfig={setConfig} onStartGame={onStartGame} />
         </div>
         <div id="load-game" className={styles.modePanel} hidden={!loadingSave}>
-          <ContinueGame onLoadState={onLoadState} />
+          <ContinueGame onLoadGame={onLoadGame} />
         </div>
       </div>
     </main>

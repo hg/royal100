@@ -35,7 +35,7 @@ body {
   min-block-size: 100dvh;
 }
 
-/* Also covers browser Back/Forward and browsers without view transitions. */
+/* Entry fade when there is no native view transition. */
 .app-screen {
   transition: opacity var(--motion-screen) var(--ease-out);
 

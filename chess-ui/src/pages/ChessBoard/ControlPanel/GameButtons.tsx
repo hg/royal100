@@ -10,7 +10,6 @@ import { FaChess, FaRegHandPeace } from "react-icons/fa";
 import { FiFlag, FiSettings } from "react-icons/fi";
 import { GiStopSign } from "react-icons/gi";
 import { FC, Fragment, useCallback, useRef } from "react";
-import { navigateTo, routes } from "../../routes";
 import { saveFile } from "../../../utils/file";
 import { Dialog } from "../../../components/Dialog";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
@@ -26,6 +25,7 @@ interface Props {
 
 interface ButtonsProps extends Props {
   onShowSettings: () => void;
+  onReturnToSetup: () => void;
 }
 
 const Resign: FC<Props> = ({ game }) => {
@@ -132,25 +132,7 @@ const ActiveGameButtons = ({ game }: Props) =>
     <WaitingModeButtons game={game} />
   );
 
-async function save(game: Game) {
-  const state = JSON.stringify(game.serialize());
-  saveFile(state);
-
-  navigateTo(routes.home, {
-    replace: true,
-    prepare: () => {
-      notify("Игра сохранена", {
-        kind: "success",
-        description:
-          "Загрузите сохранение на главном экране, чтобы продолжить игру.",
-        duration: 10000,
-      });
-    },
-  });
-}
-
-function NonPlayingButtons({ game }: Props) {
-  const newGame = useCallback(() => navigateTo(routes.home), []);
+function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" | "onReturnToSetup">) {
   const current = game.currentMove || 0;
   const prevMove = useCallback(
     () => game.undoMove((game.currentMove || 0) - 1),
@@ -163,8 +145,8 @@ function NonPlayingButtons({ game }: Props) {
 
   return (
     <Fragment>
-      <button type="button" onClick={newGame}>
-        <Hotkey hotkey={hotkeys.newGame} action={newGame}>
+      <button type="button" onClick={onReturnToSetup}>
+        <Hotkey hotkey={hotkeys.newGame} action={onReturnToSetup}>
           <FaChess aria-hidden="true" /> Новая партия
         </Hotkey>
       </button>
@@ -192,8 +174,16 @@ function NonPlayingButtons({ game }: Props) {
   );
 }
 
-export function GameButtons({ game, onShowSettings }: ButtonsProps) {
-  const saveGame = useCallback(() => save(game), [game]);
+export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsProps) {
+  const saveGame = useCallback(() => {
+    saveFile(JSON.stringify(game.serialize()));
+    notify("Игра сохранена", {
+      kind: "success",
+      description: "Загрузите сохранение на главном экране, чтобы продолжить игру.",
+      duration: 10000,
+    });
+    onReturnToSetup();
+  }, [game, onReturnToSetup]);
   const combo = useKeyboardControl(game);
 
   return (
@@ -201,7 +191,7 @@ export function GameButtons({ game, onShowSettings }: ButtonsProps) {
       {game.isPlaying ? (
         <ActiveGameButtons game={game} />
       ) : (
-        <NonPlayingButtons game={game} />
+        <NonPlayingButtons game={game} onReturnToSetup={onReturnToSetup} />
       )}
 
       <button type="button" onClick={onShowSettings}>
