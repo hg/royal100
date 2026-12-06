@@ -1,0 +1,48 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency: deploy-production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build WebAssembly engine
+        run: |
+          docker run --rm --volume "$PWD/engine:/src" --workdir /src \
+            emscripten/emsdk:7.0.3 make -j"$(nproc)" ARCH=wasm build
+          cp engine/royal100.js engine/royal100.wasm chess-ui/public/engine/
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Build browser app
+        working-directory: chess-ui
+        run: |
+          npm install --global pnpm@12.18.0
+          pnpm install --frozen-lockfile
+          pnpm build
+          zstd -rk16 build
+
+      - name: Deploy browser app
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          rsync --archive --itemize-changes --compress --delete-delay --delay-updates --checksum \
+            -e "ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            chess-ui/build/ chess@royalchess100.com:/var/www/chess/
