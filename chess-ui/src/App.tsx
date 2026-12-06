@@ -1,5 +1,6 @@
 import React, { Fragment, useState } from "react";
-import { HashRouter, Route, Switch } from "react-router-dom";
+import { Route, Router } from "wouter";
+import { useHashLocation } from "wouter/use-hash-location";
 import ruRu from "antd/lib/locale-provider/ru_RU";
 import { Alert, ConfigProvider } from "antd";
 import { FullScreenWrap } from "./components/FullScreenWrap";
@@ -57,34 +58,29 @@ function AppRoutes() {
   }
 
   return (
-    <Switch>
-      <Route
-        path={routes.chess}
-        render={() => <ChessBoard config={config} state={state} />}
-      />
-      <Route
-        exact
-        path={routes.home}
-        render={() => (
-          <StartNewGame
-            config={config}
-            setConfig={setConfig}
-            onLoadState={setState}
-          />
-        )}
-      />
-    </Switch>
+    <Fragment>
+      <Route path={`${routes.chess}/*?`}>
+        <ChessBoard config={config} state={state} />
+      </Route>
+      <Route path={routes.home}>
+        <StartNewGame
+          config={config}
+          setConfig={setConfig}
+          onLoadState={setState}
+        />
+      </Route>
+    </Fragment>
   );
 }
 
 export const App = () => (
   <ConfigProvider locale={ruRu}>
-    <HashRouter>
+    <Router hook={useHashLocation}>
       <React.Suspense fallback={suspenseFallback}>
         <HotkeyContextProvider>
           <AppRoutes />
         </HotkeyContextProvider>
       </React.Suspense>
-    </HashRouter>
+    </Router>
   </ConfigProvider>
 );

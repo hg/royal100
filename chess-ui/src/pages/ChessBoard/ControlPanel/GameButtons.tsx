@@ -12,7 +12,7 @@ import { FiFlag, FiSettings } from "react-icons/fi";
 import { GiStopSign } from "react-icons/gi";
 import React, { FC, Fragment, useCallback } from "react";
 import { observer } from "mobx-react-lite";
-import { useHistory } from "react-router";
+import { navigate } from "wouter/use-hash-location";
 import { routes } from "../../routes";
 import { saveFile } from "../../../utils/file";
 import { confirmMsg } from "../../../utils/dialogs";
@@ -114,12 +114,12 @@ const ActiveGameButtons = observer<Props>(({ game }) =>
   )
 );
 
-async function save(game: Game, history: ReturnType<typeof useHistory>) {
+async function save(game: Game) {
   const state = JSON.stringify(game.serialize());
   saveFile(state);
 
   game.stop();
-  history.replace(routes.home);
+  navigate(routes.home, { replace: true });
 
   notification.success({
     message: "Игра сохранена",
@@ -130,8 +130,7 @@ async function save(game: Game, history: ReturnType<typeof useHistory>) {
 }
 
 const NonPlayingButtons = observer<Props>(({ game }) => {
-  const history = useHistory();
-  const newGame = useCallback(() => history.push(routes.home), [history]);
+  const newGame = useCallback(() => navigate(routes.home), []);
   const current = game.currentMove || 0;
   const prevMove = useCallback(
     () => game.undoMove((game.currentMove || 0) - 1),
@@ -177,8 +176,7 @@ const NonPlayingButtons = observer<Props>(({ game }) => {
 
 export const GameButtons = observer<ButtonsProps>(
   ({ game, onShowSettings }) => {
-    const history = useHistory();
-    const saveGame = useCallback(() => save(game, history), [game, history]);
+    const saveGame = useCallback(() => save(game), [game]);
     const combo = useKeyboardControl(game);
 
     return (

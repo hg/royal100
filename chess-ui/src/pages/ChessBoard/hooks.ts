@@ -1,6 +1,6 @@
 import { Game, GameConfig } from "../../game/game";
 import { MutableRefObject, useEffect, useState } from "react";
-import { useHistory } from "react-router";
+import { navigate } from "wouter/use-hash-location";
 import { notification } from "antd";
 import { routes } from "../routes";
 import { SerializedState } from "../../game/state";
@@ -11,7 +11,6 @@ export function useGame(
   state?: SerializedState
 ) {
   const [game, setGame] = useState<Game | undefined>(undefined);
-  const history = useHistory();
 
   useEffect(() => {
     if (board.current) {
@@ -26,7 +25,7 @@ export function useGame(
       if (state) {
         game.restoreGame(state).catch(() => {
           notification.error({ message: "Не удалось восстановить игру." });
-          history.push(routes.home);
+          navigate(routes.home);
         });
       } else {
         game.newGame(config);
@@ -34,7 +33,7 @@ export function useGame(
 
       return game.stop;
     }
-  }, [config, game, state, history]);
+  }, [config, game, state]);
 
   return game;
 }

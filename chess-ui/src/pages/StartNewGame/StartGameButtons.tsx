@@ -1,5 +1,5 @@
 import React, { FC } from "react";
-import { useHistory } from "react-router";
+import { navigate } from "wouter/use-hash-location";
 import { randomColor, validateFen } from "../../utils/chess";
 import { GameConfig } from "../../game/game";
 import { routes } from "../routes";
@@ -14,7 +14,6 @@ interface Props {
 }
 
 export const StartGameButtons: FC<Props> = ({ config, setConfig }) => {
-  const history = useHistory();
   const canStart = !config.fen || validateFen(config.fen);
 
   function startGame(var960: boolean) {
@@ -24,7 +23,7 @@ export const StartGameButtons: FC<Props> = ({ config, setConfig }) => {
     if (!config.myColor) {
       setConfig((prev) => ({ ...prev, myColor: randomColor() }));
     }
-    history.push(routes.chess);
+    navigate(routes.chess);
   }
 
   return (

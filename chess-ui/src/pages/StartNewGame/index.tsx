@@ -17,7 +17,7 @@ import { FaChessKing } from "react-icons/fa";
 import { FiSettings } from "react-icons/fi";
 import { StartGameButtons } from "./StartGameButtons";
 import { routes } from "../routes";
-import { useHistory } from "react-router";
+import { navigate } from "wouter/use-hash-location";
 import {
   parseState,
   SerializedClocks,
@@ -62,7 +62,6 @@ function formatSideTime(clock: SerializedClocks[keyof SerializedClocks]) {
 const ContinueGame: FC<Pick<StartProps, "onLoadState">> = ({ onLoadState }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [state, setState] = useState<SerializedState>();
-  const history = useHistory();
 
   async function onLoadSave(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.item(0);
@@ -86,7 +85,7 @@ const ContinueGame: FC<Pick<StartProps, "onLoadState">> = ({ onLoadState }) => {
   function loadGame() {
     if (state) {
       onLoadState(state);
-      history.push(routes.chess);
+      navigate(routes.chess);
     }
   }
 
