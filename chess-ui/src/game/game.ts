@@ -11,7 +11,7 @@ import {
   observable,
   reaction,
 } from "mobx";
-import assert from "assert";
+import { assert } from "../utils/assert";
 import { opposite } from "chessgroundx/util";
 import { BestMove, Score, ScoreType } from "../utils/chess";
 import { numCpus } from "../utils/system";
@@ -232,7 +232,7 @@ export class Game {
   }
 
   serialize(): SerializedState {
-    assert.ok(this.config);
+    assert(this.config);
 
     return {
       version: 1,
@@ -309,7 +309,7 @@ export class Game {
     this.currentMove = moveNumber;
 
     const undoMove = this.moves[moveNumber];
-    assert.ok(undoMove);
+    assert(undoMove);
 
     // Если не играем — больше ничего делать не нужно,
     // даём спокойно изучать историю вперёд/назад.
@@ -625,7 +625,7 @@ export class Game {
   }
 
   private async detectEndGame(check?: Color) {
-    assert.ok(this.isPlaying);
+    assert(this.isPlaying);
 
     // 50 полуходов — ничья
     if (this.fen.halfMoves >= drawHalfMoves) {
@@ -660,7 +660,7 @@ export class Game {
   }
 
   async restoreGame(state: SerializedState) {
-    assert.ok(!this.isPlaying);
+    assert(!this.isPlaying);
 
     if (state.version !== 1) {
       throw new Error("invalid state version " + state.version);
@@ -721,7 +721,7 @@ export class Game {
   }
 
   async newGame(config: GameConfig) {
-    assert.ok(!this.isPlaying);
+    assert(!this.isPlaying);
 
     this.currentMove = undefined;
     await this.assignConfig(config);
@@ -768,7 +768,7 @@ export class Game {
 
   @action.bound
   setMove(sources: Key[], target: Key) {
-    assert.ok(sources.length > 1);
+    assert(sources.length > 1);
 
     this.ground.setShapes(
       sources.map((source) => ({
@@ -824,12 +824,12 @@ export class Game {
   }
 
   async offerDraw() {
-    assert.deepStrictEqual(this.opponent, OpponentType.Computer);
+    assert(this.opponent === OpponentType.Computer);
 
     if (!this.canOfferDraw) {
       return false;
     }
-    assert.ok(this.score);
+    assert(this.score);
 
     this.setThinking(true);
     try {
@@ -842,7 +842,7 @@ export class Game {
       return false;
     }
 
-    assert.deepStrictEqual(this.score.type, ScoreType.Chances);
+    assert(this.score.type === ScoreType.Chances);
 
     if (this.score.value >= 20) {
       return false;

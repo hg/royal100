@@ -4,7 +4,7 @@ import { randomColor, validateFen } from "../../utils/chess";
 import { GameConfig } from "../../game/game";
 import { routes } from "../routes";
 import { Button } from "antd";
-import { FaChessKing, FaChessQueen } from "react-icons/all";
+import { FaChessKing, FaChessQueen } from "react-icons/fa";
 import { generate960 } from "../../utils/variants";
 import { StateSetter } from "../../types";
 

@@ -48,14 +48,7 @@
   align-items: center;
   border-left: 1px solid var(--border-color);
   border-right: 1px solid var(--border-color);
-}
-
-.boardWrap.dark {
   background: url(../../assets/wood.dark.jpg);
-}
-
-.boardWrap.light {
-  background: url(../../assets/wood.light.jpg);
 }
 
 .leftSidebar {

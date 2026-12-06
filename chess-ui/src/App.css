@@ -1,4 +1,24 @@
-@import "pages/ChessBoard/style.css";
+@import "./pages/ChessBoard/style.css";
+
+:root {
+  --piece-scale: 9%;
+  --bg-dark: #141414;
+  --bg-lighter: #212121;
+  --border-color: #434343;
+  --active-color: #111b26;
+  --selected-color: #010203;
+  --left-sidebar: 280px;
+  --right-sidebar: 280px;
+  --board-margin: 8px;
+  --board-size: min(
+    100vh - var(--board-margin),
+    100vw - var(--left-sidebar) - var(--right-sidebar) - var(--board-margin)
+  );
+  --board-size-zen: min(
+    100vh - var(--board-margin),
+    100vw - var(--board-margin)
+  );
+}
 
 #root,
 body,

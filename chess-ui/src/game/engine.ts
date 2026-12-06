@@ -1,6 +1,6 @@
 import cg, { Color, Key } from "chessgroundx/types";
 import { Clocks } from "./game";
-import assert from "assert";
+import { assert } from "../utils/assert";
 import { EventEmitter } from "events";
 import { sleep } from "../utils/async";
 import {
@@ -121,7 +121,7 @@ export class Engine {
   }
 
   async calculateMove(fen: string): Promise<BestMove> {
-    assert.ok(this.engine);
+    assert(this.engine);
 
     while (true) {
       this.position(fen);
@@ -141,7 +141,7 @@ export class Engine {
   }
 
   async checkers(): Promise<Key> {
-    assert.ok(this.engine);
+    assert(this.engine);
 
     while (true) {
       this.engine.postMessage("checkers");
@@ -155,7 +155,7 @@ export class Engine {
   }
 
   async fen(currentFen: string, moves: string[]): Promise<Fen> {
-    assert.ok(this.engine);
+    assert(this.engine);
 
     while (true) {
       const moveList = moves.join(" ").replaceAll(":", "10");
@@ -182,7 +182,7 @@ export class Engine {
   }
 
   async validMoves(fen: string): Promise<ValidMoves> {
-    assert.ok(this.engine);
+    assert(this.engine);
 
     while (true) {
       this.position(fen);
@@ -268,7 +268,7 @@ export class Engine {
 
   private wait<T>(event: EngineEvent, timeoutMs?: number) {
     return new Promise<T>((resolve, reject) => {
-      let timeout: NodeJS.Timeout | null = null;
+      let timeout: ReturnType<typeof setTimeout> | null = null;
 
       const unsub = () => {
         if (timeout !== null) {
@@ -301,8 +301,8 @@ export class Engine {
   }
 
   private async configure() {
-    assert.ok(this.options);
-    assert.ok(this.engine);
+    assert(this.options);
+    assert(this.engine);
 
     const setOption = (name: string, value: string) =>
       this.engine?.postMessage(`setoption name ${name} value ${value}`);
@@ -325,15 +325,15 @@ export class Engine {
   }
 
   private position(fen: string) {
-    assert.ok(this.engine);
+    assert(this.engine);
     const normalized = fen.replaceAll(":", "10");
     console.log("sending fen", normalized);
     this.engine.postMessage(`position fen ${normalized}`);
   }
 
   private go() {
-    assert.ok(this.options);
-    assert.ok(this.engine);
+    assert(this.options);
+    assert(this.engine);
 
     const depth = this.options.depth ? `depth ${this.options.depth}` : "";
     const moveTime = this.options.moveTime

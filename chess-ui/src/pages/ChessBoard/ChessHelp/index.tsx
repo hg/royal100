@@ -1,6 +1,7 @@
 import React, { FC, Fragment } from "react";
 import { Tabs } from "antd";
-import { BsArrowsMove, FaChessKnight, FaKeyboard } from "react-icons/all";
+import { BsArrowsMove } from "react-icons/bs";
+import { FaChessKnight, FaKeyboard } from "react-icons/fa";
 import Text from "antd/lib/typography/Text";
 import { hotkeys } from "../../../utils/hotkeys";
 

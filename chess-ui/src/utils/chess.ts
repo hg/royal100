@@ -1,7 +1,6 @@
 import { Color, Key, Letter } from "chessgroundx/types";
 import { read } from "chessgroundx/fen";
 import { enginePositionToBoard } from "./interop";
-import assert from "assert";
 import { Fen, ValidMoves } from "../game/engine";
 
 const reWs = /\s+/;
@@ -205,7 +204,7 @@ export function checkScore(line: string): Score | undefined {
       const value = Math.round(raw * 100);
       return { type: ScoreType.Chances, value };
     }
-    assert.fail("unexpected type " + type);
+    throw new Error("unexpected type " + type);
   }
   return undefined;
 }

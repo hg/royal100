@@ -12,12 +12,9 @@ import styles from "./index.module.css";
 import { GameConfig, GameState } from "../../game/game";
 import { Settings } from "./Settings";
 import { AdvancedSettings } from "./AdvancedSettings";
-import {
-  AiOutlineCloudUpload,
-  AiOutlinePlusSquare,
-  FaChessKing,
-  FiSettings,
-} from "react-icons/all";
+import { AiOutlineCloudUpload, AiOutlinePlusSquare } from "react-icons/ai";
+import { FaChessKing } from "react-icons/fa";
+import { FiSettings } from "react-icons/fi";
 import { StartGameButtons } from "./StartGameButtons";
 import { routes } from "../routes";
 import { useHistory } from "react-router";

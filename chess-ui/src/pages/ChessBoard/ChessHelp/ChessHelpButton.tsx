@@ -1,6 +1,6 @@
 import { Button, Modal } from "antd";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
-import { AiOutlineQuestionCircle } from "react-icons/all";
+import { AiOutlineQuestionCircle } from "react-icons/ai";
 import React, { FC, Fragment, useCallback, useState } from "react";
 import { ChessHelp } from "./index";
 
