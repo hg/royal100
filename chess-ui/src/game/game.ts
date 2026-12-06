@@ -4,14 +4,6 @@ import { Chessground } from "chessgroundx";
 import { read } from "chessgroundx/fen";
 import { Clock } from "./clock";
 import { choosePromotion, confirmPrincessPromotion } from "./gameUi";
-import {
-  action,
-  computed,
-  IReactionDisposer,
-  makeObservable,
-  observable,
-  reaction,
-} from "mobx";
 import { assert } from "../utils/assert";
 import { opposite } from "chessgroundx/util";
 import { BestMove, parseFen, Score, ScoreType } from "../utils/chess";
@@ -118,30 +110,32 @@ export class Game {
   private config?: GameConfig;
   private readonly engine: Engine;
   private readonly ground: Api;
+  private readonly resizer: ResizeObserver;
+  private readonly listeners = new Set<() => void>();
+  private disposed = false;
   private undidMove?: Color;
   private coronationPosition?: string;
-  private reactionDisposers: IReactionDisposer[] = [];
   private validMoves?: ValidMoves;
   private plyIncrement = 0;
   private showAnalysis = true;
-  @observable private opponent = OpponentType.Computer;
-  @observable private myColor: Color = "white";
-  @observable private score?: Score;
-  @observable private undo: UndoMove = UndoMove.Single;
-  @observable currentMove?: number;
-  @observable state: GameState = { state: StateType.Paused };
-  @observable moves: Move[] = [];
-  @observable isThinking = false;
-  @observable bottomColor: Color = "black";
-  @observable clocks: Clocks = {
+  private opponent = OpponentType.Computer;
+  private myColor: Color = "white";
+  private score?: Score;
+  private undo: UndoMove = UndoMove.Single;
+  currentMove?: number;
+  state: GameState = { state: StateType.Paused };
+  moves: Move[] = [];
+  isThinking = false;
+  bottomColor: Color = "black";
+  readonly clocks: Clocks = {
     used: true,
-    white: new Clock(),
-    black: new Clock(),
+    white: new Clock(() => this.onTimeout("white")),
+    black: new Clock(() => this.onTimeout("black")),
   };
-  @observable fen: Fen = null!;
-  @observable premove?: { sources: Key[]; target: Key };
+  fen: Fen = null!;
+  premove?: { sources: Key[]; target: Key };
+  selected?: Key;
 
-  @computed
   get gameScore(): Score | undefined {
     if (this.showAnalysis) {
       return this.score;
@@ -149,21 +143,13 @@ export class Game {
     return undefined;
   }
 
-  @computed
   get turnColor(): Color {
     return this.fen.color;
   }
 
-  constructor(private element: HTMLElement) {
-    makeObservable(this);
-
-    const resizer = new ResizeObserver(this.redraw);
-    resizer.observe(element);
-
+  constructor(private readonly element: HTMLElement) {
     this.onMove = this.onMove.bind(this);
-    this.canUndo = this.canUndo.bind(this);
     this.onSelect = this.onSelect.bind(this);
-    this.serialize = this.serialize.bind(this);
 
     this.engine = new Engine(this.clocks);
     this.engine.on(EngineEvent.Score, this.setScore);
@@ -183,52 +169,46 @@ export class Game {
       },
     });
 
-    this.reactionDisposers.push(
-      reaction(
-        () => this.clocks.white.remainingSecs,
-        (secs) => {
-          if (this.clocks.used && secs <= 0) {
-            this.setState({
-              state: StateType.Win,
-              side: "black",
-              reason: WinReason.Timeout,
-            });
-          }
-        }
-      ),
-
-      reaction(
-        () => this.clocks.black.remainingSecs,
-        (secs) => {
-          if (this.clocks.used && secs <= 0) {
-            this.setState({
-              state: StateType.Win,
-              side: "white",
-              reason: WinReason.Timeout,
-            });
-          }
-        }
-      )
-    );
-
+    this.resizer = new ResizeObserver(this.redraw);
+    this.resizer.observe(element);
     this.redraw();
   }
 
-  @action.bound
-  private redraw() {
-    this.ground?.redrawAll();
-    if (this.element) {
-      cloneAddressRows(this.element);
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notifyChange() {
+    for (const listener of this.listeners) {
+      listener();
     }
   }
 
-  @action.bound
-  dispose() {
-    for (const disposer of this.reactionDisposers) {
-      disposer();
+  private onTimeout(loser: Color) {
+    if (this.clocks.used && this.isPlaying) {
+      this.setState({
+        state: StateType.Win,
+        side: opposite(loser),
+        reason: WinReason.Timeout,
+      });
     }
-    this.reactionDisposers.splice(0);
+  }
+
+  private redraw = () => {
+    this.ground.redrawAll();
+    cloneAddressRows(this.element);
+  };
+
+  dispose() {
+    this.disposed = true;
+    this.listeners.clear();
     this.engine.off(EngineEvent.Score, this.setScore);
+    this.resizer.disconnect();
+    this.stop();
+    this.ground.destroy();
   }
 
   serialize(): SerializedState {
@@ -249,21 +229,19 @@ export class Game {
         },
       },
       config: this.config,
-      moves: this.moves,
+      moves: [...this.moves],
     };
   }
 
-  @computed
   get canUndoLastMove(): boolean {
     return this.canUndo(this.moves.length - 2);
   }
 
-  @action.bound
-  undoLastMove() {
+  undoLastMove = () => {
     this.undoMove(this.moves.length - 2);
-  }
+  };
 
-  canUndo(moveNumber: number): boolean {
+  canUndo = (moveNumber: number): boolean => {
     const move = this.moves[moveNumber];
     if (!move) {
       return false;
@@ -298,10 +276,9 @@ export class Game {
       }
     }
     return true;
-  }
+  };
 
-  @action.bound
-  async undoMove(moveNumber: number) {
+  undoMove = async (moveNumber: number) => {
     if (!this.canUndo(moveNumber)) {
       return;
     }
@@ -314,7 +291,10 @@ export class Game {
     // Если не играем — больше ничего делать не нужно,
     // даём спокойно изучать историю вперёд/назад.
     if (!this.isPlaying) {
-      await this.setFen(undoMove.fen);
+      this.notifyChange();
+      if (!(await this.setFen(undoMove.fen))) {
+        return;
+      }
       this.ground.setShapes([
         { orig: undoMove.from, dest: undoMove.to, brush: "blue" },
       ]);
@@ -333,35 +313,35 @@ export class Game {
       // это не повод зачислять лишнее время чёрным.
       this.clocks.white.stop();
       this.clocks.black.stop();
+      this.notifyChange();
 
       // Повторяем последний шаг, который нужно сохранить
-      await this.setFen(prevPrevMove.fen);
+      if (!(await this.setFen(prevPrevMove.fen))) {
+        return;
+      }
       this.undidMove = undoMove.color;
       this.ground.move(prevMove.from, prevMove.to);
+      this.notifyChange();
     }
-  }
+  };
 
-  @action.bound
-  private setScore(score: Score) {
+  private setScore = (score: Score) => {
     this.score = score;
-  }
+    this.notifyChange();
+  };
 
-  @computed
   get isOpponentAComputer(): boolean {
     return this.opponent === OpponentType.Computer;
   }
 
-  @computed
   get isOpponentHuman(): boolean {
     return !this.isOpponentAComputer;
   }
 
-  @computed
   get topColor(): Color {
     return opposite(this.bottomColor);
   }
 
-  @computed
   get hasWon(): boolean {
     return (
       !this.isPlaying &&
@@ -371,19 +351,16 @@ export class Game {
     );
   }
 
-  @computed
   get isPlaying(): boolean {
     return this.state.state === StateType.Playing;
   }
 
-  @computed
   get isMate(): boolean {
     return (
       this.state.state === StateType.Win && this.state.reason === WinReason.Mate
     );
   }
 
-  @computed
   get isMyTurn(): boolean {
     return (
       this.isPlaying &&
@@ -391,7 +368,6 @@ export class Game {
     );
   }
 
-  @computed
   get canOfferDraw(): boolean {
     return Boolean(
       this.isOpponentAComputer &&
@@ -401,7 +377,6 @@ export class Game {
     );
   }
 
-  @action.bound
   private setState(state: GameState) {
     this.state = state;
 
@@ -414,6 +389,7 @@ export class Game {
       });
       this.currentMove = this.moves.length ? this.moves.length - 1 : undefined;
     }
+    this.notifyChange();
   }
 
   private locatePiece(role: Role, color: Color): Key | undefined {
@@ -428,10 +404,6 @@ export class Game {
     return undefined;
   }
 
-  @observable
-  selected?: Key;
-
-  @action.bound
   select(selected?: Key) {
     this.ground.set({ selected });
   }
@@ -474,7 +446,10 @@ export class Game {
     }
 
     this.premove = undefined;
-    this.currentMove = undefined;
+    if (this.currentMove !== undefined) {
+      this.currentMove = undefined;
+      this.notifyChange();
+    }
     const mover = this.turnColor;
 
     if (!capturedPiece) {
@@ -519,6 +494,7 @@ export class Game {
     }
 
     this.applyFen(nextFen);
+    this.notifyChange();
     if (capturedPiece) {
       await this.checkRoyaltyPromotions(capturedPiece);
     }
@@ -572,6 +548,7 @@ export class Game {
     move.check = Boolean(check);
     move.mate = this.isMate;
     this.moves.push(move);
+    this.notifyChange();
 
     if (!this.isPlaying) {
       return;
@@ -681,9 +658,11 @@ export class Game {
       throw new Error("invalid state version " + state.version);
     }
 
-    await this.assignConfig(state.config);
+    if (!(await this.assignConfig(state.config))) {
+      return;
+    }
 
-    this.moves = state.moves;
+    this.moves = [...state.moves];
     this.currentMove = state.moves.length ? state.moves.length - 1 : undefined;
     this.undo = state.undo;
     this.clocks.white.set(
@@ -697,7 +676,9 @@ export class Game {
 
     const lastMove = state.moves.at(-1);
     const startFen = state.config.fen || fens.start;
-    await this.setFen(lastMove?.fen || startFen);
+    if (!(await this.setFen(lastMove?.fen || startFen))) {
+      return;
+    }
 
     this.setState(state.state);
 
@@ -723,19 +704,23 @@ export class Game {
         }
       }
       await this.updateValidMoves(this.fen);
-      if (this.clocks.used) {
+      if (this.isPlaying && this.clocks.used) {
         this.clocks[this.turnColor].continue();
       }
       await this.makeOpponentMove();
     }
   }
 
-  private async assignConfig(config: GameConfig) {
+  private async assignConfig(config: GameConfig): Promise<boolean> {
     await this.engine.newGame({
       depth: config.depth > depth.max ? undefined : config.depth,
       threads: numCpus(),
       moveTime: config.plyTime,
     });
+    if (this.disposed) {
+      this.engine.quit();
+      return false;
+    }
 
     this.config = config;
     this.opponent = config.opponent;
@@ -744,7 +729,7 @@ export class Game {
     this.undo = config.undo;
     this.showAnalysis = config.showAnalysis;
     this.plyIncrement = secToMs(config.plyIncrement);
-    this.moves.splice(0);
+    this.moves = [];
 
     this.clocks.used = config.totalTime > 0;
     if (this.clocks.used) {
@@ -757,14 +742,19 @@ export class Game {
       movable: { color: this.bottomColor },
       lastMove: undefined,
     });
+    return true;
   }
 
   async newGame(config: GameConfig) {
     assert(!this.isPlaying);
 
     this.currentMove = undefined;
-    await this.assignConfig(config);
-    await this.setFen(config.fen || fens.start);
+    if (!(await this.assignConfig(config))) {
+      return;
+    }
+    if (!(await this.setFen(config.fen || fens.start))) {
+      return;
+    }
 
     this.setState({ state: StateType.Playing });
     await this.updateValidMoves(this.fen);
@@ -772,9 +762,15 @@ export class Game {
     await this.makeOpponentMove();
   }
 
-  private async setFen(fen: string) {
+  private async setFen(fen: string): Promise<boolean> {
     this.coronationPosition = undefined;
-    this.applyFen(await this.engine.fen(fen));
+    const position = await this.engine.fen(fen);
+    if (this.disposed) {
+      this.engine.quit();
+      return false;
+    }
+    this.applyFen(position);
+    return true;
   }
 
   private applyFen(fen: Fen) {
@@ -795,7 +791,12 @@ export class Game {
       fen.color === this.turnColor && this.coronationPosition
         ? this.coronationPosition
         : fenToString(fen);
-    this.validMoves = await this.engine.validMoves(position);
+    const validMoves = await this.engine.validMoves(position);
+    if (this.disposed) {
+      this.engine.quit();
+      return;
+    }
+    this.validMoves = validMoves;
 
     this.ground.set({
       movable: {
@@ -804,7 +805,6 @@ export class Game {
     });
   }
 
-  @action.bound
   finishMove(source: Key) {
     const { premove } = this;
     if (premove?.sources.includes(source)) {
@@ -813,7 +813,6 @@ export class Game {
     this.premove = undefined;
   }
 
-  @action.bound
   setMove(sources: Key[], target: Key) {
     assert(sources.length > 1);
 
@@ -828,7 +827,6 @@ export class Game {
     this.premove = { sources, target };
   }
 
-  @action.bound
   move(from: Key, to: Key) {
     if (this.isMyTurn && this.validMovesTo(to).includes(from)) {
       this.ground.move(from, to);
@@ -845,9 +843,9 @@ export class Game {
       .filter(Boolean) as Key[];
   }
 
-  @action.bound
   private setThinking(enabled: boolean) {
     this.isThinking = enabled;
+    this.notifyChange();
   }
 
   async getHint(): Promise<BestMove | undefined> {
@@ -900,8 +898,7 @@ export class Game {
     return true;
   }
 
-  @action.bound
-  resign() {
+  resign = () => {
     if (this.isPlaying) {
       const loser = this.isOpponentHuman ? this.turnColor : this.myColor;
       this.setState({
@@ -910,7 +907,7 @@ export class Game {
         reason: WinReason.Resign,
       });
     }
-  }
+  };
 
   private async makeOpponentMove() {
     if (
@@ -934,14 +931,12 @@ export class Game {
     }
   }
 
-  @action.bound
-  async stopThinking() {
+  stopThinking = async () => {
     if (this.isThinking) {
       await this.engine.stopThinking();
     }
-  }
+  };
 
-  @action.bound
   stop() {
     this.setState({ state: StateType.Paused });
     this.engine.quit();

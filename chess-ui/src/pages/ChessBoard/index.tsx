@@ -1,13 +1,10 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useRef } from "react";
 import styles from "./index.module.css";
-import { observer } from "mobx-react-lite";
-import { reaction } from "mobx";
 import { GameConfig } from "../../game/game";
 import { MoveHistory } from "./MoveHistory";
 import { useSettings } from "./GameSettings";
 import { useGame } from "./hooks";
 import { LeftSidebar } from "./LeftSidebar";
-import { onGameStateChanged } from "./endgame";
 import { ZenButton } from "./ZenButton";
 import { SerializedState } from "../../game/state";
 import { ChessHelpButton } from "./ChessHelp/ChessHelpButton";
@@ -17,20 +14,11 @@ interface Props {
   state?: SerializedState;
 }
 
-export const ChessBoard = observer(({ config, state }: Props) => {
+export function ChessBoard({ config, state }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [settings, setSettings] = useSettings();
   const game = useGame(ref, config, state);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
-
-  useEffect(() => {
-    if (game) {
-      return reaction(
-        () => game.state,
-        () => onGameStateChanged(game)
-      );
-    }
-  }, [game]);
 
   const toggleSidebar = useCallback(
     () => setSettings((old) => ({ ...old, showSidebar: !old.showSidebar })),
@@ -81,4 +69,4 @@ export const ChessBoard = observer(({ config, state }: Props) => {
       )}
     </div>
   );
-});
+}

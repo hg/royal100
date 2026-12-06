@@ -11,7 +11,6 @@ import { FaChess, FaRegHandPeace } from "react-icons/fa";
 import { FiFlag, FiSettings } from "react-icons/fi";
 import { GiStopSign } from "react-icons/gi";
 import React, { FC, Fragment, useCallback } from "react";
-import { observer } from "mobx-react-lite";
 import { navigate } from "wouter/use-hash-location";
 import { routes } from "../../routes";
 import { saveFile } from "../../../utils/file";
@@ -48,7 +47,7 @@ const Resign: FC<Props> = ({ game }) => {
   );
 };
 
-const WaitingModeButtons = observer<Props>(({ game }) => {
+function WaitingModeButtons({ game }: Props) {
   const askForDraw = useCallback(async () => {
     if (game.canOfferDraw) {
       const success = await game.offerDraw();
@@ -96,23 +95,22 @@ const WaitingModeButtons = observer<Props>(({ game }) => {
       )}
     </Fragment>
   );
-});
+}
 
-const ThinkingButtons = observer<{ game: Game }>(({ game }) => (
+const ThinkingButtons = ({ game }: Props) => (
   <Button size="large" block danger onClick={game.stopThinking}>
     <Hotkey hotkey={hotkeys.stopThinking} action={game.stopThinking}>
       <GiStopSign className="icon" /> Остановить поиск
     </Hotkey>
   </Button>
-));
+);
 
-const ActiveGameButtons = observer<Props>(({ game }) =>
+const ActiveGameButtons = ({ game }: Props) =>
   game.isThinking ? (
     <ThinkingButtons game={game} />
   ) : (
     <WaitingModeButtons game={game} />
-  )
-);
+  );
 
 async function save(game: Game) {
   const state = JSON.stringify(game.serialize());
@@ -129,7 +127,7 @@ async function save(game: Game) {
   });
 }
 
-const NonPlayingButtons = observer<Props>(({ game }) => {
+function NonPlayingButtons({ game }: Props) {
   const newGame = useCallback(() => navigate(routes.home), []);
   const current = game.currentMove || 0;
   const prevMove = useCallback(
@@ -172,40 +170,38 @@ const NonPlayingButtons = observer<Props>(({ game }) => {
       </Button>
     </Fragment>
   );
-});
+}
 
-export const GameButtons = observer<ButtonsProps>(
-  ({ game, onShowSettings }) => {
-    const saveGame = useCallback(() => save(game), [game]);
-    const combo = useKeyboardControl(game);
+export function GameButtons({ game, onShowSettings }: ButtonsProps) {
+  const saveGame = useCallback(() => save(game), [game]);
+  const combo = useKeyboardControl(game);
 
-    return (
-      <Fragment>
-        {game.isPlaying ? (
-          <ActiveGameButtons game={game} />
-        ) : (
-          <NonPlayingButtons game={game} />
-        )}
+  return (
+    <Fragment>
+      {game.isPlaying ? (
+        <ActiveGameButtons game={game} />
+      ) : (
+        <NonPlayingButtons game={game} />
+      )}
 
-        <Button size="large" block onClick={onShowSettings}>
-          <Hotkey hotkey={hotkeys.settings} action={onShowSettings}>
-            <FiSettings className="icon" /> Настройки
-          </Hotkey>
-        </Button>
+      <Button size="large" block onClick={onShowSettings}>
+        <Hotkey hotkey={hotkeys.settings} action={onShowSettings}>
+          <FiSettings className="icon" /> Настройки
+        </Hotkey>
+      </Button>
 
-        <Button size="large" block onClick={saveGame}>
-          <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
-            <AiOutlineSave className="icon" /> Отложить игру
-          </Hotkey>
-        </Button>
+      <Button size="large" block onClick={saveGame}>
+        <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
+          <AiOutlineSave className="icon" /> Отложить игру
+        </Hotkey>
+      </Button>
 
-        {combo.file || combo.rank ? (
-          <div className={styles.keys}>
-            {combo.file}
-            {combo.rank}
-          </div>
-        ) : null}
-      </Fragment>
-    );
-  }
-);
+      {combo.file || combo.rank ? (
+        <div className={styles.keys}>
+          {combo.file}
+          {combo.rank}
+        </div>
+      ) : null}
+    </Fragment>
+  );
+}

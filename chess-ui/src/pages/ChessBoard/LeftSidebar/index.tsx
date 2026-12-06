@@ -1,7 +1,6 @@
 import { GameSettings, Settings } from "../GameSettings";
 import { ControlPanel } from "../ControlPanel";
 import { Game } from "../../../game/game";
-import { observer } from "mobx-react-lite";
 import React, { useState } from "react";
 import { StateSetter } from "../../../types";
 
@@ -11,18 +10,16 @@ interface Props {
   setSettings: StateSetter<Settings>;
 }
 
-export const LeftSidebar = observer<Props>(
-  ({ game, settings, setSettings }) => {
-    const [showSettings, setShowSettings] = useState(false);
+export function LeftSidebar({ game, settings, setSettings }: Props) {
+  const [showSettings, setShowSettings] = useState(false);
 
-    return showSettings ? (
-      <GameSettings
-        value={settings}
-        onSet={(next) => setSettings({ ...settings, ...next })}
-        onHide={() => setShowSettings(false)}
-      />
-    ) : (
-      <ControlPanel game={game} onShowSettings={() => setShowSettings(true)} />
-    );
-  }
-);
+  return showSettings ? (
+    <GameSettings
+      value={settings}
+      onSet={(next) => setSettings({ ...settings, ...next })}
+      onHide={() => setShowSettings(false)}
+    />
+  ) : (
+    <ControlPanel game={game} onShowSettings={() => setShowSettings(true)} />
+  );
+}

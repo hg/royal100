@@ -1,88 +1,92 @@
-import { action, computed, makeObservable, observable } from "mobx";
 import { formatTime } from "../utils/time";
 
 const updateInterval = 500;
 
 export class Clock {
-  @observable private msec = 0;
-  @observable private total = 0;
+  private readonly listeners = new Set<() => void>();
+  private msec = 0;
+  private total = 0;
   private interval?: ReturnType<typeof setInterval>;
   private lastMs?: number;
 
-  constructor() {
-    makeObservable(this);
+  constructor(private readonly onExpire?: () => void) {}
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
-  @action.bound
-  private updateClock() {
+  private updateClock = () => {
     const now = performance.now();
-    const passedMs = now - (this.lastMs || 0);
+    const passedMs = now - (this.lastMs ?? now);
     this.lastMs = now;
     this.setInternal(this.msec - passedMs);
-  }
+    if (this.msec === 0) {
+      this.onExpire?.();
+    }
+  };
 
-  @computed
   get isActive(): boolean {
-    return !!this.interval;
+    return this.interval !== undefined;
   }
 
-  @action.bound
   add(ms: number) {
     this.setInternal(this.msec + ms, this.total + ms);
   }
 
-  @action.bound
   set(ms: number, total?: number) {
     this.setInternal(ms, total ?? ms);
   }
 
-  @action.bound
-  private setInternal(ms: number, total?: number) {
-    if (ms <= 0) {
-      this.msec = 0;
+  private setInternal(ms: number, total = this.total) {
+    const remaining = Math.max(0, ms);
+    const changed = this.msec !== remaining || this.total !== total;
+    this.msec = remaining;
+    this.total = total;
+    if (remaining === 0) {
       this.stop();
-    } else {
-      this.msec = ms;
     }
-    if (total) {
-      this.total = total;
+    if (changed) {
+      for (const listener of this.listeners) {
+        listener();
+      }
     }
   }
 
-  @action.bound
   continue() {
-    if (this.interval !== undefined) {
+    if (this.isActive) {
+      return;
+    }
+    if (this.msec === 0) {
+      this.onExpire?.();
       return;
     }
     this.lastMs = performance.now();
     this.interval = setInterval(this.updateClock, updateInterval);
   }
 
-  @action.bound
   stop() {
-    if (this.interval) {
+    if (this.interval !== undefined) {
       clearInterval(this.interval);
       this.lastMs = undefined;
       this.interval = undefined;
     }
   }
 
-  @computed
   get remainingSecs(): number {
     return this.remainingMs / 1000;
   }
 
-  @computed
   get remainingMs(): number {
     return this.msec;
   }
 
-  @computed
   get totalMs(): number {
     return this.total;
   }
 
-  @computed
   get remainingPct(): number {
     if (this.total === 0) {
       return 0;
@@ -90,7 +94,6 @@ export class Clock {
     return Math.round((this.msec / this.total) * 100);
   }
 
-  @computed
   get remaining(): string {
     return formatTime(this.remainingMs);
   }

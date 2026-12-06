@@ -1,4 +1,3 @@
-import { observer } from "mobx-react-lite";
 import styles from "./index.module.css";
 import { AiOutlineArrowDown } from "react-icons/ai";
 import { BsArrowUpRight } from "react-icons/bs";
@@ -148,43 +147,44 @@ const CompactMove: FC<{
   );
 };
 
-export const CompactMoveHistory = observer<Props>(
-  ({ moves, canMove, setMove }) => (
-    <div className={styles.compactMoves}>
+export const CompactMoveHistory = ({ moves, canMove, setMove }: Props) => (
+  <div className={styles.compactMoves}>
+    {moves.map((move, index) => (
+      <CompactMove
+        key={index}
+        move={move}
+        isLast={index === moves.length - 1}
+        setMove={canMove(index) ? () => setMove(index) : undefined}
+      />
+    ))}
+  </div>
+);
+
+export const DetailedMoveHistory = ({
+  moves,
+  canMove,
+  setMove,
+  current,
+}: Props) => (
+  <table className={styles.historyTable}>
+    <TableHeader />
+
+    <tbody>
       {moves.map((move, index) => (
-        <CompactMove
+        <TableRow
           key={index}
+          num={index}
           move={move}
+          isCurrent={index === current}
           isLast={index === moves.length - 1}
           setMove={canMove(index) ? () => setMove(index) : undefined}
         />
       ))}
-    </div>
-  )
+    </tbody>
+  </table>
 );
 
-export const DetailedMoveHistory = observer<Props>(
-  ({ moves, canMove, setMove, current }) => (
-    <table className={styles.historyTable}>
-      <TableHeader />
-
-      <tbody>
-        {moves.map((move, index) => (
-          <TableRow
-            key={index}
-            num={index}
-            move={move}
-            isCurrent={index === current}
-            isLast={index === moves.length - 1}
-            setMove={canMove(index) ? () => setMove(index) : undefined}
-          />
-        ))}
-      </tbody>
-    </table>
-  )
-);
-
-export const MoveHistory = observer<Props>((props) =>
+export const MoveHistory = (props: Props) =>
   props.moves.length ? (
     props.detailed ? (
       <DetailedMoveHistory {...props} />
@@ -193,5 +193,4 @@ export const MoveHistory = observer<Props>((props) =>
     )
   ) : (
     <NoMovesPlaceholder />
-  )
-);
+  );

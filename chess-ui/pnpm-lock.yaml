@@ -17,15 +17,6 @@ importers:
       events:
         specifier: ^3.3.0
         version: 3.3.0
-      mobx:
-        specifier: ^6.3.3
-        version: 6.16.1
-      mobx-react-lite:
-        specifier: ^3.2.1
-        version: 3.4.3(mobx@6.16.1)(react-dom@17.0.2(react@17.0.2))(react@17.0.2)
-      mobx-utils:
-        specifier: ^6.0.4
-        version: 6.1.1(mobx@6.16.1)
       moment:
         specifier: ^2.29.1
         version: 2.31.0
@@ -501,27 +492,6 @@ packages:
   loose-envify@1.4.0:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
-
-  mobx-react-lite@3.4.3:
-    resolution: {integrity: sha512-NkJREyFTSUXR772Qaai51BnE1voWx56LOL80xG7qkZr6vo8vEaLF3sz1JNUVh+rxmUzxYaqOhfuxTfqUh0FXUg==}
-    peerDependencies:
-      mobx: ^6.1.0
-      react: ^16.8.0 || ^17 || ^18
-      react-dom: '*'
-      react-native: '*'
-    peerDependenciesMeta:
-      react-dom:
-        optional: true
-      react-native:
-        optional: true
-
-  mobx-utils@6.1.1:
-    resolution: {integrity: sha512-ZR4tOKucWAHOdMjqElRl2BEvrzK7duuDdKmsbEbt2kzgVpuLuoYLiDCjc3QwWQl8CmOlxPgaZQpZ7emwNqPkIg==}
-    peerDependencies:
-      mobx: ^6.0.0
-
-  mobx@6.16.1:
-    resolution: {integrity: sha512-syNcDdX3KT+Jq3je6eGjBhuc24Z68td2VG0zNFqRswaE433D9SNH5VRy/xrGbJsUixfppLLccXhAW9JSf6n+SQ==}
 
   moment@2.31.0:
     resolution: {integrity: sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==}
@@ -1217,19 +1187,6 @@ snapshots:
   loose-envify@1.4.0:
     dependencies:
       js-tokens: 4.0.0
-
-  mobx-react-lite@3.4.3(mobx@6.16.1)(react-dom@17.0.2(react@17.0.2))(react@17.0.2):
-    dependencies:
-      mobx: 6.16.1
-      react: 17.0.2
-    optionalDependencies:
-      react-dom: 17.0.2(react@17.0.2)
-
-  mobx-utils@6.1.1(mobx@6.16.1):
-    dependencies:
-      mobx: 6.16.1
-
-  mobx@6.16.1: {}
 
   moment@2.31.0: {}
 

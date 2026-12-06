@@ -1,4 +1,3 @@
-import { observer } from "mobx-react-lite";
 import { Game } from "../../../game/game";
 import React from "react";
 import { TimeClock } from "../TimeClock";
@@ -11,7 +10,7 @@ interface Props {
   onShowSettings: () => void;
 }
 
-export const ControlPanel = observer<Props>(({ game, onShowSettings }) => (
+export const ControlPanel = ({ game, onShowSettings }: Props) => (
   <div className={styles.panel}>
     <div className={styles.clock}>
       {game.clocks.used && (
@@ -33,4 +32,4 @@ export const ControlPanel = observer<Props>(({ game, onShowSettings }) => (
       )}
     </div>
   </div>
-));
+);

@@ -1,4 +1,3 @@
-import { observer } from "mobx-react-lite";
 import { Game } from "../../../game/game";
 import { Statistic } from "antd";
 import styles from "./index.module.css";
@@ -29,7 +28,7 @@ function formatScore({ type, value }: Score) {
   }
 }
 
-export const GameScore = observer<Props>(({ game }) => {
+export function GameScore({ game }: Props) {
   const score = game.gameScore;
 
   return score ? (
@@ -39,4 +38,4 @@ export const GameScore = observer<Props>(({ game }) => {
       className={styles.stat}
     />
   ) : null;
-});
+}
