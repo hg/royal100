@@ -1107,7 +1107,10 @@ void MainThread::check_time() {
   if (ponder)
       return;
 
-  if (   (Limits.use_time_management() && (elapsed > Time.maximum() - 10 || stopOnPonderhit))
+  // An explicit depth or move time disables adaptive timing, but not the clock limit.
+  const bool clockLimited = !Limits.infinite && Limits.time[rootPos.side_to_move()] > 0;
+  if (   ((Limits.use_time_management() || clockLimited) && elapsed > Time.maximum() - 10)
+      || stopOnPonderhit
       || (Limits.movetime && elapsed >= Limits.movetime)
       || (Limits.nodes && Threads.nodes_searched() >= (uint64_t)Limits.nodes))
       Threads.stop = true;

@@ -92,7 +92,9 @@ void TimeManagement::init(Search::LimitsType& limits, Color us, int ply) {
 
   // Never use more than 80% of the available time for this move
   optimumTime = TimePoint(opt_scale * timeLeft);
-  maximumTime = TimePoint(std::min(0.8 * limits.time[us] - moveOverhead, max_scale * optimumTime));
+  maximumTime = TimePoint(0.8 * limits.time[us] - moveOverhead);
+  if (limits.use_time_management())
+      maximumTime = std::min(maximumTime, TimePoint(max_scale * optimumTime));
 
   if (Options["Ponder"])
       optimumTime += optimumTime / 4;

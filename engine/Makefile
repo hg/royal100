@@ -249,6 +249,8 @@ ifeq ($(COMP),emscripten)
 	comp=clang
 	CXX=em++
 	EMFLAGS += -pthread -s MODULARIZE=1 -s EXPORT_NAME="Royal100" -s ENVIRONMENT=web,worker -s PTHREAD_POOL_SIZE=1
+	# Recursive search keeps move lists on the stack; Emscripten defaults to 64 KiB.
+	EMFLAGS += -s DEFAULT_PTHREAD_STACK_SIZE=2097152
 	EMFLAGS += -s EXIT_RUNTIME=0 -s EXPORTED_RUNTIME_METHODS=ccall --pre-js pre.js
 	EMFLAGS += -s INCOMING_MODULE_JS_API=print,postRun
 	EMFLAGS += -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=71303168 -s MAXIMUM_MEMORY=2147483648
