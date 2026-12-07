@@ -10,12 +10,17 @@ const headers = {
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    outDir: "build",
+    assetsInlineLimit: 0,
+    chunkSizeWarningLimit: Number.MAX_SAFE_INTEGER,
+    reportCompressedSize: false,
+  },
   resolve: {
     alias: {
       events: require.resolve("events/"),
     },
   },
-  build: { outDir: "build" },
   server: { headers },
   preview: { headers },
 });
