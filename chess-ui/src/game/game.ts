@@ -291,7 +291,7 @@ export class Game {
       signal.throwIfAborted();
 
       this.position = position;
-      this.checkedColor = move.check || move.mate ? position.color : undefined;
+      this.checkedColor = move.check ? position.color : undefined;
       this.selectedMove = playing ? undefined : index;
       this.clearChoices();
       if (playing) {
@@ -394,8 +394,7 @@ export class Game {
     const check = checker ? opposite(checker.color) : undefined;
     const validMoves = await this.engine.validMoves(coronation ?? next.to);
     signal.throwIfAborted();
-    const result = await this.getEndgame(next, validMoves, check);
-    signal.throwIfAborted();
+    const result = this.getEndgame(next, validMoves);
 
     const clock = this.clocks[moving.color];
     const wasRunning = clock.isActive;
@@ -458,17 +457,15 @@ export class Game {
     return next;
   }
 
-  private async getEndgame(fen: Fen, validMoves: ValidMoves, check?: Color): Promise<GameState | undefined> {
+  private getEndgame(fen: Fen, validMoves: ValidMoves): GameState | undefined {
     if (fen.halfMoves >= drawHalfMoves) {
       return { state: StateType.Draw, reason: DrawReason.HalfMoves };
     }
     if (hasMoves(validMoves)) {
       return;
     }
-    const opponent = opposite(fen.color);
-    const opponentMoves = await this.engine.validMoves(fenToString({ ...fen, color: opponent }));
-    if (check && hasMoves(opponentMoves)) {
-      return { state: StateType.Win, side: opponent, reason: WinReason.Mate };
+    if (validMoves.mate) {
+      return { state: StateType.Win, side: opposite(fen.color), reason: WinReason.Mate };
     }
     return { state: StateType.Draw, reason: DrawReason.Stalemate };
   }
@@ -578,12 +575,13 @@ export class Game {
     });
     signal.throwIfAborted();
 
-    const last = save?.moves.at(-1);
+    const history = save?.moves.slice() ?? [];
+    const last = history.at(-1);
     const startFen = config.fen || fens.start;
     const position = await this.engine.fen(last?.fen ?? startFen);
     signal.throwIfAborted();
 
-    const state = save?.state ?? { state: StateType.Playing };
+    let state = save?.state ?? { state: StateType.Playing };
     let coronation: string | undefined;
     let validMoves: ValidMoves | undefined;
     if (state.state === StateType.Playing) {
@@ -601,16 +599,24 @@ export class Game {
       }
       validMoves = await this.engine.validMoves(coronation ?? position.to);
       signal.throwIfAborted();
+    } else if (state.state === StateType.Draw && state.reason === DrawReason.Stalemate && last) {
+      // Older versions could save a mate without check as a stalemate.
+      const finalMoves = await this.engine.validMoves(last.coronationPosition ?? position.to);
+      signal.throwIfAborted();
+      if (finalMoves.mate) {
+        state = { state: StateType.Win, side: opposite(position.color), reason: WinReason.Mate };
+        history[history.length - 1] = { ...last, mate: true };
+      }
     }
 
     this.config = { ...config };
     this.undo = save?.undo ?? config.undo;
-    this.history = save?.moves.slice() ?? [];
+    this.history = history;
     this.selectedMove = last ? this.history.length - 1 : undefined;
     this.position = position;
     this.validMoves = validMoves;
     this.coronationPosition = coronation;
-    this.checkedColor = last?.check || last?.mate ? position.color : undefined;
+    this.checkedColor = last?.check ? position.color : undefined;
     this.undidMove = undefined;
     this.score = undefined;
     this.clearChoices();

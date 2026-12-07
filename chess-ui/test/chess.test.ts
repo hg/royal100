@@ -42,6 +42,7 @@ test("legal move lists deduplicate promotion destinations and preserve source al
     promotions: { "b9a:": ["q", "r"] },
   });
   assert.deepEqual(parseValidMoves("valid_moves:"), { destinations: {}, promotions: {} });
+  assert.deepEqual(parseValidMoves("valid_moves: mate"), { destinations: {}, promotions: {}, mate: true });
   assert.equal(parseValidMoves("info string valid_moves: e1e2"), undefined);
 });
 

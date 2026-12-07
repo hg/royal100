@@ -164,15 +164,8 @@ void MainThread::search() {
   {
       rootMoves.emplace_back(MOVE_NONE);
 
-      //Mate 1:  There are no moves and we're in check
-      //Mate 2: (losing position): there are no moves, but we attack
-      //the opponent king.
-      //
-      bool isMate = rootPos.checkers() || 
-            (rootPos.attackers_to(rootPos.square<KING>(~us), rootPos.pieces()) & rootPos.pieces(us));
-
       sync_cout << "info depth 0 score "
-                << UCI::value(isMate ? -VALUE_MATE : VALUE_DRAW)
+                << UCI::value(rootPos.is_mate_if_no_moves() ? -VALUE_MATE : VALUE_DRAW)
                 << sync_endl;
   }
   else
@@ -940,26 +933,9 @@ moves_loop: // When in check, search starts from here
     if (!moveCount)
     {
         if (excludedMove)
-        {
             bestValue = alpha;
-        }
         else
-        {
-            if (ss->inCheck) //no moves and we're in check
-            {
-                bestValue = mated_in(ss->ply);
-            }
-            //else //no legal moves, but piece that capture king are pinned
-            else if (pos.attackers_to(pos.square<KING>(~us), pos.pieces()) & pos.pieces(us))
-            {
-                bestValue = mated_in(ss->ply);
-            }
-            //otherwise draw
-            else
-            {
-                bestValue = VALUE_DRAW;
-            }
-        }
+            bestValue = pos.is_mate_if_no_moves() ? mated_in(ss->ply) : VALUE_DRAW;
     }
 
     else if (bestMove)

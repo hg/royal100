@@ -4,7 +4,6 @@ import type { Key, Letter } from "chessgroundx/types";
 import { DrawReason, Game, OpponentType, StateType, UndoMove, WinReason } from "../src/game/game.ts";
 import type { GameState, Move } from "../src/game/game.ts";
 import { ScoreType, parseFen } from "../src/utils/chess.ts";
-import { fenToString } from "../src/game/engine.ts";
 import { deferred, fen, human, pawn, queen, save, ScriptedEngine } from "./fixtures.ts";
 
 const kings = { a1: "K", j7: "k" };
@@ -280,11 +279,10 @@ test("the computer reporting no move does not fabricate a reply", async (t) => {
 const endgames: [string, string, boolean, boolean, GameState][] = [
   ["fifty-move rule", "- - - 100 51", false, false, { state: StateType.Draw, reason: DrawReason.HalfMoves }],
   ["mate", "- - - 0 1", true, true, { state: StateType.Win, side: "white", reason: WinReason.Mate }],
-  ["stalemate", "- - - 0 1", false, true, { state: StateType.Draw, reason: DrawReason.Stalemate }],
-  ["neither side can move", "- - - 0 1", true, false, { state: StateType.Draw, reason: DrawReason.Stalemate }],
+  ["stalemate", "- - - 0 1", false, false, { state: StateType.Draw, reason: DrawReason.Stalemate }],
 ];
 
-for (const [name, fields, check, opponentHasMoves, result] of endgames) {
+for (const [name, fields, check, mate, result] of endgames) {
   test(`${name} records the final move before publishing the result`, async (t) => {
     const { game, engine } = setup();
     t.after(() => game.dispose());
@@ -293,10 +291,8 @@ for (const [name, fields, check, opponentHasMoves, result] of endgames) {
     if (check) {
       engine.checkersByPosition.set(final, ["e3"]);
     }
-    if (opponentHasMoves) {
-      engine.legal.set(fenToString({ ...parseFen(final), color: "white" }), {
-        destinations: { a1: ["a2"] }, promotions: {},
-      });
+    if (mate) {
+      engine.legal.set(final, { destinations: {}, promotions: {}, mate: true });
     }
     await game.newGame({ ...human, fen: start });
     const observations: number[] = [];
@@ -308,10 +304,48 @@ for (const [name, fields, check, opponentHasMoves, result] of endgames) {
     assert.equal(game.currentMove, 0);
     assert.ok(observations.length > 0 && observations.every((count) => count === 1));
     assert.equal(game.moves[0].check, check);
-    assert.equal(game.moves[0].mate, name === "mate");
+    assert.equal(game.moves[0].mate, mate);
     assert.equal(game.check, check ? "black" : undefined);
   });
 }
+
+const beforePinnedRookMate = "r1bsk1t1nr/ppppp11ppp/11n111p111/55/55/55/111p111111/11N1q11PP1/PP111RP11P/111111KBNR b kq s - 1 15";
+const afterPinnedRookMate = "r1bs11t1nr/pppppk1ppp/11n111p111/55/55/55/111p111111/11N1q11PP1/PP111RP11P/111111KBNR w - s - 2 16";
+const blackMate = { state: StateType.Win, side: "black", reason: WinReason.Mate };
+
+test("Black wins without giving check when White's pinned rook cannot make the required capture", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  engine.legal.set(beforePinnedRookMate, { destinations: { "e:": ["f9"] }, promotions: {} });
+  engine.replies.set(`${beforePinnedRookMate} moves e:f9`, afterPinnedRookMate);
+  engine.legal.set(afterPinnedRookMate, { destinations: {}, promotions: {}, mate: true });
+
+  await game.newGame({ ...human, fen: beforePinnedRookMate });
+  assert.equal(await game.move("e:", "f9"), true);
+  assert.deepEqual(game.state, blackMate);
+  assert.equal(game.moves[0].mate, true);
+  assert.equal(game.moves[0].check, false);
+  assert.deepEqual(engine.legalRequests, [beforePinnedRookMate, afterPinnedRookMate]);
+  await game.undoMove(0);
+  assert.equal(game.check, undefined);
+});
+
+test("restoring a saved false stalemate corrects the result and final move", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  engine.legal.set(afterPinnedRookMate, { destinations: {}, promotions: {}, mate: true });
+  const state = save(beforePinnedRookMate, {}, [{
+    color: "black", from: "e:", to: "f9", piece: { color: "black", role: "k-piece" },
+    fen: afterPinnedRookMate, check: false, mate: false,
+  }]);
+  state.state = { state: StateType.Draw, reason: DrawReason.Stalemate };
+
+  await game.restoreGame(state);
+  assert.deepEqual(game.state, blackMate);
+  assert.equal(game.moves[0].mate, true);
+  assert.equal(game.check, undefined);
+  assert.equal(state.moves[0].mate, false);
+});
 
 for (const undo of [UndoMove.None, UndoMove.Single, UndoMove.Full]) {
   test(`${undo} undo policy and completed-game history navigation`, async (t) => {

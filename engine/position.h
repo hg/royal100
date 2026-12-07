@@ -112,6 +112,7 @@ public:
 
   // Checking
   Bitboard checkers() const;
+  bool is_mate_if_no_moves() const;
   Bitboard blockers_for_king(Color c) const;
   Bitboard pinners(Color c) const;
   bool is_discovery_check_on_king(Color c, Move m) const;
@@ -313,6 +314,12 @@ inline Bitboard Position::checkers() const {
     return 0;
 
   return st->checkersBB;
+}
+
+inline bool Position::is_mate_if_no_moves() const {
+  // A side attacking the enemy king must capture it. If that capture is
+  // illegal (for example, because the attacker is pinned), the side loses.
+  return checkers() || (attackers_to(square<KING>(~sideToMove)) & pieces(sideToMove));
 }
 
 inline Bitboard Position::blockers_for_king(Color c) const {

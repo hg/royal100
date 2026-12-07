@@ -22,6 +22,7 @@ export interface Destinations {
 export interface ValidMoves {
   destinations: Destinations;
   promotions: Promotions;
+  mate?: true;
 }
 
 interface CastlingAvailability {

@@ -210,8 +210,13 @@ void print_checkers(const Position &pos) {
 
 void print_valid_moves(const Position &pos) {
     string reply{"valid_moves: "};
+    const MoveList<LEGAL> moves(pos);
 
-    for (const auto &move : MoveList<LEGAL>(pos)) {
+    // An empty list is a stalemate unless the engine identifies a mate.
+    if (!moves.size() && pos.is_mate_if_no_moves())
+        reply += "mate";
+
+    for (const auto &move : moves) {
         reply += UCI::move(move.move);
         reply += " ";
     }

@@ -129,8 +129,11 @@ export function parseValidMoves(data: string): ValidMoves | undefined {
     return undefined;
   }
 
-  const moves = data.slice(prefix.length);
+  const moves = data.slice(prefix.length).trim();
   const result: ValidMoves = { promotions: {}, destinations: {} };
+  if (moves === "mate") {
+    return { ...result, mate: true };
+  }
 
   for (const { from, to, promotion } of parseMoves(moves)) {
     result.destinations[from] = result.destinations[from] || [];
