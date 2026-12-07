@@ -1,7 +1,6 @@
 import type { Color, FEN, Key } from "chessgroundx/types";
 import type { Clocks } from "./game.ts";
 import { assert } from "../utils/assert.ts";
-import { EventEmitter } from "events";
 import {
   checkScore,
   parseBestMove,
@@ -113,7 +112,7 @@ export class Engine implements GameEngine {
   private worker?: EngineTransport;
   private session?: AbortController;
   private options?: Options;
-  private readonly events = new EventEmitter();
+  private readonly events = new EventTarget();
 
   constructor(
     clocks: Clocks,
@@ -126,8 +125,11 @@ export class Engine implements GameEngine {
   }
 
   subscribeScore(listener: (score: Score) => void): () => void {
-    this.events.on(EngineEvent.Score, listener);
-    return () => this.events.off(EngineEvent.Score, listener);
+    const onScore = (event: Event) => {
+      listener((event as CustomEvent<Score>).detail);
+    };
+    this.events.addEventListener(EngineEvent.Score, onScore);
+    return () => this.events.removeEventListener(EngineEvent.Score, onScore);
   }
 
   async newGame({ moveTime, ...options }: Options) {
@@ -233,37 +235,37 @@ export class Engine implements GameEngine {
       console.log("engine", line);
 
       if (line === "readyok") {
-        this.events.emit(EngineEvent.Ready);
+        this.events.dispatchEvent(new CustomEvent(EngineEvent.Ready, { detail: { value: undefined } }));
         continue;
       }
 
       const checkers = parseCheckersResponse(line);
       if (checkers) {
-        this.events.emit(EngineEvent.Checkers, checkers);
+        this.events.dispatchEvent(new CustomEvent(EngineEvent.Checkers, { detail: { value: checkers } }));
         continue;
       }
 
       const fen = parseFenResponse(line);
       if (fen) {
-        this.events.emit(EngineEvent.Fen, fen);
+        this.events.dispatchEvent(new CustomEvent(EngineEvent.Fen, { detail: { value: fen } }));
         continue;
       }
 
       const validMoves = parseValidMoves(line);
       if (validMoves) {
-        this.events.emit(EngineEvent.ValidMoves, validMoves);
+        this.events.dispatchEvent(new CustomEvent(EngineEvent.ValidMoves, { detail: { value: validMoves } }));
         continue;
       }
 
       const score = checkScore(line);
       if (score) {
-        this.events.emit(EngineEvent.Score, score);
+        this.events.dispatchEvent(new CustomEvent(EngineEvent.Score, { detail: score }));
         continue;
       }
 
       const bestMove = parseBestMove(line);
       if (bestMove || /^bestmove (?:\(none\)|none|0000)(?:\s|$)/.test(line)) {
-        this.events.emit(EngineEvent.BestMove, bestMove);
+        this.events.dispatchEvent(new CustomEvent(EngineEvent.BestMove, { detail: { value: bestMove } }));
       }
     }
   };
@@ -277,18 +279,18 @@ export class Engine implements GameEngine {
 
       const unsub = () => {
         clearTimeout(timeout);
-        this.events.off(event, onResponse);
+        this.events.removeEventListener(event, onResponse);
         signal.removeEventListener("abort", onAbort);
       };
       const onAbort = () => {
         unsub();
         reject(signal.reason);
       };
-      const onResponse = (data: T) => {
+      const onResponse = (response: Event) => {
         unsub();
-        resolve(data);
+        resolve((response as CustomEvent<{ value: T }>).detail.value);
       };
-      this.events.once(event, onResponse);
+      this.events.addEventListener(event, onResponse, { once: true });
       signal.addEventListener("abort", onAbort, { once: true });
       if (timeoutMs) {
         timeout = setTimeout(() => {
