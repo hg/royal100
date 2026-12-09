@@ -49,7 +49,7 @@ function clocks(used = false) {
 }
 
 test("sends engine options, normalizes rank ten and parses synchronous position responses", async (t) => {
-  t.mock.method(console, "log", () => {});
+  const log = t.mock.method(console, "log", () => {});
   const worker = new Worker((command) => ({
     isready: "readyok",
     fen: `fen: ${fens.start}`,
@@ -70,6 +70,11 @@ test("sends engine options, normalizes rank ten and parses synchronous position 
   assert.deepEqual(worker.commands.slice(3), ["fen", "checkers", "valid_moves"].flatMap((command) =>
     [`position fen ${fens.start} moves b9a10q`, command]
   ));
+  engine.stopThinking();
+  const loggedCommands = log.mock.calls
+    .filter(({ arguments: args }) => args[0] === "request:")
+    .map(({ arguments: args }) => args[1]);
+  assert.deepEqual(loggedCommands, worker.commands);
 });
 
 test("search sends milliseconds and live times; diagnostics cannot become the best move", async (t) => {

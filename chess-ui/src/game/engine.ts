@@ -175,7 +175,9 @@ export class Engine implements GameEngine {
   }
 
   stopThinking() {
-    this.worker?.postMessage("stop");
+    if (this.worker) {
+      this.postCommand(this.worker, "stop");
+    }
   }
 
   quit() {
@@ -202,7 +204,7 @@ export class Engine implements GameEngine {
       this.worker = worker;
       worker.addMessageListener(this.onDataReceived);
       if (this.threads) {
-        worker.postMessage(`setoption name Threads value ${this.threads}`);
+        this.postCommand(worker, `setoption name Threads value ${this.threads}`);
       }
       try {
         await this.send(EngineEvent.Ready, ["ucinewgame", "isready"], signal);
@@ -233,7 +235,7 @@ export class Engine implements GameEngine {
 
   private onDataReceived = (data: string) => {
     for (const line of data.split(/\r?\n/)) {
-      console.log("engine", line);
+      console.log("response:", line);
 
       if (line === "readyok") {
         this.events.dispatchEvent(new CustomEvent(EngineEvent.Ready, { detail: { value: undefined } }));
@@ -271,6 +273,11 @@ export class Engine implements GameEngine {
     }
   };
 
+  private postCommand(worker: EngineTransport, command: string) {
+    console.log("request:", command);
+    worker.postMessage(command);
+  }
+
   private send<T>(event: EngineEvent, commands: string[], signal: AbortSignal, timeoutMs = commandTimeout) {
     signal.throwIfAborted();
     const worker = this.worker;
@@ -301,7 +308,7 @@ export class Engine implements GameEngine {
       }
       try {
         for (const command of commands) {
-          worker.postMessage(command);
+          this.postCommand(worker, command);
         }
       } catch (error) {
         unsub();
