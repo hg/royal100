@@ -135,11 +135,11 @@ const ActiveGameButtons = ({ game }: Props) =>
   game.isThinking ? (
     <ThinkingButtons game={game} />
   ) : (
-    <WaitingModeButtons game={game} />
+    !game.isAuto && <WaitingModeButtons game={game} />
   );
 
-function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" | "onReturnToSetup">) {
-  const { board, setup } = useMessages();
+function NonPlayingButtons({ game }: Props) {
+  const { board } = useMessages();
   const current = game.currentMove || 0;
   const prevMove = useCallback(
     () => game.undoMove((game.currentMove || 0) - 1),
@@ -152,12 +152,6 @@ function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" 
 
   return (
     <Fragment>
-      <button type="button" onClick={onReturnToSetup}>
-        <Hotkey hotkey={hotkeys.newGame} action={onReturnToSetup}>
-          <FaChess aria-hidden="true" /> {setup.newGame}
-        </Hotkey>
-      </button>
-
       <button
         type="button"
         onClick={prevMove}
@@ -182,7 +176,7 @@ function NonPlayingButtons({ game, onReturnToSetup }: Pick<ButtonsProps, "game" 
 }
 
 export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsProps) {
-  const { board } = useMessages();
+  const { board, setup } = useMessages();
   const saveGame = useCallback(() => {
     saveFile(JSON.stringify(game.serialize()));
     notify(({ save }) => save.saved, {
@@ -196,10 +190,18 @@ export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsPr
 
   return (
     <Fragment>
+      {(!game.isPlaying || game.isAuto) && (
+        <button type="button" onClick={onReturnToSetup}>
+          <Hotkey hotkey={hotkeys.newGame} action={onReturnToSetup}>
+            <FaChess aria-hidden="true" /> {setup.newGame}
+          </Hotkey>
+        </button>
+      )}
+
       {game.isPlaying ? (
         <ActiveGameButtons game={game} />
       ) : (
-        <NonPlayingButtons game={game} onReturnToSetup={onReturnToSetup} />
+        <NonPlayingButtons game={game} />
       )}
 
       <button type="button" onClick={onShowSettings}>

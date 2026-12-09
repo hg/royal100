@@ -9,7 +9,7 @@ export function onGameStateChanged(game: Game, signal: AbortSignal) {
   const messages = getMessages();
   const { message, reason } = formatGameResult(game.state, messages);
 
-  if (game.state.state === StateType.Win) {
+  if (game.state.state === StateType.Win && !game.isAuto) {
     sound.play(game.hasWon ? Track.Win : Track.Lose);
   }
   if (message) {

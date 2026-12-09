@@ -36,7 +36,7 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
 
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const variant960 = submitter instanceof HTMLButtonElement && submitter.value === "960";
-    const myColor = config.opponent === OpponentType.Human ? "white" : side;
+    const myColor = config.opponent === OpponentType.Computer ? side : "white";
     onStartGame({
       ...config,
       fen: variant960 ? generate960() : config.fen,

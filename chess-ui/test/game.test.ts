@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Key, Letter } from "chessgroundx/types";
 import { DrawReason, Game, OpponentType, StateType, UndoMove, WinReason } from "../src/game/game.ts";
 import type { GameState, Move } from "../src/game/game.ts";
+import { parseState } from "../src/game/state.ts";
 import { ScoreType, parseFen } from "../src/utils/chess.ts";
 import { deferred, fen, human, pawn, queen, save, ScriptedEngine } from "./fixtures.ts";
 
@@ -89,6 +90,89 @@ test("computer opens for a player on black, publishes scores and stops a search 
   assert.equal(game.canMove, true);
   assert.equal(game.moves.length, 1);
   assert.deepEqual(game.gameScore, { type: ScoreType.Chances, value: 12 });
+});
+
+test("Auto plays both sides to completion with no player input", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  const opening = deferred<{ from: "e2"; to: "e3" }>();
+  const requested = deferred<void>();
+  engine.search = () => {
+    if (engine.searches.length === 1) {
+      requested.resolve();
+      return opening.promise;
+    }
+    engine.emitScore({ type: ScoreType.Chances, value: 12 });
+    return { from: "e9", to: "e8" };
+  };
+  engine.legal.set(afterBlack, { destinations: {}, promotions: {}, mate: true });
+  const playing = game.newGame({ ...human, fen: start, opponent: OpponentType.Auto });
+  await requested.promise;
+  assert.equal(game.isAuto, true);
+  assert.equal(game.canMove, false);
+  assert.equal(await game.chooseSquare("e3"), "ignored");
+  assert.equal(await game.move("e2", "e3"), false);
+  assert.equal(await game.getHint(), undefined);
+  game.resign();
+  assert.equal(game.isPlaying, true);
+
+  opening.resolve({ from: "e2", to: "e3" });
+  await playing;
+  assert.deepEqual(engine.searches, [start, afterWhite]);
+  assert.deepEqual(game.moves.map((move) => move.color), ["white", "black"]);
+  assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Mate });
+  assert.deepEqual(game.gameScore, { type: ScoreType.Chances, value: -12 });
+  assert.equal(game.canUndo(0), true);
+  assert.equal(game.serialize().config.opponent, "Auto");
+});
+
+test("an unfinished Auto game reloads and resumes a pending coronation for White", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  const before = fen({ ...kings, b2: "Q", b8: "r", c2: "S" }, "black", "- S - 0 1");
+  const captured = fen({ ...kings, b2: "r", c2: "S" }, "white", "- S - 0 2");
+  const promoted = fen({ ...kings, b2: "r", c3: "Q" }, "black");
+  const position = `${before} moves b8b2`;
+  const move: Move = {
+    from: "b8", to: "b2", color: "black",
+    piece: { color: "black", role: "r-piece" },
+    captured: { ...queen, color: "white" },
+    fen: captured, check: false, mate: false, coronationPosition: position,
+  };
+  engine.replies.set(position, captured);
+  engine.replies.set(`${position} Qc2c3`, promoted);
+  engine.legal.set(position, { destinations: { c2: ["c3"] }, promotions: {} });
+  engine.search = () => ({ from: "c2", to: "c3", coronation: "Q" });
+  const state = parseState(JSON.stringify(save(before, { opponent: OpponentType.Auto }, [move])));
+  assert.ok(state);
+
+  await game.restoreGame(state);
+  assert.deepEqual(engine.searches, [position]);
+  assert.equal(game.moves[1].piece.role, "q-piece");
+  assert.equal(game.fen?.to, promoted);
+  assert.deepEqual(game.state, { state: StateType.Draw, reason: DrawReason.Stalemate });
+});
+
+test("a timed Auto game runs the opening clock and discards a move after timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+  const { game, engine } = setup({ now: Date.now });
+  t.after(() => game.dispose());
+  const requested = deferred<void>();
+  const answer = deferred<{ from: "e2"; to: "e3" }>();
+  engine.search = () => { requested.resolve(); return answer.promise; };
+  const playing = game.newGame({
+    ...human, fen: start, opponent: OpponentType.Auto, totalTime: 1,
+  });
+  await requested.promise;
+  assert.equal(game.clocks.white.isActive, true);
+  assert.equal(game.clocks.black.isActive, false);
+  t.mock.timers.tick(1000);
+  assert.equal(engine.stops, 1);
+  answer.resolve({ from: "e2", to: "e3" });
+  await playing;
+  assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Timeout });
+  assert.equal(game.moves.length, 0);
+  assert.deepEqual(engine.searches, [start]);
 });
 
 test("keyboard input resolves single and ambiguous targets and clears invalid source choices", async (t) => {

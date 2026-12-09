@@ -24,6 +24,9 @@ export interface SerializedState {
 export function parseState(json: string): SerializedState | undefined {
   try {
     const state: unknown = JSON.parse(json);
+    if (isRecord(state) && isRecord(state.config) && state.config.opponent === "ComputerVsComputer") {
+      state.config.opponent = OpponentType.Auto;
+    }
     return isSave(state) ? state : undefined;
   } catch {
     return undefined;
@@ -38,7 +41,7 @@ function isSave(value: unknown): value is SerializedState {
   }
   const config = value.config;
   return isRecord(config) &&
-    (config.opponent === OpponentType.Human || config.opponent === OpponentType.Computer) &&
+    Object.values(OpponentType).some((opponent) => opponent === config.opponent) &&
     isColor(config.myColor) && isTime(config.totalTime) && isTime(config.plyIncrement) &&
     (config.plyTime === undefined || isTime(config.plyTime)) &&
     isTime(config.depth) && isUndo(config.undo) && typeof config.showAnalysis === "boolean" &&

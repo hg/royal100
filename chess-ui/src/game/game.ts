@@ -14,6 +14,7 @@ import type { SerializedState } from "./state.ts";
 export const OpponentType = {
   Computer: "Computer",
   Human: "Human",
+  Auto: "Auto",
 } as const;
 export type OpponentType = (typeof OpponentType)[keyof typeof OpponentType];
 
@@ -130,7 +131,10 @@ export class Game {
     };
     this.engine = options.createEngine(this.clocks);
     this.unsubscribeScore = this.engine.subscribeScore((score) => {
-      this.score = score;
+      // Auto plays both sides; display the score from White's perspective.
+      this.score = this.isAuto && this.turnColor === "black"
+        ? { ...score, value: -score.value }
+        : score;
       this.notifyChange();
     });
   }
@@ -216,11 +220,12 @@ export class Game {
     return this.config !== undefined;
   }
 
+  get isAuto(): boolean {
+    return this.config?.opponent === OpponentType.Auto;
+  }
+
   get isMyTurn(): boolean {
-    return this.isPlaying && (
-      this.config?.opponent === OpponentType.Human ||
-      this.turnColor === this.config?.myColor
-    );
+    return this.isPlaying && isHumanSide(this.config, this.turnColor);
   }
 
   get canMove(): boolean {
@@ -246,7 +251,7 @@ export class Game {
   get hasWon(): boolean {
     return !this.isPlaying && (
       this.config?.opponent === OpponentType.Human ||
-      (this.result.state === StateType.Win && this.result.side === this.config?.myColor)
+      (this.result.state === StateType.Win && isHumanSide(this.config, this.result.side))
     );
   }
 
@@ -344,7 +349,7 @@ export class Game {
     await this.run(async (signal) => {
       applied = await this.applyMove({ from, to }, signal);
       if (applied) {
-        await this.makeOpponentMove(signal);
+        await this.playComputerTurns(signal);
       }
     });
     return applied;
@@ -377,7 +382,7 @@ export class Game {
       return false;
     }
 
-    const nextIsHuman = config.opponent === OpponentType.Human || next.color === config.myColor;
+    const nextIsHuman = isHumanSide(config, next.color);
     const { pieces: nextBoard } = read(next.pieces, boardDimensions);
     if (nextIsHuman && captured) {
       next = await this.applyRoyaltyCapture(next, nextBoard, captured, signal);
@@ -492,7 +497,7 @@ export class Game {
   }
 
   resign = () => {
-    if (this.isPlaying && this.config) {
+    if (this.isPlaying && this.config && !this.isAuto) {
       const loser = this.config.opponent === OpponentType.Human ? this.turnColor : this.config.myColor;
       this.endPlay({ state: StateType.Win, side: opposite(loser), reason: WinReason.Resign });
     }
@@ -508,6 +513,7 @@ export class Game {
     this.thinking = true;
     this.notifyChange();
     try {
+      signal.throwIfAborted();
       const move = await this.engine.calculateMove(position);
       signal.throwIfAborted();
       return move;
@@ -543,15 +549,16 @@ export class Game {
     })) ?? false;
   }
 
-  private async makeOpponentMove(signal: AbortSignal) {
-    if (!this.isPlaying || this.isMyTurn || !this.position) {
-      return;
-    }
-    const move = await this.calculateMove(this.coronationPosition ?? this.position.to, signal);
-    if (move) {
-      await this.applyMove(move, signal);
-    } else {
-      this.finish({ state: StateType.Paused });
+  private async playComputerTurns(signal: AbortSignal) {
+    while (!signal.aborted && this.isPlaying && !this.isMyTurn && this.position) {
+      const move = await this.calculateMove(this.coronationPosition ?? this.position.to, signal);
+      if (!move) {
+        this.finish({ state: StateType.Paused });
+        return;
+      }
+      if (!(await this.applyMove(move, signal))) {
+        return;
+      }
     }
   }
 
@@ -585,7 +592,7 @@ export class Game {
     let coronation: string | undefined;
     let validMoves: ValidMoves | undefined;
     if (state.state === StateType.Playing) {
-      if (config.opponent === OpponentType.Computer && position.color !== config.myColor &&
+      if (!isHumanSide(config, position.color) &&
           last?.captured?.role === pieces.queen && position.princess[position.color]) {
         const previous = save?.moves.at(-2)?.fen ?? startFen;
         const { pieces: previousBoard } = read(parseFen(previous).pieces, boardDimensions);
@@ -599,6 +606,9 @@ export class Game {
       }
       validMoves = await this.engine.validMoves(coronation ?? position.to);
       signal.throwIfAborted();
+      if (config.opponent === OpponentType.Auto) {
+        state = this.getEndgame(position, validMoves) ?? state;
+      }
     } else if (state.state === StateType.Draw && state.reason === DrawReason.Stalemate && last) {
       // Older versions could save a mate without check as a stalemate.
       const finalMoves = await this.engine.validMoves(last.coronationPosition ?? position.to);
@@ -629,12 +639,10 @@ export class Game {
     }
     this.result = { ...state };
     this.notifyChange();
-    if (save && this.isPlaying && this.clocks.used) {
+    if ((save || this.isAuto) && this.isPlaying && this.clocks.used) {
       this.clocks[position.color].continue();
     }
-    if (!signal.aborted) {
-      await this.makeOpponentMove(signal);
-    }
+    await this.playComputerTurns(signal);
   }
 
   serialize(): SerializedState {
@@ -666,6 +674,11 @@ export class Game {
       this.stop();
     }
   }
+}
+
+function isHumanSide(config: GameConfig | undefined, color: Color): boolean {
+  return config?.opponent === OpponentType.Human ||
+    (config?.opponent === OpponentType.Computer && config.myColor === color);
 }
 
 function hasMoves(moves: ValidMoves): boolean {

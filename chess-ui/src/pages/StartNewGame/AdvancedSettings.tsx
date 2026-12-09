@@ -1,4 +1,4 @@
-import { GameConfig, UndoMove } from "../../game/game";
+import { GameConfig, OpponentType, UndoMove } from "../../game/game";
 import type { StateSetter } from "../../types";
 import { useMessages } from "../../i18n";
 import { DurationInput } from "./TimeControl";
@@ -18,18 +18,21 @@ const undoOptions = [
 
 export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
   const { setup } = useMessages();
+  const isAuto = config.opponent === OpponentType.Auto;
   return (
     <div className={styles.advancedFields}>
-      <div className="field">
-        <label htmlFor="undo">{setup.undoMoves}</label>
-        <select
-          id="undo"
-          value={config.undo}
-          onChange={(event) => setConfig({ ...config, undo: event.currentTarget.value as UndoMove })}
-        >
-          {undoOptions.map(([value, label]) => <option key={value} value={value}>{setup[label]}</option>)}
-        </select>
-      </div>
+      {!isAuto && (
+        <div className="field">
+          <label htmlFor="undo">{setup.undoMoves}</label>
+          <select
+            id="undo"
+            value={config.undo}
+            onChange={(event) => setConfig({ ...config, undo: event.currentTarget.value as UndoMove })}
+          >
+            {undoOptions.map(([value, label]) => <option key={value} value={value}>{setup[label]}</option>)}
+          </select>
+        </div>
+      )}
 
       <div className="field">
         <label htmlFor="ply-time">{setup.engineMoveTime}</label>
@@ -63,7 +66,7 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
           checked={config.showAnalysis}
           onChange={(event) => setConfig({ ...config, showAnalysis: event.currentTarget.checked })}
         />
-        {setup.showAnalysis}
+        {isAuto ? setup.showEngineEvaluation : setup.showAnalysis}
       </label>
     </div>
   );

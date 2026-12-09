@@ -33,6 +33,12 @@ test("version-one saves retain optional promotion history and fractional times",
   assert.equal(JSON.stringify(parseState(json)), json);
 });
 
+test("saves with the previous Auto mode name still load", () => {
+  const state = save(position, { opponent: OpponentType.Auto });
+  const oldSave = { ...state, config: { ...state.config, opponent: "ComputerVsComputer" } };
+  assert.deepEqual(parseState(JSON.stringify(oldSave)), state);
+});
+
 test("malformed, unsupported or incomplete saves are rejected at import", () => {
   const state = timedOut();
   const invalid = [

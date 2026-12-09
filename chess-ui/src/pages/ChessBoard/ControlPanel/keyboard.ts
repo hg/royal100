@@ -9,8 +9,10 @@ export function useKeyboardControl(game: Game) {
   const [combo, setCombo] = useState<SquareInput>({});
 
   const handler = useCallback((code: string) => {
-    setCombo((prev) => addSquareKey(prev, code));
-  }, []);
+    if (!game.isAuto) {
+      setCombo((prev) => addSquareKey(prev, code));
+    }
+  }, [game]);
 
   for (const key of squareKeys) {
     // Список не меняется от вызова к вызову

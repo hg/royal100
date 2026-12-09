@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { BiBot } from "react-icons/bi";
+import { FaChess } from "react-icons/fa";
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
 import { IoIosPerson } from "react-icons/io";
 import { GameConfig, OpponentType } from "../../game/game";
@@ -29,10 +30,15 @@ const levels = [
 const totalRanges = [5, 10, 15, 30, 60, 180].map((minutes) => minutes * 60);
 const plyRanges = [0, 5, 10, 15, 20, 30, 60];
 const sides = ["white", "black", "random"] as const;
+const modes = [
+  [OpponentType.Computer, "computer", BiBot],
+  [OpponentType.Human, "friend", IoIosPerson],
+  [OpponentType.Auto, "auto", FaChess],
+] as const;
 
 export function Settings({ config, setConfig, side, setSide }: Props) {
   const { setup } = useMessages();
-  const computer = config.opponent === OpponentType.Computer;
+  const playsComputer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
   const [totalTime, setTotalTime] = useState<number | undefined>(config.totalTime);
   const unlimitedDepth = config.depth > depth.max;
@@ -42,30 +48,23 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
     <div className={styles.setupGrid}>
       <section className={styles.setupCard} aria-label={setup.players}>
         <fieldset>
-          <legend>{setup.opponent}</legend>
+          <legend>{setup.gameMode}</legend>
           <div className={styles.choices}>
-            <label className="choice">
-              <input
-                type="radio"
-                name="opponent"
-                checked={computer}
-                onChange={() => setConfig({ ...config, opponent: OpponentType.Computer })}
-              />
-              <BiBot aria-hidden="true" /> {setup.computer}
-            </label>
-            <label className="choice">
-              <input
-                type="radio"
-                name="opponent"
-                checked={!computer}
-                onChange={() => setConfig({ ...config, opponent: OpponentType.Human })}
-              />
-              <IoIosPerson aria-hidden="true" /> {setup.friend}
-            </label>
+            {modes.map(([opponent, label, Icon]) => (
+              <label className="choice" key={opponent}>
+                <input
+                  type="radio"
+                  name="opponent"
+                  checked={config.opponent === opponent}
+                  onChange={() => setConfig({ ...config, opponent })}
+                />
+                <Icon aria-hidden="true" /> {setup[label]}
+              </label>
+            ))}
           </div>
         </fieldset>
 
-        {computer && (
+        {playsComputer && (
           <fieldset>
             <legend>{setup.playAs}</legend>
             <div className={`${styles.choices} board-wrap default`}>
@@ -91,7 +90,9 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
 
         <div className="field">
           <div className={styles.rangeLabel}>
-            <label htmlFor="depth">{computer ? setup.engineLevel : setup.hintLevel}</label>
+            <label htmlFor="depth">
+              {config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}
+            </label>
             <output htmlFor="depth">
               {unlimitedDepth ? setup.unlimitedDepth : `${config.depth} · ${level}`}
             </output>

@@ -13,7 +13,7 @@ export function GameScore({ game }: Props) {
 
   return score ? (
     <dl className={styles.stat}>
-      <dt>{messages.board.advantage}</dt>
+      <dt>{game.isAuto ? messages.board.whiteEvaluation : messages.board.advantage}</dt>
       <dd>{formatScore(score, messages)}</dd>
     </dl>
   ) : null;
