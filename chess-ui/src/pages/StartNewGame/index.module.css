@@ -130,6 +130,20 @@
   gap: 0.45rem;
 }
 
+.gameModes {
+  container-type: inline-size;
+
+  @container (width < 22rem) {
+    > label {
+      padding-inline: 0.4rem;
+
+      > svg {
+        display: none;
+      }
+    }
+  }
+}
+
 .duration output {
   color: var(--muted);
   font-size: 0.85rem;

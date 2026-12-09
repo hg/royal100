@@ -49,7 +49,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
       <section className={styles.setupCard} aria-label={setup.players}>
         <fieldset>
           <legend>{setup.gameMode}</legend>
-          <div className={styles.choices}>
+          <div className={`${styles.choices} ${styles.gameModes}`}>
             {modes.map(([opponent, label, Icon]) => (
               <label className="choice" key={opponent}>
                 <input

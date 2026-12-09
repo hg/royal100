@@ -214,6 +214,7 @@ input[type="range"] {
 }
 
 .choice {
+  position: relative;
   min-block-size: 2.65rem;
   padding: 0.45rem 0.65rem;
   border: 1px solid var(--border);
@@ -226,6 +227,18 @@ input[type="range"] {
 
   &:hover {
     border-color: var(--muted);
+  }
+
+  > input[type="radio"] {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+
+  &:has(> input[type="radio"]:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
   }
 
   > svg, .piece-preview {
