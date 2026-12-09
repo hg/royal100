@@ -191,7 +191,7 @@ test("keyboard input resolves single and ambiguous targets and clears invalid so
   assert.equal(game.moves.length, 2);
 });
 
-test("hint uses the current position, clears after a move and releases input on failure", async (t) => {
+test("hint replays the latest move, clears after a move and releases input on failure", async (t) => {
   const { game, engine } = setup();
   t.after(() => game.dispose());
   await game.newGame({ ...human, fen: start });
@@ -205,6 +205,68 @@ test("hint uses the current position, clears after a move and releases input on 
   assert.deepEqual(engine.searches, [start, start]);
   await game.move("e2", "e3");
   assert.equal(game.hint, undefined);
+  engine.search = () => ({ from: "e9", to: "e8" });
+  assert.deepEqual(await game.getHint(), { from: "e9", to: "e8" });
+  assert.equal(engine.searches.at(-1), `${start} moves e2e3`);
+});
+
+test("hint replays the latest pawn move when the halfmove clock is zero", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  await game.restoreGame(save(start, {}, history(4)));
+  engine.search = () => undefined;
+  await game.getHint();
+  await game.undoLastMove();
+  await game.getHint();
+  assert.deepEqual(engine.searches, [`${afterWhiteAgain} moves f9f8`, `${afterWhite} moves e9e8`]);
+});
+
+test("hint replays the whole repetition window and trims it after a pawn move or undo", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  const initial = fen({ ...kings, b1: "N", "b:": "n", e9: "p" });
+  const quietOpening = fen({ ...kings, b1: "N", c8: "n", e9: "p" }, "black", "- - - 3 2");
+  const reset = fen({ ...kings, b1: "N", c8: "n", e8: "p" }, "white", "- - - 0 3");
+  const plies: [Key, Key, string][] = [
+    ["b1", "c3", fen({ ...kings, c3: "N", "b:": "n", e9: "p" }, "black", "- - - 1 1")],
+    ["b:", "c8", fen({ ...kings, c3: "N", c8: "n", e9: "p" }, "white", "- - - 2 2")],
+    ["c3", "b1", quietOpening],
+    ["e9", "e8", reset],
+    ["b1", "c3", fen({ ...kings, c3: "N", c8: "n", e8: "p" }, "black", "- - - 1 3")],
+    ["c8", "b:", fen({ ...kings, c3: "N", "b:": "n", e8: "p" }, "white", "- - - 2 4")],
+    ["c3", "b1", fen({ ...kings, b1: "N", "b:": "n", e8: "p" }, "black", "- - - 3 4")],
+    ["b:", "c8", fen({ ...kings, b1: "N", c8: "n", e8: "p" }, "white", "- - - 4 5")],
+  ];
+  const moves = plies.map(([from, to, fen], index): Move => {
+    const color = index % 2 === 0 ? "white" : "black";
+    return {
+      from, to, color, fen, check: false, mate: false,
+      piece: { color, role: index === 3 ? "p-piece" : "n-piece" },
+    };
+  });
+  const opening = `${initial} moves b1c3 b:c8 c3b1`;
+  const window = `${reset} moves b1c3 c8b: c3b1 b:c8`;
+  const afterUndo = `${reset} moves b1c3 c8b:`;
+  engine.replies.set(opening, quietOpening);
+  engine.replies.set(window, moves[7].fen);
+  engine.replies.set(afterUndo, moves[5].fen);
+  engine.search = () => undefined;
+
+  await game.restoreGame(save(initial, {}, moves.slice(0, 3)));
+  await game.getHint();
+  game.resign();
+  await game.restoreGame(save(initial, {}, moves));
+  await game.getHint();
+  await game.undoLastMove();
+  await game.getHint();
+  assert.deepEqual(engine.searches, [opening, window, afterUndo]);
+
+  // A save with inconsistent older history can still give a hint for its current board.
+  const latestOnly = `${moves[4].fen} moves c8b:`;
+  engine.replies.set(afterUndo, reset);
+  engine.replies.set(latestOnly, moves[5].fen);
+  await game.getHint();
+  assert.equal(engine.searches.at(-1), latestOnly);
 });
 
 test("deferred pawn choice is serialized with the move and blocks other actions", async (t) => {
@@ -232,6 +294,9 @@ test("deferred pawn choice is serialized with the move and blocks other actions"
   assert.equal(await moving, true);
   assert.equal(game.moves[0].piece.role, "n-piece");
   assert.equal(game.moves[0].to, "b:");
+  engine.search = () => undefined;
+  await game.getHint();
+  assert.deepEqual(engine.searches, [`${before} moves b9b:n`]);
 });
 
 for (const accept of [true, false]) {
@@ -250,6 +315,15 @@ for (const accept of [true, false]) {
     assert.equal(game.fen?.pieces.includes("q~"), accept);
     assert.deepEqual(game.moves[0].captured, queen);
     assert.equal(game.moves[0].fen, game.fen?.to);
+
+    // The next hint should search the human's decision, even after loading the game.
+    const state = game.serialize();
+    state.state = { state: StateType.Playing };
+    engine.legal.set(state.moves[0].fen, { destinations: { j7: ["j8"] }, promotions: {} });
+    await game.restoreGame(state);
+    engine.search = () => undefined;
+    await game.getHint();
+    assert.deepEqual(engine.searches, [state.moves[0].fen]);
   });
 }
 
@@ -271,7 +345,7 @@ test("coronation preserves command history for the computer's next search and re
   t.after(() => game.dispose());
   const before = fen({ ...kings, b2: "R", b8: "q", c8: "s" }, "white", "- s - 0 1");
   const capture = fen({ ...kings, b8: "R", c8: "s" }, "black", "- s - 0 1");
-  const promoted = fen({ ...kings, b8: "R", c7: "q" });
+  const promoted = fen({ ...kings, b8: "R", c7: "q" }, "white", "- - - 1 2");
   const position = `${before} moves b2b8`;
   engine.legal.set(before, { destinations: { b2: ["b8"] }, promotions: {} });
   engine.legal.set(position, { destinations: { c8: ["c7"] }, promotions: {} });
@@ -285,6 +359,9 @@ test("coronation preserves command history for the computer's next search and re
   assert.deepEqual(engine.checkerRequests, [position, promoted]);
   assert.equal(game.moves[0].coronationPosition, position);
   assert.equal(game.moves[1].piece.role, "q-piece");
+  engine.search = () => undefined;
+  await game.getHint();
+  assert.deepEqual(engine.searches, [position, `${position} Qc8c7`]);
 });
 
 for (const legacy of [true, false]) {

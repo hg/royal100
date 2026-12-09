@@ -522,6 +522,69 @@ export class Game {
     }
   }
 
+  private hintReplay(start: number, position: Fen): string | undefined {
+    const previous = this.history[start - 1];
+    const first = this.history[start];
+    const startFen = this.config?.fen || fens.start;
+    const before = parseFen(previous?.fen ?? startFen);
+    let { pieces: beforeBoard } = read(before.pieces, boardDimensions);
+
+    let base = `${before.to} moves`;
+    let firstCoronation = "";
+    if (previous?.captured?.role === pieces.queen && before.princess[first.color]) {
+      const beforeCapture = this.history[start - 2]?.fen ?? startFen;
+      base = previous.coronationPosition ?? capturePosition(beforeCapture, previous);
+      const { pieces: afterFirst } = read(parseFen(first.fen).pieces, boardDimensions);
+      for (const [square, piece] of beforeBoard) {
+        if (piece.color === first.color && piece.role === pieces.princess &&
+            afterFirst.get(square === first.from ? first.to : square)?.role === pieces.queen) {
+          firstCoronation = "Q";
+          break;
+        }
+      }
+    }
+
+    const lastIndex = this.history.length - 1;
+    const tokens: string[] = [];
+    for (let index = start; index <= lastIndex; index++) {
+      const move = this.history[index];
+      const after = index === lastIndex ? position : parseFen(move.fen);
+      const { pieces: board } = read(after.pieces, boardDimensions);
+      // The last capture can expose coronation moves the human UI has already resolved.
+      if (index === lastIndex && beforeBoard.get(move.to)?.role === pieces.queen &&
+          Array.from(board.values()).some((piece) => piece.color === after.color && piece.role === pieces.princess)) {
+        return;
+      }
+      tokens.push(recordedMoveToken(move, beforeBoard));
+      beforeBoard = board;
+    }
+    return `${base} ${firstCoronation}${tokens.join(" ")}`;
+  }
+
+  private async hintPosition(position: Fen, signal: AbortSignal): Promise<string> {
+    const lastIndex = this.history.length - 1;
+    if (lastIndex < 0 || this.coronationPosition) {
+      return this.coronationPosition ?? position.to;
+    }
+
+    // The engine checks repetition only since the last pawn move or capture.
+    // With a zero clock, still replay the latest move for its capture context.
+    const start = Math.max(0, this.history.length - Math.max(1, position.halfMoves));
+    for (const index of start === lastIndex ? [start] : [start, lastIndex]) {
+      const command = this.hintReplay(index, position);
+      if (!command) {
+        break;
+      }
+      // Older saves and UI-applied coronations can differ from engine replay.
+      const replayed = await this.engine.fen(command);
+      signal.throwIfAborted();
+      if (replayed.to === position.to) {
+        return command;
+      }
+    }
+    return position.to;
+  }
+
   async getHint(): Promise<BestMove | undefined> {
     const position = this.position;
     if (!this.canMove || !position) {
@@ -529,7 +592,8 @@ export class Game {
     }
     return this.run(async (signal) => {
       this.clearChoices();
-      this.suggestedMove = await this.calculateMove(this.coronationPosition ?? position.to, signal);
+      const command = await this.hintPosition(position, signal);
+      this.suggestedMove = await this.calculateMove(command, signal);
       return this.suggestedMove;
     });
   }
@@ -595,10 +659,7 @@ export class Game {
       if (!isHumanSide(config, position.color) &&
           last?.captured?.role === pieces.queen && position.princess[position.color]) {
         const previous = save?.moves.at(-2)?.fen ?? startFen;
-        const { pieces: previousBoard } = read(parseFen(previous).pieces, boardDimensions);
-        const pawnPromoted = previousBoard.get(last.from)?.role === pieces.pawn && last.piece.role !== pieces.pawn;
-        const candidate = last.coronationPosition ??
-          `${previous} moves ${last.from}${last.to}${pawnPromoted ? last.piece.role[0] : ""}`;
+        const candidate = last.coronationPosition ?? capturePosition(previous, last);
         if ((await this.engine.fen(candidate)).to === position.to) {
           coronation = candidate;
         }
@@ -683,6 +744,16 @@ function isHumanSide(config: GameConfig | undefined, color: Color): boolean {
 
 function hasMoves(moves: ValidMoves): boolean {
   return Object.values(moves.destinations).some((targets) => targets.length > 0);
+}
+
+function recordedMoveToken(move: Move, board: Pieces): string {
+  const promoted = board.get(move.from)?.role === pieces.pawn && move.piece.role !== pieces.pawn;
+  return `${move.from}${move.to}${promoted ? move.piece.role[0] : ""}`;
+}
+
+function capturePosition(fen: string, move: Move): string {
+  const { pieces: board } = read(parseFen(fen).pieces, boardDimensions);
+  return `${fen} moves ${recordedMoveToken(move, board)}`;
 }
 
 function capturedPiece(
