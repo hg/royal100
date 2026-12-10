@@ -512,6 +512,54 @@ test("castling does not report the friendly rook as captured or as the moving pi
   assert.equal(game.moves[0].piece.role, "k-piece");
 });
 
+test("rebasing and restoring a Royal 960 save preserve the eligible rook", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  const castle = { e1: "K", h1: "R", "a:": "k" };
+  const before = fen({ ...castle, i2: "b", j2: "R" }, "white", "K - - 0 1");
+  const twoRooks = { ...castle, i2: "b", j1: "R" };
+  const afterRookMove = fen(twoRooks, "black", "H - - 1 1");
+  const legacyFen = fen(twoRooks, "black", "K - - 1 1");
+  const afterCapture = fen({ ...castle, j1: "b" }, "white", "K - - 0 2");
+  const afterCastle = fen({ h1: "K", g1: "R", j1: "b", "a:": "k" }, "black", "- - - 1 2");
+  const rookMove = `${before} moves j2j1`;
+  const rebased = `${afterRookMove} moves i2j1`;
+  engine.replies.set(rookMove, afterRookMove);
+  engine.replies.set(`${rookMove} i2j1`, afterCapture);
+  engine.replies.set(rebased, afterCapture);
+  engine.replies.set(`${rebased} e1h1`, afterCastle);
+  engine.legal.set(before, { destinations: { j2: ["j1"] }, promotions: {} });
+  engine.legal.set(afterRookMove, { destinations: { i2: ["j1"] }, promotions: {} });
+  engine.legal.set(afterCapture, { destinations: { e1: ["h1"] }, promotions: {} });
+
+  await game.newGame({ ...human, fen: before });
+  assert.equal(await game.move("j2", "j1"), true);
+  const saved = game.serialize();
+  assert.equal(saved.moves[0].fen, afterRookMove);
+
+  const captureExtraRook = async () => {
+    assert.equal(await game.move("i2", "j1"), true);
+    assert.equal(engine.legalRequests.at(-1), rebased);
+    assert.deepEqual(game.destinations?.e1, ["h1"]);
+  };
+  await captureExtraRook();
+  const legacy = { ...saved, moves: [{ ...saved.moves[0], fen: legacyFen }] };
+  for (const saveToRestore of [saved, legacy]) {
+    game.resign();
+    await game.restoreGame(saveToRestore);
+    assert.equal(game.fen?.to, afterRookMove);
+    assert.equal(engine.legalRequests.at(-1), rookMove);
+    await captureExtraRook();
+  }
+
+  const savedAfterCapture = game.serialize();
+  game.resign();
+  await game.restoreGame({ ...savedAfterCapture, moves: [legacy.moves[0], savedAfterCapture.moves[1]] });
+  assert.equal(engine.legalRequests.at(-1), rebased);
+  assert.equal(await game.move("e1", "h1"), true);
+  assert.equal(game.fen?.to, afterCastle);
+});
+
 test("the engine rejecting a legal input pauses the game without recording a move", async (t) => {
   const { game, engine } = setup();
   t.after(() => game.dispose());

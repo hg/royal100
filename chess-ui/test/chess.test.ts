@@ -6,10 +6,10 @@ import { fens } from "../src/utils/consts.ts";
 import { generate960 } from "../src/utils/variants.ts";
 
 test("FEN parsing round-trips turn, castling, coronation rights, en passant and counters", () => {
-  const fen = `${fens.start.split(" ")[0]} b Kq s f2f5 17 32`;
+  const fen = `${fens.start.split(" ")[0]} b JQa s f2f5 17 32`;
   const position = parseFen(fen);
   assert.equal(position.color, "black");
-  assert.deepEqual(position.castling, { white: { K: true, Q: false }, black: { K: false, Q: true } });
+  assert.equal(position.castling, "JQa");
   assert.deepEqual(position.princess, { white: false, black: true });
   assert.deepEqual(position.enPassant, { from: "f2", to: "f5" });
   assert.equal(position.halfMoves, 17);

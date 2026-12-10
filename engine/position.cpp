@@ -381,8 +381,8 @@ Position& Position::set(const string& code, Color c, StateInfo* si) {
 }
 
 
-/// Position::fen() returns a FEN representation of the position. In case of
-/// Chess960 the Shredder-FEN notation is used. This is mainly a debugging function.
+/// Position::fen() returns a FEN representation of the position, using X-FEN
+/// file letters when a castling rook is not the outermost rook.
 
 const string Position::fen() const {
 
@@ -410,17 +410,20 @@ const string Position::fen() const {
 
   ss << (sideToMove == WHITE ? " w " : " b ");
 
-  if (can_castle(WHITE_OO))
-      ss << ('K');
+  for (Color c : {WHITE, BLACK})
+      for (CastlingRights side : {KING_SIDE, QUEEN_SIDE})
+      {
+          CastlingRights cr = c & side;
+          if (!can_castle(cr))
+              continue;
 
-  if (can_castle(WHITE_OOO))
-      ss << ('Q');
-
-  if (can_castle(BLACK_OO))
-      ss << ('k');
-
-  if (can_castle(BLACK_OOO))
-      ss << ('q');
+          Square rook = castling_rook_square(cr);
+          Bitboard rooks = pieces(c, ROOK) & rank_bb(rook);
+          bool kingSide = side == KING_SIDE;
+          bool outermost = rooks && rook == (kingSide ? msb(rooks) : lsb(rooks));
+          char token = outermost ? (kingSide ? 'K' : 'Q') : char('A' + file_of(rook));
+          ss << (c == WHITE ? token : char(tolower(token)));
+      }
 
   if (!can_castle(ANY_CASTLING))
       ss << '-';

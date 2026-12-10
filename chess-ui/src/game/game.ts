@@ -2,7 +2,7 @@ import type { Color, FEN, Key, Letter, Piece, Pieces } from "chessgroundx/types"
 import { read, writeBoard } from "chessgroundx/fen.js";
 import { opposite } from "chessgroundx/util.js";
 import { assert } from "../utils/assert.ts";
-import { parseFen, ScoreType } from "../utils/chess.ts";
+import { parseFen, restoreCastlingRooks, ScoreType } from "../utils/chess.ts";
 import type { BestMove, Score } from "../utils/chess.ts";
 import { boardDimensions, depth, drawHalfMoves, drawMinMoves, fens, pieces } from "../utils/consts.ts";
 import { secToMs } from "../utils/time.ts";
@@ -640,9 +640,15 @@ export class Game {
     });
     signal.throwIfAborted();
 
-    const history = save?.moves.slice() ?? [];
-    const last = history.at(-1);
     const startFen = config.fen || fens.start;
+    const history = save?.moves.map((move) => {
+      const fen = restoreCastlingRooks(move.fen, startFen);
+      const coronationPosition = move.coronationPosition && restoreCastlingRooks(move.coronationPosition, startFen);
+      return fen === move.fen && coronationPosition === move.coronationPosition
+        ? move
+        : { ...move, fen, coronationPosition };
+    }) ?? [];
+    const last = history.at(-1);
     const position = await this.engine.fen(last?.fen ?? startFen);
     signal.throwIfAborted();
 

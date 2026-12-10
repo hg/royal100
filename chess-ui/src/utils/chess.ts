@@ -68,16 +68,7 @@ export function parseFen(fen: string): Fen {
     to: fen,
     pieces: compressPieces(pieces),
     color: color === "w" ? "white" : "black",
-    castling: {
-      white: {
-        K: castling.includes("K"),
-        Q: castling.includes("Q"),
-      },
-      black: {
-        K: castling.includes("k"),
-        Q: castling.includes("q"),
-      },
-    },
+    castling,
     princess: {
       white: princess.includes("S"),
       black: princess.includes("s"),
@@ -92,6 +83,41 @@ export function parseFen(fen: string): Fen {
     halfMoves: Number(halfMoves),
     fullMoves: Number(fullMoves),
   };
+}
+
+function homeRank(placement: string, white: boolean): string {
+  const ranks = placement.split("/");
+  return ranks[white ? ranks.length - 1 : 0].replace(/10|[1-9]/g, (empty) => ".".repeat(Number(empty)));
+}
+
+// Older saves wrote KQkq even when an extra rook had moved outside the eligible
+// rook. While a right survives, its rook stays on the starting square.
+export function restoreCastlingRooks(position: string, startFen: string): string {
+  const [placement, , rights] = position.trim().split(reWs, 3);
+  if (!/[KQkq]/.test(rights)) {
+    return position;
+  }
+  const [startPlacement, , startRights] = startFen.trim().split(reWs, 3);
+  const castling = rights.replace(/[KQkq]/g, (right) => {
+    const white = right === right.toUpperCase();
+    const kingSide = right.toUpperCase() === "K";
+    const rook = white ? "R" : "r";
+    const files = white ? "ABCDEFGHIJ" : "abcdefghij";
+    const startRank = homeRank(startPlacement, white);
+    const king = startRank.indexOf(white ? "K" : "k");
+    const startRight = [...startRights].find((token) => {
+      const file = files.indexOf(token);
+      return token === right || (file >= 0 && (file > king) === kingSide);
+    });
+    if (!startRight) {
+      return right;
+    }
+    const outerRook = (rank: string) => kingSide ? rank.lastIndexOf(rook) : rank.indexOf(rook);
+    const eligible = startRight === right ? outerRook(startRank) : files.indexOf(startRight);
+    const rank = homeRank(placement, white);
+    return rank[eligible] === rook && eligible !== outerRook(rank) ? files[eligible] : right;
+  });
+  return castling === rights ? position : position.replace(/^(\s*\S+\s+[wb]\s+)\S+/, `$1${castling}`);
 }
 
 export function parseCheckersResponse(data: string): Key[] | undefined {

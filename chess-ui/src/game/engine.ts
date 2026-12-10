@@ -25,18 +25,11 @@ export interface ValidMoves {
   mate?: true;
 }
 
-interface CastlingAvailability {
-  K: boolean;
-  Q: boolean;
-}
-
 export interface Fen {
   to: string;
   pieces: string;
   color: Color;
-  castling: {
-    [key in Color]: CastlingAvailability;
-  };
+  castling: string;
   princess: {
     [key in Color]: boolean;
   };
@@ -58,10 +51,7 @@ export function fenToString(f: Fen): string {
   return [
     f.pieces,
     f.color[0],
-    (f.castling.white.K ? "K" : "") +
-      (f.castling.white.Q ? "Q" : "") +
-      (f.castling.black.K ? "k" : "") +
-      (f.castling.black.Q ? "q" : "") || "-",
+    f.castling,
     (f.princess.white ? "S" : "") + (f.princess.black ? "s" : "") || "-",
     f.enPassant ? f.enPassant.from + f.enPassant.to : "-",
     f.halfMoves,
