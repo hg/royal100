@@ -20,8 +20,9 @@
 
 .image {
   inline-size: 2.55rem;
+  max-inline-size: 100%;
   aspect-ratio: 1;
-  border-radius: 0.3rem;
+  border: 1px solid var(--border);
   background-position: center;
   background-size: cover;
 }

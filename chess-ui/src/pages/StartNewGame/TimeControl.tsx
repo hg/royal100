@@ -45,7 +45,7 @@ interface Props extends DurationProps {
 export function TimeControl({ id, title, value, onChange, required, ranges }: Props) {
   const { setup } = useMessages();
   return (
-    <div className="field">
+    <div className={`field ${styles.timeField}`}>
       <label htmlFor={id}>{title}</label>
       <DurationInput id={id} value={value} required={required} onChange={onChange} />
       <div className={styles.presets} role="group" aria-label={setup.presets(title)}>

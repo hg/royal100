@@ -11,7 +11,6 @@ export const en = {
   confirm: "Confirm",
 
   setup: {
-    tagline: "Chess on a 10 × 10 board",
     heading: "Game setup",
     newGame: "New game",
     continueGame: "Continue game",

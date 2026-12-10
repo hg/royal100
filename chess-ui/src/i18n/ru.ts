@@ -15,7 +15,6 @@ export const ru: Messages = {
   confirm: "Подтвердить",
 
   setup: {
-    tagline: "Шахматы на доске 10 × 10",
     heading: "Подготовка партии",
     newGame: "Новая игра",
     continueGame: "Продолжить игру",

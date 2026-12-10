@@ -5,7 +5,7 @@
 .historyTable {
   inline-size: 100%;
   border-collapse: collapse;
-  font: 0.85rem/1.4 ui-monospace, monospace;
+  font: 0.85rem/1.4 var(--font-notation);
   text-align: center;
 
   :is(th, td) {
@@ -15,13 +15,24 @@
 
   th {
     color: var(--muted);
+    background: var(--inset);
     font: 600 0.75rem/1.4 system-ui, sans-serif;
     padding-block: 0.45rem;
+  }
+
+  tbody tr:nth-child(even):not(.current) {
+    background: var(--control);
+  }
+
+  td:first-child {
+    border-inline-end: 1px solid var(--border);
   }
 
   button {
     min-inline-size: 1.65rem;
     min-block-size: 1.65rem;
+    border-color: transparent;
+    background: transparent;
     padding: 0.08rem 0.2rem;
   }
 }
@@ -36,26 +47,34 @@
   background-repeat: no-repeat;
 
   &:global(.black) {
-    filter: drop-shadow(0 0 1px var(--muted));
+    filter: var(--dark-piece-shadow, none);
   }
 }
 
 .empty {
-  padding: 1rem 0.75rem;
+  padding: 0.9rem 0.75rem;
+  min-block-size: 7.5rem;
+  background: repeating-linear-gradient(
+    transparent 0 calc(2.5rem - 1px),
+    var(--border) calc(2.5rem - 1px) 2.5rem
+  );
   color: var(--muted);
-  font-size: 0.9rem;
+  font: italic 1rem/1.4 var(--font-display);
 }
 
 .compactMoves {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
   margin: 0;
-  padding: 0.35rem;
+  padding: 0;
   list-style: none;
 
   li {
-    border-radius: 0.4rem;
+    border-block-end: 1px solid var(--border);
+
+    &:nth-child(odd) {
+      border-inline-end: 1px solid var(--border);
+    }
   }
 
   :is(button, .coordinates) {
@@ -66,11 +85,12 @@
     inline-size: 100%;
     min-block-size: 2rem;
     padding: 0.15rem 0.1rem;
-    font: 0.8rem/1.4 ui-monospace, monospace;
+    font: 0.8rem/1.4 var(--font-notation);
     white-space: nowrap;
   }
 
   button {
+    border: 0;
     background: transparent;
   }
 
@@ -78,6 +98,10 @@
     inline-size: 1.05rem;
     block-size: 1.05rem;
   }
+}
+
+:is(.historyTable, .compactMoves) button:focus-visible {
+  outline-offset: -2px;
 }
 
 :is(.historyTable tr, .compactMoves li) {
@@ -89,7 +113,8 @@
 .current {
   background: var(--selected);
   color: var(--accent);
+  font-weight: 700;
 }
 
-.check { box-shadow: inset 2px 0 #efd196; }
+.check { box-shadow: inset 2px 0 #a87729; }
 .mate { box-shadow: inset 2px 0 var(--danger); }

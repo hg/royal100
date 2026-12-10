@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { FaChessKing, FaChessQueen } from "react-icons/fa";
-import { FiFolder, FiPlus } from "react-icons/fi";
+import { FaChessKing, FaChessKnight, FaChessQueen } from "react-icons/fa";
+import { FiFileText, FiFolder, FiPlus } from "react-icons/fi";
 import { GameConfig, GameState, OpponentType, StateType } from "../../game/game";
 import { parseState, recoverCoronationTimeout, SerializedClocks, SerializedState } from "../../game/state";
 import type { StateSetter } from "../../types";
@@ -15,7 +15,6 @@ import { generate960 } from "../../utils/variants";
 import { formatGameResult } from "../ChessBoard/format";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { Settings, SideChoice } from "./Settings";
-import icon from "../../assets/icon.svg";
 import styles from "./index.module.css";
 
 interface Props {
@@ -53,7 +52,7 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
         <AdvancedSettings config={config} setConfig={setConfig} invalidFen={invalidFen} />
       </details>
 
-      <div className="actions">
+      <div className={styles.startActions}>
         <button className="primary" disabled={invalidFen}>
           <FaChessKing aria-hidden="true" /> {setup.startGame}
         </button>
@@ -141,8 +140,9 @@ function ContinueGame({ onLoadGame }: Pick<Props, "onLoadGame">) {
             aria-describedby="saved-game-name saved-game-hint"
             onChange={onLoadSave}
           />
-          <span className={styles.fileButton} aria-hidden="true">{save.chooseFile}</span>
+          <FiFileText aria-hidden="true" />
           <span id="saved-game-name" className={styles.fileName}>{fileName ?? save.noFile}</span>
+          <span className={styles.fileButton} aria-hidden="true">{save.chooseFile}</span>
         </label>
         <small id="saved-game-hint" className="muted">{save.fileHint}</small>
       </div>
@@ -171,16 +171,16 @@ export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Pro
 
   return (
     <main className={`${styles.wrap} app-screen`}>
-      <header className={styles.header}>
-        <img src={icon} width={64} height={64} alt="" />
-        <div>
-          <p className="eyebrow">{setup.tagline}</p>
-          <h1>{appName}</h1>
-        </div>
-        <LanguageSelector />
+      <header className={styles.masthead}>
+        <FaChessKnight aria-hidden="true" />
+        <h1>{appName}</h1>
       </header>
 
-      <div className={styles.form}>
+      <section className={styles.sheet} aria-labelledby="setup-title">
+        <header className={styles.sheetHeader}>
+          <h2 id="setup-title">{setup.heading}</h2>
+          <LanguageSelector />
+        </header>
         <div className={styles.modes} role="group" aria-label={setup.heading}>
           <button type="button" aria-pressed={!loadingSave} aria-controls="setup-game" onClick={() => setLoadingSave(false)}>
             <FiPlus aria-hidden="true" /> {setup.newGame}
@@ -196,7 +196,7 @@ export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Pro
         <div id="load-game" className={styles.modePanel} hidden={!loadingSave}>
           <ContinueGame onLoadGame={onLoadGame} />
         </div>
-      </div>
+      </section>
     </main>
   );
 }

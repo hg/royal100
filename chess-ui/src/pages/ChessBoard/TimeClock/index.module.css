@@ -1,32 +1,34 @@
 .clock {
+  --clock-face: #211a16;
+  --clock-track: #594a3d;
+  --clock-mark: #d4c2a9;
   display: grid;
-  gap: 0.3rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.75rem;
-  background: var(--surface);
-  transition:
-    border-color var(--motion-quick),
-    background-color var(--motion-quick);
+  gap: 0.4rem;
+  border: 1px solid #554031;
+  border-block-start: 3px solid #8e7459;
+  padding: 0.6rem;
+  background: var(--walnut);
+  color: var(--clock-mark);
+  box-shadow: 0 2px 0 #241711;
+  transition: border-color var(--motion-quick);
 
   &.active {
-    border-color: #a7946b;
-    background: var(--selected);
+    --clock-mark: #ffe0a1;
+    border-block-start-color: var(--clock-mark);
   }
 
   progress {
     appearance: none;
     inline-size: 100%;
-    block-size: 0.35rem;
+    block-size: 0.25rem;
     overflow: hidden;
     border: 0;
-    border-radius: 1rem;
-    background: var(--border);
-    color: var(--accent);
+    background: var(--clock-track);
+    color: var(--clock-mark);
 
-    &::-webkit-progress-bar { background: var(--border); }
-    &::-webkit-progress-value { background: var(--accent); }
-    &::-moz-progress-bar { background: var(--accent); }
+    &::-webkit-progress-bar { background: var(--clock-track); }
+    &::-webkit-progress-value { background: var(--clock-mark); }
+    &::-moz-progress-bar { background: var(--clock-mark); }
   }
 }
 
@@ -34,22 +36,24 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
+  font: 700 0.75rem/1.4 var(--font-notation);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .dot {
   inline-size: 0.68rem;
   block-size: 0.68rem;
-  border: 1px solid var(--muted);
-  border-radius: 50%;
+  border: 1px solid var(--clock-mark);
 
-  &.white { background: #f6f1e7; }
-  &.black { background: #141514; }
+  &.white { background: #fff3d9; }
+  &.black { background: var(--clock-face); }
 }
 
 .time {
-  font: 650 clamp(1.25rem, 5vw, 2rem)/1.25 ui-monospace, monospace;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid var(--clock-track);
+  background: var(--clock-face);
+  font: 650 clamp(1rem, 3.9vw, 1.9rem)/1.25 var(--font-notation);
   font-variant-numeric: tabular-nums;
 }

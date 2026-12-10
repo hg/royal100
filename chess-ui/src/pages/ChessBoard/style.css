@@ -61,6 +61,8 @@ cg-board {
 }
 
 cg-board square {
+  --move-mark: #1d432fcf;
+  --move-wash: #244c3880;
   position: absolute;
   top: 0;
   left: 0;
@@ -69,65 +71,44 @@ cg-board square {
   height: 10%;
 }
 
-cg-board square.move-dest {
-  background: radial-gradient(
-    rgba(20, 85, 30, 0.5) 22%,
-    #208530 0,
-    rgba(0, 0, 0, 0.3) 0,
-    rgba(0, 0, 0, 0) 0
-  );
-  pointer-events: auto;
-}
-
 cg-board square.premove-dest {
-  background: radial-gradient(
-    rgba(20, 30, 85, 0.5) 22%,
-    #203085 0,
-    rgba(0, 0, 0, 0.3) 0,
-    rgba(0, 0, 0, 0) 0
-  );
+  --move-mark: #243879cf;
+  --move-wash: #24387980;
 }
 
-cg-board square.oc.move-dest {
-  background: radial-gradient(
-    transparent 0%,
-    transparent 80%,
-    rgba(20, 85, 0, 0.3) 80%
-  );
+cg-board square:is(.move-dest, .premove-dest) {
+  background-image: radial-gradient(circle closest-side, var(--move-mark) 30%, #fff4da9c 30% 37%, transparent 37%);
+
+  &.oc {
+    background-image: radial-gradient(circle closest-side, transparent 78%, #fff4da9c 78% 84%, var(--move-mark) 84% 98%, transparent 98%);
+  }
+
+  &:hover {
+    background-color: var(--move-wash);
+  }
 }
 
-cg-board square.oc.premove-dest {
-  background: radial-gradient(
-    transparent 0%,
-    transparent 80%,
-    rgba(20, 30, 85, 0.2) 80%
-  );
-}
-
-cg-board square.move-dest:hover {
-  background: rgba(20, 85, 30, 0.3);
-}
-
-cg-board square.premove-dest:hover {
-  background: rgba(20, 30, 85, 0.2);
+cg-board square.move-dest {
+  pointer-events: auto;
 }
 
 cg-board square.last-move {
   will-change: transform;
-  background-color: rgba(155, 199, 0, 0.41);
+  background-color: #facb5580;
+  box-shadow: inset 0 0 0 2px #78471e80;
 }
 
 cg-board square.selected {
-  background-color: rgba(20, 85, 30, 0.5);
+  background-color: var(--move-wash);
+  box-shadow: inset 0 0 0 2px var(--move-mark);
 }
 
 cg-board square.check {
   background: radial-gradient(
     ellipse at center,
-    rgba(255, 0, 0, 1) 0%,
-    rgba(231, 0, 0, 1) 25%,
-    rgba(169, 0, 0, 0) 89%,
-    rgba(158, 0, 0, 0) 100%
+    #c42a26 25%,
+    #9d201ccc 45%,
+    transparent 74%
   );
 }
 
@@ -161,10 +142,6 @@ cg-board piece.fading {
   opacity: 0.5;
 }
 
-.cg-wrap square.move-dest:hover {
-  background-color: rgba(20, 85, 30, 0.3);
-}
-
 .cg-wrap piece.ghost {
   opacity: 0.3;
 }
@@ -189,7 +166,7 @@ cg-board piece.fading {
   display: flex;
   pointer-events: none;
   color: inherit;
-  font: 700 clamp(0.65rem, 2.8cqi, 0.9rem)/1 ui-monospace, monospace;
+  font: 700 clamp(0.6rem, 2.8cqi, 0.85rem)/1 var(--font-notation);
 }
 
 .cg-wrap coords coord {

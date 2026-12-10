@@ -3,6 +3,7 @@ import { BiBot } from "react-icons/bi";
 import { FaChess } from "react-icons/fa";
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
 import { IoIosPerson } from "react-icons/io";
+import { LuTimer, LuTimerOff } from "react-icons/lu";
 import { GameConfig, OpponentType } from "../../game/game";
 import type { StateSetter } from "../../types";
 import { depth } from "../../utils/consts";
@@ -46,10 +47,11 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
 
   return (
     <div className={styles.setupGrid}>
-      <section className={styles.setupCard} aria-label={setup.players}>
-        <fieldset>
+      <section className={styles.setupSection} aria-labelledby="setup-players">
+        <h3 id="setup-players">{setup.players}</h3>
+        <fieldset className={styles.fullWidth}>
           <legend>{setup.gameMode}</legend>
-          <div className={`${styles.choices} ${styles.gameModes}`}>
+          <div className={styles.choices}>
             {modes.map(([opponent, label, Icon]) => (
               <label className="choice" key={opponent}>
                 <input
@@ -88,7 +90,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
           </fieldset>
         )}
 
-        <div className="field">
+        <div className={playsComputer ? "field" : `field ${styles.fullWidth}`}>
           <div className={styles.rangeLabel}>
             <label htmlFor="depth">
               {config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}
@@ -117,8 +119,9 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
         </div>
       </section>
 
-      <section className={styles.setupCard} aria-label={setup.clocks}>
-        <fieldset>
+      <section className={styles.setupSection} aria-labelledby="setup-clocks">
+        <h3 id="setup-clocks">{setup.clocks}</h3>
+        <fieldset className={styles.fullWidth}>
           <legend>{setup.timeControl}</legend>
           <div className={styles.choices}>
             <label className="choice">
@@ -131,7 +134,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                   setConfig({ ...config, totalTime: 600 });
                 }}
               />
-              {setup.timed}
+              <LuTimer aria-hidden="true" /> {setup.timed}
             </label>
             <label className="choice">
               <input
@@ -140,7 +143,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                 checked={!timed}
                 onChange={() => setConfig({ ...config, totalTime: 0 })}
               />
-              {setup.untimed}
+              <LuTimerOff aria-hidden="true" /> {setup.untimed}
             </label>
           </div>
         </fieldset>

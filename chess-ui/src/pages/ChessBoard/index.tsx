@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { FaChessKnight } from "react-icons/fa";
 import styles from "./index.module.css";
 import { GameConfig } from "../../game/game";
 import { MoveHistory } from "./MoveHistory";
@@ -12,7 +13,6 @@ import { Dialog, DialogClose } from "../../components/Dialog";
 import { useMessages } from "../../i18n";
 import { transitionView } from "../../utils/viewTransition";
 import { formatGameResult } from "./format";
-import icon from "../../assets/icon.svg";
 
 interface Props {
   config: GameConfig;
@@ -42,7 +42,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
     <main className={`${styles.wrap} app-screen board-wrap ${settings.pieces}`}>
       <header className={styles.topbar}>
         <div className={styles.brand}>
-          <img src={icon} width={36} height={36} alt="" />
+          <FaChessKnight aria-hidden="true" />
           <h1>{appName}</h1>
         </div>
         <div className={styles.gameStatus} role="status">

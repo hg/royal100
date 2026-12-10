@@ -1,7 +1,8 @@
 .wrap {
-  --board-height: max(20rem, calc(100dvh - 5.5rem));
+  --board-height: max(20rem, calc(100dvh - 6rem));
   min-block-size: 100dvh;
-  background: radial-gradient(ellipse at 50% 5%, #2f413b, transparent 62%), var(--page);
+  /* Dragged pieces and Chessground's ghost can extend past the viewport. */
+  overflow-x: clip;
 }
 
 .topbar {
@@ -9,9 +10,9 @@
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 0.7rem;
-  min-block-size: 3.75rem;
+  min-block-size: 3.95rem;
   padding: 0.6rem clamp(0.75rem, 2.5vw, 2rem);
-  border-block-end: 1px solid var(--border);
+  border-block-end: 4px double var(--accent);
   background: var(--surface);
 }
 
@@ -23,24 +24,37 @@
 }
 
 .brand {
-  img {
+  > svg {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
     flex: none;
-    padding: 0.2rem;
-    border: 1px solid #a7946b;
-    border-radius: 0.45rem;
-    background: var(--accent);
+    color: var(--accent);
   }
 
   h1 {
-    font: 600 clamp(1rem, 2.5vw, 1.35rem)/1.15 Georgia, serif;
+    font-size: clamp(1.05rem, 2.5vw, 1.5rem);
   }
 }
 
 .gameStatus {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.65rem;
   color: var(--accent);
-  font-size: 0.875rem;
-  font-weight: 650;
+  font: 700 0.8rem/1.4 var(--font-notation);
+  letter-spacing: 0.045em;
   text-align: center;
+  text-transform: uppercase;
+
+  &::before {
+    content: "";
+    inline-size: 0.4rem;
+    block-size: 0.4rem;
+    flex: none;
+    background: currentColor;
+    rotate: 45deg;
+  }
 }
 
 .tools {
@@ -71,22 +85,21 @@
 }
 
 .board {
-  --board-gutter: clamp(0.9rem, 4cqi, 1.5rem);
+  --board-gutter: clamp(1rem, 4cqi, 1.65rem);
+  --inlay: #aa835d;
   inline-size: calc(min(100cqi, var(--board-height)) - min(var(--board-margin), 28cqi));
   aspect-ratio: 1;
   padding: var(--board-gutter);
-  border: 1px solid #aa9465;
-  border-radius: 0.4rem;
-  box-shadow: 0 0.85rem 2.5rem #080d0b80;
-  background: #e8cf9a;
-  color: #302513;
-  transition: background-color var(--motion-standard);
+  border: 1px solid #291c15;
+  outline: 1px solid var(--inlay);
+  outline-offset: -4px;
+  box-shadow: 0 4px 0 #241711, 0 9px 14px #35231926;
+  background: var(--walnut);
+  color: #f4dfba;
 
-  &:global(.brown) { background: #e8d8bf; }
-  &:global(.blue) { background: #d2e5eb; }
-  &:global(.green) { background: #dfebc7; }
-  &:global(.wood) { background: #795030; color: #fff2d9; }
-  &:global(.metal) { background: #5b615f; color: #fff; }
+  > :global(.cg-wrap) {
+    outline: 1px solid var(--inlay);
+  }
 }
 
 :global(:root:active-view-transition-type(zen)) .board {
@@ -105,7 +118,7 @@
   max-block-size: var(--board-height);
   min-inline-size: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-block-start: 4px double var(--accent);
   background: var(--surface);
   overflow: hidden;
 
@@ -114,19 +127,19 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.45rem;
-    padding: 0.75rem;
+    padding: 0.65rem 0.75rem;
     border-block-end: 1px solid var(--border);
 
     h2 {
-      font-size: 0.95rem;
+      font-size: 1.23rem;
     }
 
     span {
       min-inline-size: 1.5rem;
-      border-radius: 1rem;
-      background: var(--selected);
+      padding-inline: 0.4rem;
+      border: 1px solid var(--border);
       color: var(--accent);
-      font-size: 0.8rem;
+      font: 0.8rem/1.45 var(--font-notation);
       font-variant-numeric: tabular-nums;
       text-align: center;
     }
@@ -161,6 +174,7 @@
   .gameStatus {
     grid-row: 2;
     grid-column: 1 / -1;
+    justify-content: start;
     text-align: start;
   }
 }

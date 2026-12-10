@@ -11,24 +11,48 @@
 .buttons {
   display: grid;
   align-self: center;
-  gap: 0.45rem;
   min-inline-size: 0;
-  padding: 0.65rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-block-start: 4px double var(--accent);
   background: var(--surface);
 
   > button {
     justify-content: start;
+    border: 0;
+    border-block-end: 1px solid var(--border);
+    padding-inline: 0.75rem;
     font-size: 0.875rem;
     text-align: start;
+
+    &:last-of-type {
+      border-block-end: 0;
+    }
+
+    &:not(:global(.primary), :global(.danger)) {
+      background: transparent;
+
+      &:hover:not(:disabled) {
+        background: var(--inset);
+      }
+    }
+
+    &:focus-visible {
+      position: relative;
+      z-index: 1;
+      outline-offset: -3px;
+    }
+
+    &:global(.primary):focus-visible {
+      outline-color: var(--accent-ink);
+    }
   }
 }
 
 .stat {
   display: grid;
   gap: 0.1rem;
-  padding: 0.45rem 0.65rem;
+  padding: 0.6rem 0.75rem;
+  border-block-end: 1px solid var(--border);
 
   dt {
     color: var(--muted);
@@ -37,8 +61,7 @@
 
   dd {
     color: var(--accent);
-    font-size: 1.15rem;
-    font-weight: 650;
+    font: 650 1.05rem/1.35 var(--font-notation);
   }
 }
 
@@ -48,9 +71,10 @@
   inset: 50% auto auto 50%;
   translate: -50% -50%;
   padding: 0.3rem 1rem;
-  border-radius: 0.4rem;
-  background: #0c1311db;
-  font: 2rem/1.4 ui-monospace, monospace;
+  border: 1px solid #c9a878;
+  background: var(--walnut);
+  color: var(--accent-ink);
+  font: 2rem/1.4 var(--font-notation);
   pointer-events: none;
 }
 
