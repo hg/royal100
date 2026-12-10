@@ -21,6 +21,7 @@
 #include <cassert>
 
 #include <algorithm> // For std::count
+#include <new> // For placement new
 #include "movegen.h"
 #include "search.h"
 #include "thread.h"
@@ -73,15 +74,6 @@ void Thread::clear() {
   mainHistory.fill(0);
   lowPlyHistory.fill(0);
   captureHistory.fill(0);
-
-  for (bool inCheck : { false, true })
-      for (StatsType c : { NoCaptures, Captures })
-      {
-          for (auto& to : continuationHistory[inCheck][c])
-                for (auto& h : to)
-                      h->fill(0);
-          continuationHistory[inCheck][c][NO_PIECE][0]->fill(Search::CounterMovePruneThreshold - 1);
-      }
 }
 
 
@@ -155,6 +147,9 @@ void ThreadPool::set(size_t requested) {
   }
 
   if (requested > 0) { // create new thread(s)
+      if (!continuationHistory)
+          continuationHistory.reset(new ContinuationHistories);
+
       push_back(new MainThread(0));
 
       while (size() < requested)
@@ -164,6 +159,8 @@ void ThreadPool::set(size_t requested) {
       // Init thread number dependent search params.
       Search::init();
   }
+  else
+      continuationHistory.reset();
 }
 
 
@@ -173,6 +170,12 @@ void ThreadPool::clear() {
 
   for (Thread* th : *this)
       th->clear();
+
+  // The search threads are idle. Initialize the table in place without atomic stores.
+  new (continuationHistory.get()) ContinuationHistories;
+  for (auto& byCapture : *continuationHistory)
+      for (auto& history : byCapture)
+          history[NO_PIECE][0].fill(Search::CounterMovePruneThreshold - 1);
 
   main()->callsCnt = 0;
   main()->bestPreviousScore = VALUE_INFINITE;

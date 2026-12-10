@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -75,7 +76,6 @@ public:
   ButterflyHistory mainHistory;
   LowPlyHistory lowPlyHistory;
   CapturePieceToHistory captureHistory;
-  ContinuationHistory continuationHistory[2][2];
 };
 
 
@@ -106,6 +106,7 @@ struct ThreadPool : public std::vector<Thread*> {
   void start_thinking(Position&, StateListPtr&, const Search::LimitsType&, bool = false);
   void clear();
   void set(size_t);
+  ContinuationHistories& continuation_history() { return *continuationHistory; }
 
   MainThread* main()        const { return static_cast<MainThread*>(front()); }
   uint64_t nodes_searched() const { return accumulate(&Thread::nodes); }
@@ -118,6 +119,7 @@ struct ThreadPool : public std::vector<Thread*> {
 
 private:
   StateListPtr setupStates;
+  std::unique_ptr<ContinuationHistories> continuationHistory;
 
   uint64_t accumulate(std::atomic<uint64_t> Thread::* member) const {
 

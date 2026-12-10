@@ -21,7 +21,9 @@
 #ifndef MOVEPICK_H_INCLUDED
 #define MOVEPICK_H_INCLUDED
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <limits>
 #include <type_traits>
 
@@ -80,7 +82,6 @@ struct Stats<T, D, Size> : public std::array<StatsEntry<T, D>, Size> {};
 
 /// In stats table, D=0 means that the template parameter is not used
 enum StatsParams { NOT_USED = 0 };
-enum StatsType { NoCaptures, Captures };
 
 /// ButterflyHistory records how often quiet moves have been successful or
 /// unsuccessful during the current search, and is used for reduction and move
@@ -101,13 +102,38 @@ typedef Stats<Move, NOT_USED, PIECE_NB, SQUARE_NB> CounterMoveHistory;
 /// CapturePieceToHistory is addressed by a move's [piece][to][captured piece type]
 typedef Stats<int16_t, 10692, PIECE_NB, SQUARE_NB, PIECE_TYPE_NB> CapturePieceToHistory;
 
-/// PieceToHistory is like ButterflyHistory but is addressed by a move's [piece][to]
-typedef Stats<int16_t, 29952, PIECE_NB, SQUARE_NB> PieceToHistory;
+/// Continuation history is shared by search threads. Updates are heuristic:
+/// a concurrent update may overwrite another, so relaxed loads and stores suffice.
+class ContinuationHistoryEntry {
+
+  std::atomic<int16_t> entry{0};
+
+public:
+  operator int16_t() const { return entry.load(std::memory_order_relaxed); }
+  void operator=(int16_t value) { entry.store(value, std::memory_order_relaxed); }
+
+  void operator<<(int bonus) {
+    constexpr int Limit = 29952;
+    assert(abs(bonus) <= Limit);
+    int16_t value = *this;
+    *this = value + bonus - value * abs(bonus) / Limit;
+  }
+};
+
+/// PieceToHistory is like ButterflyHistory but is addressed by a move's [piece][to].
+struct PieceToHistory : std::array<std::array<ContinuationHistoryEntry, SQUARE_NB>, PIECE_NB> {
+
+  void fill(int16_t value) {
+    for (auto& row : *this)
+        std::fill(row.begin(), row.end(), value);
+  }
+};
 
 /// ContinuationHistory is the combined history of a given pair of moves, usually
 /// the current one given a previous one. The nested history table is based on
 /// PieceToHistory instead of ButterflyBoards.
-typedef Stats<PieceToHistory, NOT_USED, PIECE_NB, SQUARE_NB> ContinuationHistory;
+using ContinuationHistory = std::array<std::array<PieceToHistory, SQUARE_NB>, PIECE_NB>;
+using ContinuationHistories = std::array<std::array<ContinuationHistory, 2>, 2>;
 
 
 /// MovePicker class is used to pick one pseudo legal move at a time from the
