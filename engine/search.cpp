@@ -594,6 +594,10 @@ moves_loop: // When in check, search starts from here
           continue;
       }
 
+      // Count only legal moves toward the pruning threshold.
+      if (!rootNode && !pos.legal(move))
+          continue;
+
       ss->moveCount = ++moveCount;
 
       if (rootNode && (thisThread == Threads.main()) && Time.elapsed() > 3000
@@ -709,13 +713,6 @@ moves_loop: // When in check, search starts from here
 
       // Add extension to new depth
       newDepth += extension;
-
-      // Check for legality just before making the move
-      if (!rootNode && !pos.legal(move))
-      {
-          ss->moveCount = --moveCount;
-          continue;
-      }
 
       // Update the current move (this must be done after singular extension search)
       ss->currentMove = move;
