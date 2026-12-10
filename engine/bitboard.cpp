@@ -29,6 +29,7 @@ uint8_t SquareDistance[SQUARE_NB][SQUARE_NB];
 
 Bitboard LineBB[SQUARE_NB][SQUARE_NB];
 Bitboard PseudoAttacks[PIECE_TYPE_NB][SQUARE_NB];
+Bitboard SliderRays[SLIDER_RAY_NB][SQUARE_NB];
 
 
 /// Bitboards::pretty() returns an ASCII representation of a bitboard suitable
@@ -59,6 +60,14 @@ void Bitboards::init() {
   for (Square s1 = SQ_A1; s1 <= SQ_J10; ++s1)
       for (Square s2 = SQ_A1; s2 <= SQ_J10; ++s2)
           SquareDistance[s1][s2] = std::max(distance<File>(s1, s2), distance<Rank>(s1, s2));
+
+  constexpr Direction steps[SLIDER_RAY_NB] = {
+      NORTH, NORTH_EAST, EAST, NORTH_WEST, SOUTH, SOUTH_EAST, WEST, SOUTH_WEST
+  };
+  for (int ray = 0; ray < SLIDER_RAY_NB; ++ray)
+      for (Square s = SQ_A1; s <= SQ_J10; ++s)
+          for (Square to = s; safe_destination(to, steps[ray]); )
+              SliderRays[ray][s] |= (to += steps[ray]);
 
   for (Square s1 = SQ_A1; s1 <= SQ_J10; ++s1)
   {

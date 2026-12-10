@@ -80,6 +80,15 @@ extern uint8_t SquareDistance[SQUARE_NB][SQUARE_NB];
 extern Bitboard LineBB[SQUARE_NB][SQUARE_NB];
 extern Bitboard PseudoAttacks[PIECE_TYPE_NB][SQUARE_NB];
 
+// Rays are grouped by whether their square numbers increase or decrease.
+enum SliderRay {
+  RAY_NORTH, RAY_NORTH_EAST, RAY_EAST, RAY_NORTH_WEST,
+  RAY_SOUTH, RAY_SOUTH_EAST, RAY_WEST, RAY_SOUTH_WEST,
+  SLIDER_RAY_NB
+};
+
+extern Bitboard SliderRays[SLIDER_RAY_NB][SQUARE_NB];
+
 inline Bitboard square_bb(Square s) {
   assert(is_ok(s));
   return Bitboard(1) << s;
@@ -337,22 +346,39 @@ inline Bitboard attacks_bb(Square s) {
   return PseudoAttacks[Pt][s];
 }
 
-inline Bitboard sliding_attack(PieceType pt, Square sq, Bitboard occupied) {
+/// lsb() returns the least significant bit index of a non-zero bitboard.
 
-    Bitboard attacks = 0;
-    Direction   RookDirections[4] = {NORTH, SOUTH, EAST, WEST};
-    Direction BishopDirections[4] = {NORTH_EAST, SOUTH_EAST, SOUTH_WEST, NORTH_WEST};
+inline Square lsb(Bitboard b) {
+  assert(b);
 
-    occupied &= ~square_bb(sq);
+  const uint64_t low = uint64_t(b);
+  return Square(low ? __builtin_ctzll(low) : 64 + __builtin_ctzll(uint64_t(b >> 64)));
+}
 
-    for(Direction d : (pt == ROOK ? RookDirections : BishopDirections))
-    {
-        Square s = sq;
-        while(safe_destination(s, d) && !(occupied & s))
-            attacks |= (s += d);
-    }
 
-    return attacks;
+template<SliderRay R>
+inline Bitboard sliding_ray(Square s, Bitboard occupied) {
+
+  Bitboard ray = SliderRays[R][s];
+  const Bitboard blockers = ray & occupied;
+
+  if (blockers)
+  {
+      Square first;
+      if (R < RAY_SOUTH)
+          first = lsb(blockers);
+      else
+      {
+          const uint64_t high = uint64_t(blockers >> 64);
+          first = Square(high ? 127 - __builtin_clzll(high)
+                              : 63 - __builtin_clzll(uint64_t(blockers)));
+      }
+
+      // Remove the squares beyond the first blocker, leaving the blocker itself.
+      ray ^= SliderRays[R][first];
+  }
+
+  return ray;
 }
 
 
@@ -367,8 +393,14 @@ inline Bitboard attacks_bb(Square s, Bitboard occupied) {
 
   switch (Pt)
   {
-  case BISHOP: return sliding_attack(BISHOP, s, occupied);
-  case ROOK  : return sliding_attack(ROOK, s, occupied);
+  case BISHOP: return sliding_ray<RAY_NORTH_EAST>(s, occupied)
+                    | sliding_ray<RAY_NORTH_WEST>(s, occupied)
+                    | sliding_ray<RAY_SOUTH_EAST>(s, occupied)
+                    | sliding_ray<RAY_SOUTH_WEST>(s, occupied);
+  case ROOK  : return sliding_ray<RAY_NORTH>(s, occupied)
+                    | sliding_ray<RAY_EAST>(s, occupied)
+                    | sliding_ray<RAY_SOUTH>(s, occupied)
+                    | sliding_ray<RAY_WEST>(s, occupied);
   case QUEEN : return attacks_bb<BISHOP>(s, occupied) |
                       attacks_bb<ROOK>(s, occupied);
   case PRINCESS:
@@ -438,21 +470,6 @@ inline int popcount(Bitboard b) {
   return (std::bitset<128>(b)).count();
 }
 
-
-/// lsb() and msb() return the least/most significant bit in a non-zero bitboard
-inline Square lsb(Bitboard b) {
-  assert(b);
-
-  int square = 0;
-  while(b)
-  {
-      if (b & 1) break;
-      b >>= 1;
-      square++;
-  }
-
-  return Square(square);
-}
 
 // Assumes at most the 100th bit is set.
 inline Square msb(Bitboard b) {
