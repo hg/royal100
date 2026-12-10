@@ -118,8 +118,8 @@ public:
   bool is_discovery_check_on_king(Color c, Move m) const;
 
   // Attacks to/from a given square
-  Bitboard attackers_to(Square s) const;
-  Bitboard attackers_to(Square s, Bitboard occupied) const;
+  Bitboard attackers_to(Square s, Color c) const;
+  Bitboard attackers_to(Square s, Bitboard occupied, Bitboard candidates = AllSquares) const;
   Bitboard slider_blockers(Bitboard sliders, Square s, Bitboard& pinners) const;
 
   // Properties of moves
@@ -303,8 +303,8 @@ inline Square Position::castling_rook_square(CastlingRights cr) const {
   return castlingRookSquare[cr];
 }
 
-inline Bitboard Position::attackers_to(Square s) const {
-  return attackers_to(s, pieces());
+inline Bitboard Position::attackers_to(Square s, Color c) const {
+  return attackers_to(s, pieces(), pieces(c));
 }
 
 inline Bitboard Position::checkers() const {
@@ -319,7 +319,7 @@ inline Bitboard Position::checkers() const {
 inline bool Position::is_mate_if_no_moves() const {
   // A side attacking the enemy king must capture it. If that capture is
   // illegal (for example, because the attacker is pinned), the side loses.
-  return checkers() || (attackers_to(square<KING>(~sideToMove)) & pieces(sideToMove));
+  return checkers() || attackers_to(square<KING>(~sideToMove), sideToMove);
 }
 
 inline Bitboard Position::blockers_for_king(Color c) const {

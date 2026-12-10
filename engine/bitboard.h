@@ -333,6 +333,15 @@ inline Square lsb(Bitboard b) {
   return Square(low ? __builtin_ctzll(low) : 64 + __builtin_ctzll(uint64_t(b >> 64)));
 }
 
+/// msb() returns the most significant bit index of a non-zero bitboard.
+
+inline Square msb(Bitboard b) {
+  assert(b);
+
+  const uint64_t high = uint64_t(b >> 64);
+  return Square(high ? 127 - __builtin_clzll(high) : 63 - __builtin_clzll(uint64_t(b)));
+}
+
 
 template<SliderRay R>
 inline Bitboard sliding_ray(Square s, Bitboard occupied) {
@@ -346,11 +355,7 @@ inline Bitboard sliding_ray(Square s, Bitboard occupied) {
       if (R < RAY_SOUTH)
           first = lsb(blockers);
       else
-      {
-          const uint64_t high = uint64_t(blockers >> 64);
-          first = Square(high ? 127 - __builtin_clzll(high)
-                              : 63 - __builtin_clzll(uint64_t(blockers)));
-      }
+          first = msb(blockers);
 
       // Remove the squares beyond the first blocker, leaving the blocker itself.
       ray ^= SliderRays[R][first];
@@ -449,22 +454,6 @@ inline int popcount(Bitboard b) {
 }
 
 
-// Assumes at most the 100th bit is set.
-inline Square msb(Bitboard b) {
-  assert(b);
-
-  constexpr Bitboard bit100 = Bitboard(1) << 100;
-  int square = SQ_J10;
-  while(b)
-  {
-      if (b & bit100) break;
-      b <<= 1;
-      square--;
-  }
-
-  return Square(square);
-}
-
 /// pop_lsb() finds and clears the least significant bit in a non-zero bitboard
 
 inline Square pop_lsb(Bitboard* b) {
@@ -474,12 +463,5 @@ inline Square pop_lsb(Bitboard* b) {
   return s;
 }
 
-
-/// frontmost_sq() returns the most advanced square for the given color,
-/// requires a non-zero bitboard.
-inline Square frontmost_sq(Color c, Bitboard b) {
-  assert(b);
-  return c == WHITE ? msb(b) : lsb(b);
-}
 
 #endif // #ifndef BITBOARD_H_INCLUDED

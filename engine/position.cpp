@@ -327,7 +327,7 @@ void Position::set_state(StateInfo* si) const {
   si->nonPawnMaterial[WHITE] = si->nonPawnMaterial[BLACK] = VALUE_ZERO;
 
   //if(!pieces(sideToMove, PRINCE))
-      si->checkersBB = attackers_to(square<KING>(sideToMove)) & pieces(~sideToMove);
+      si->checkersBB = attackers_to(square<KING>(sideToMove), ~sideToMove);
 
   set_check_info(si);
 
@@ -533,23 +533,24 @@ Bitboard Position::slider_blockers(Bitboard sliders, Square s, Bitboard& pinners
 
 
 /// Position::attackers_to() computes a bitboard of all pieces which attack a
-/// given square. Slider attacks use the occupied bitboard to indicate occupancy.
+/// given square, restricted to the candidate pieces. The separate occupancy
+/// mask allows for testing the attacks after a move without making it.
 
-Bitboard Position::attackers_to(Square s, Bitboard occupied) const {
+Bitboard Position::attackers_to(Square s, Bitboard occupied, Bitboard candidates) const {
 
-  Bitboard attackers = (pawn_attacks_bb(BLACK, s) & pieces(WHITE, PAWN))
-                     | (pawn_attacks_bb(WHITE, s) & pieces(BLACK, PAWN))
-                     | (attacks_bb<KNIGHT>(s) & pieces(KNIGHT))
-                     | (attacks_bb<KING>(s) & pieces(KING));
+  Bitboard attackers = candidates & ((pawn_attacks_bb(BLACK, s) & pieces(WHITE, PAWN))
+                                   | (pawn_attacks_bb(WHITE, s) & pieces(BLACK, PAWN))
+                                   | (attacks_bb<KNIGHT>(s) & pieces(KNIGHT))
+                                   | (attacks_bb<KING>(s) & pieces(KING)));
 
   // Only calculate occupancy-dependent attacks when a piece is in range.
-  if (Bitboard bishops = attacks_bb<BISHOP>(s) & pieces(BISHOP, QUEEN))
+  if (Bitboard bishops = candidates & attacks_bb<BISHOP>(s) & pieces(BISHOP, QUEEN))
       attackers |= attacks_bb<BISHOP>(s, occupied) & bishops;
 
-  if (Bitboard rooks = attacks_bb<ROOK>(s) & pieces(ROOK, QUEEN))
+  if (Bitboard rooks = candidates & attacks_bb<ROOK>(s) & pieces(ROOK, QUEEN))
       attackers |= attacks_bb<ROOK>(s, occupied) & rooks;
 
-  if (Bitboard royals = attacks_bb<PRINCE>(s) & pieces(PRINCE, PRINCESS))
+  if (Bitboard royals = candidates & attacks_bb<PRINCE>(s) & pieces(PRINCE, PRINCESS))
       attackers |= royal_attacks(s, occupied) & royals;
 
   return attackers;
@@ -610,7 +611,7 @@ bool Position::legal(Move m) const {
       Direction step = to > from ? WEST : EAST;
 
       for (Square s = to; s != from; s += step)
-          if (attackers_to(s) & pieces(~us))
+          if (attackers_to(s, ~us))
               return false;
   }
   else
@@ -622,7 +623,7 @@ bool Position::legal(Move m) const {
 
   // If the king is under attack and this move doesn't attack it, illegal
   Square enemyKsq = square<KING>(~us);
-  if (attackers_to(enemyKsq, pieces()) & pieces(us))
+  if (attackers_to(enemyKsq, us))
   {
       if (to != enemyKsq)
           return false;
@@ -635,8 +636,7 @@ bool Position::legal(Move m) const {
   {
       if (type_of(piece_on(from)) == KING)
       {
-          //return !(attackers_to(to, pieces() ^ from) & pieces(~us));
-          if (attackers_to(to, pieces() ^ from) & pieces(~us))
+          if (attackers_to(to, pieces() ^ from, pieces(~us)))
           {
               //std::cout << "<illegal: king move into check?>" << std::endl;
               return false;
@@ -652,7 +652,7 @@ bool Position::legal(Move m) const {
   {
       Square ourKing = (type_of(piece_on(from)) == KING) ? to : square<KING>(us);
       Bitboard occupied = (pieces() & ~square_bb(from)) | square_bb(to);
-      Bitboard attackers = attackers_to(ourKing, occupied) & pieces(~us) & ~square_bb(to);
+      Bitboard attackers = attackers_to(ourKing, occupied, pieces(~us) & ~square_bb(to));
       if (attackers)
       {
           //std::cout << "<ILLEGAL MOVE: " << UCI::move(m) << ">";
@@ -714,7 +714,7 @@ bool Position::legal(Move m) const {
       if (type_of(m) == ENPASSANT)
           occupied &= ~square_bb(to_sq(ep_move()));
 
-      Bitboard theirCheckers = attackers_to(ourKsq, occupied) & pieces(~us) & ~square_bb(to);
+      Bitboard theirCheckers = attackers_to(ourKsq, occupied, pieces(~us) & ~square_bb(to));
       if (theirCheckers)
           return false;
   }
@@ -814,7 +814,7 @@ bool Position::pseudo_legal(const Move m) const {
       }
       // In case of king moves under check we have to remove king so as to catch
       // invalid moves like b1a1 when opposite queen is on c1.
-      else if (attackers_to(to, pieces() ^ from) & pieces(~us))
+      else if (attackers_to(to, pieces() ^ from, pieces(~us)))
           return false;
   }
 
@@ -1166,7 +1166,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   // Calculate checkers bitboard (if move gives check)
   // Extra careful here, as a PRINCE promotes to a KING and reverts
-  st->checkersBB = attackers_to(square<KING>(them)) & pieces(us);
+  st->checkersBB = attackers_to(square<KING>(them), us);
 
   sideToMove = ~sideToMove;
 
@@ -1476,7 +1476,7 @@ bool Position::is_mate(int ply) const {
     Square ksq = square<KING>(~stm);
 
     // If the king can be taken, it's mate
-    if (attackers_to(ksq, pieces()) & pieces(stm))
+    if (attackers_to(ksq, stm))
         return true;
     
     return false;
@@ -1564,7 +1564,7 @@ bool Position::pos_is_ok() const {
 
   if (   pieceCount[W_KING] != 1
       || pieceCount[B_KING] != 1
-      || attackers_to(square<KING>(~sideToMove)) & pieces(sideToMove))
+      || attackers_to(square<KING>(~sideToMove), sideToMove))
       assert(0 && "pos_is_ok: Kings");
 
   if (   pieceCount[W_PRINCE] <= 1 || pieceCount[B_PRINCE] <= 1)

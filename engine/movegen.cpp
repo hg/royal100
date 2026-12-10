@@ -347,7 +347,7 @@ namespace {
     ExtMove * endMoves = moveList;
 
     // Check if the enemy king was attacked. . If so, remove all non-king att
-    bool kingAttacked = pos.attackers_to(pos.square<KING>(~Us), pos.pieces()) & pos.pieces(Us);
+    bool kingAttacked = pos.attackers_to(pos.square<KING>(~Us), Us);
 
     if (kingAttacked) //remove all non-king attack moves
     {
@@ -524,7 +524,7 @@ ExtMove* generate<LEGAL>(const Position& pos, ExtMove* moveList) {
   Color us = pos.side_to_move();
   Square theirKing = pos.square<KING>(~us);
   ExtMove *cur = moveList, *cur2 = moveList, *startMoves = moveList;
-  bool kingAttacked = pos.attackers_to(pos.square<KING>(~us), pos.pieces()) & pos.pieces(us);
+  bool kingAttacked = pos.attackers_to(pos.square<KING>(~us), us);
 
   moveList = pos.checkers() ? generate<EVASIONS    >(pos, moveList)
                             : generate<NON_EVASIONS>(pos, moveList);

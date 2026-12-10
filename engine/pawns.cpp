@@ -211,6 +211,16 @@ Entry* probe(const Position& pos) {
 }
 
 
+template<Color Us>
+int shelter_rank(Bitboard pawns) {
+  if (!pawns)
+      return 0;
+
+  // Preserve the existing black shelter scores: the old msb() was one square low.
+  return relative_rank(Us, Us == WHITE ? lsb(pawns) : Square(msb(pawns) - 1));
+}
+
+
 /// Entry::evaluate_shelter() calculates the shelter bonus and the storm
 /// penalty for a king, looking at the king file and the two closest files.
 
@@ -228,11 +238,8 @@ Score Entry::evaluate_shelter(const Position& pos, Square ksq) const {
   File center = Utility::clamp(file_of(ksq), FILE_B, FILE_I);
   for (File f = File(center - 1); f <= File(center + 1); ++f)
   {
-      b = ourPawns & file_bb(f);
-      int ourRank = b ? relative_rank(Us, frontmost_sq(Them, b)) : 0;
-
-      b = theirPawns & file_bb(f);
-      int theirRank = b ? relative_rank(Us, frontmost_sq(Them, b)) : 0;
+      int ourRank = shelter_rank<Us>(ourPawns & file_bb(f));
+      int theirRank = shelter_rank<Us>(theirPawns & file_bb(f));
 
       int d = edge_distance(f);
       bonus += make_score(ShelterStrength[d][ourRank], 0);
