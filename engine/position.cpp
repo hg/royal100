@@ -537,14 +537,22 @@ Bitboard Position::slider_blockers(Bitboard sliders, Square s, Bitboard& pinners
 
 Bitboard Position::attackers_to(Square s, Bitboard occupied) const {
 
-  return (pawn_attacks_bb(BLACK, s)       & pieces(WHITE, PAWN))
-        | (pawn_attacks_bb(WHITE, s)       & pieces(BLACK, PAWN))
-        | (attacks_bb<KNIGHT>(s)           & pieces(KNIGHT))
-        | (attacks_bb<BISHOP>(s, occupied) & pieces(BISHOP, QUEEN))
-        | (attacks_bb<  ROOK>(s, occupied) & pieces(  ROOK, QUEEN))
-        | (attacks_bb<PRINCESS>(s, occupied) & pieces(PRINCESS))
-        | (attacks_bb<PRINCE>(s, occupied) & pieces(PRINCE))
-        | (attacks_bb<KING>(s)             & pieces(KING));
+  Bitboard attackers = (pawn_attacks_bb(BLACK, s) & pieces(WHITE, PAWN))
+                     | (pawn_attacks_bb(WHITE, s) & pieces(BLACK, PAWN))
+                     | (attacks_bb<KNIGHT>(s) & pieces(KNIGHT))
+                     | (attacks_bb<KING>(s) & pieces(KING));
+
+  // Only calculate occupancy-dependent attacks when a piece is in range.
+  if (Bitboard bishops = attacks_bb<BISHOP>(s) & pieces(BISHOP, QUEEN))
+      attackers |= attacks_bb<BISHOP>(s, occupied) & bishops;
+
+  if (Bitboard rooks = attacks_bb<ROOK>(s) & pieces(ROOK, QUEEN))
+      attackers |= attacks_bb<ROOK>(s, occupied) & rooks;
+
+  if (Bitboard royals = attacks_bb<PRINCE>(s) & pieces(PRINCE, PRINCESS))
+      attackers |= royal_attacks(s, occupied) & royals;
+
+  return attackers;
 }
 
 

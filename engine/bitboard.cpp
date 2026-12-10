@@ -30,6 +30,7 @@ uint8_t SquareDistance[SQUARE_NB][SQUARE_NB];
 Bitboard LineBB[SQUARE_NB][SQUARE_NB];
 Bitboard PseudoAttacks[PIECE_TYPE_NB][SQUARE_NB];
 Bitboard SliderRays[SLIDER_RAY_NB][SQUARE_NB];
+RoyalStep RoyalSteps[SQUARE_NB][SLIDER_RAY_NB];
 
 
 /// Bitboards::pretty() returns an ASCII representation of a bitboard suitable
@@ -83,18 +84,22 @@ void Bitboards::init() {
       PseudoAttacks[QUEEN][s1]  = PseudoAttacks[BISHOP][s1] = attacks_bb<BISHOP>(s1, 0);
       PseudoAttacks[QUEEN][s1] |= PseudoAttacks[  ROOK][s1] = attacks_bb<  ROOK>(s1, 0);
 
-      //Royal pieces
-      PseudoAttacks[PRINCESS][s1] = PseudoAttacks[KING][s1];
-      PseudoAttacks[PRINCE][s1] = PseudoAttacks[KING][s1];
-
-      for (int step : {NORTH+NORTH, NORTH_EAST+NORTH_EAST,
-                       EAST + EAST, SOUTH_EAST+SOUTH_EAST,
-                       SOUTH+SOUTH, SOUTH_WEST+SOUTH_WEST,
-                       WEST + WEST, NORTH_WEST+NORTH_WEST} )
+      Bitboard royalAttacks = PseudoAttacks[KING][s1];
+      for (int ray = 0; ray < SLIDER_RAY_NB; ++ray)
       {
-          PseudoAttacks[PRINCESS][s1] |= safe_destination(s1, step);
-          PseudoAttacks[PRINCE][s1] |= safe_destination(s1, step);
+          const Direction step = steps[ray];
+          const Bitboard target = safe_destination(s1, 2 * step);
+          if (!target)
+              continue;
+
+          const Square to = s1 + step + step;
+          const Bitboard through = (PseudoAttacks[ROOK][s1] & to)
+                                 ? royal_wall(s1, to)
+                                 : safe_destination(s1, step);
+          RoyalSteps[s1][ray] = {through, target};
+          royalAttacks |= target;
       }
+      PseudoAttacks[PRINCESS][s1] = PseudoAttacks[PRINCE][s1] = royalAttacks;
 
       for (PieceType pt : { BISHOP, ROOK })
           for (Square s2 = SQ_A1; s2 <= SQ_J10; ++s2)

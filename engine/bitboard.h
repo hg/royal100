@@ -89,6 +89,13 @@ enum SliderRay {
 
 extern Bitboard SliderRays[SLIDER_RAY_NB][SQUARE_NB];
 
+struct RoyalStep {
+    Bitboard through;
+    Bitboard target;
+};
+
+extern RoyalStep RoyalSteps[SQUARE_NB][SLIDER_RAY_NB];
+
 inline Bitboard square_bb(Square s) {
   assert(is_ok(s));
   return Bitboard(1) << s;
@@ -293,43 +300,14 @@ inline Bitboard safe_destination(Square s, int step)
 
 inline Bitboard royal_attacks(Square sq, Bitboard occupied)
 {
+    assert(is_ok(sq));
     Bitboard attacks = PseudoAttacks[KING][sq];
-    Bitboard sbb = square_bb(sq);
 
-    if (shift<NORTH>(sbb) & ~occupied) attacks |= shift<NORTH+NORTH>(sbb);
-    if (shift<EAST>(sbb) & ~occupied) attacks |= shift<EAST+EAST>(sbb);
-    if (shift<SOUTH>(sbb) & ~occupied) attacks |= shift<SOUTH+SOUTH>(sbb);
-    if (shift<WEST>(sbb) & ~occupied) attacks |= shift<WEST+WEST>(sbb);
+    // A two-step move is possible if any of its intermediate squares is empty.
+    for (const auto& step : RoyalSteps[sq])
+        if (step.through & ~occupied)
+            attacks |= step.target;
 
-    if (shift<NORTH_WEST>(sbb) & ~occupied)
-    {
-        attacks |= shift<NORTH_WEST>(shift<NORTH_WEST>(sbb));
-        attacks |= shift<NORTH+NORTH>(sbb);
-        attacks |= shift<WEST + WEST>(sbb);
-    }
-    if (shift<NORTH_EAST>(sbb) & ~occupied)
-    {
-        attacks |= shift<NORTH_EAST>(shift<NORTH_EAST>(sbb));
-        attacks |= shift<NORTH+NORTH>(sbb);
-        attacks |= shift<EAST + EAST>(sbb);
-    }
-    if (shift<SOUTH_EAST>(sbb) & ~occupied)
-    {
-        attacks |= shift<SOUTH_EAST>(shift<SOUTH_EAST>(sbb));
-        attacks |= shift<SOUTH+SOUTH>(sbb);
-        attacks |= shift<EAST + EAST>(sbb);
-    }
-    if (shift<SOUTH_WEST>(sbb) & ~occupied)
-    {
-        attacks |= shift<SOUTH_WEST>(shift<SOUTH_WEST>(sbb));
-        attacks |= shift<SOUTH+SOUTH>(sbb);
-        attacks |= shift<WEST + WEST>(sbb);
-    }
-
-    //std::cout << "<prince moves: " << Bitboards::pretty(ourPieces)
-                                   //<< Bitboards::pretty(theirPieces)
-                                   //<< "<" << sq << ">"
-                                   //<< Bitboards::pretty(attacks);
     return attacks;
 }
 
