@@ -27,12 +27,12 @@
   background-size: cover;
 }
 
-.default { background-image: url(../../../assets/images/pieces/default/wK.svg); }
-.merida { background-image: url(../../../assets/images/pieces/merida/wK.svg); }
-.royal { background-image: url(../../../assets/images/pieces/royal/wK.svg); }
-.blue { background-image: url(../../../assets/images/board/blue.svg); }
-.green { background-image: url(../../../assets/images/board/green.svg); }
-.brown { background-image: url(../../../assets/images/board/brown.svg); }
-.gold { background-image: url(../../../assets/images/board/gold.svg); }
-.metal { background-image: url(../../../assets/images/board/preview/metal.png); }
-.wood { background-image: url(../../../assets/images/board/preview/wood.png); }
+.default { background-image: url(../pieces/default/wK.svg); }
+.merida { background-image: url(../pieces/merida/wK.svg); }
+.royal { background-image: url(../pieces/royal/wK.svg); }
+.blue { background-image: url(../board/blue.svg); }
+.green { background-image: url(../board/green.svg); }
+.brown { background-image: url(../board/brown.svg); }
+.gold { background-image: url(../board/gold.svg); }
+.metal { background-image: url(../board/preview/metal.png); }
+.wood { background-image: url(../board/preview/wood.png); }

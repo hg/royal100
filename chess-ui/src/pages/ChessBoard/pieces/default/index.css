@@ -1,0 +1,41 @@
+.board-wrap.default {
+  .p-piece {
+    &.white { background-image: url(./wP.svg); }
+    &.black { background-image: url(./bP.svg); }
+  }
+
+  .b-piece {
+    &.white { background-image: url(./wB.svg); }
+    &.black { background-image: url(./bB.svg); }
+  }
+
+  .n-piece {
+    &.white { background-image: url(./wN.svg); }
+    &.black { background-image: url(./bN.svg); }
+  }
+
+  .r-piece {
+    &.white { background-image: url(./wR.svg); }
+    &.black { background-image: url(./bR.svg); }
+  }
+
+  .q-piece {
+    &.white { background-image: url(./wQ.svg); }
+    &.black { background-image: url(./bQ.svg); }
+  }
+
+  .k-piece {
+    &.white { background-image: url(./wK.svg); }
+    &.black { background-image: url(./bK.svg); }
+  }
+
+  .t-piece {
+    &.white { background-image: url(./wT.svg); }
+    &.black { background-image: url(./bT.svg); }
+  }
+
+  .s-piece {
+    &.white { background-image: url(./wS.svg); }
+    &.black { background-image: url(./bS.svg); }
+  }
+}

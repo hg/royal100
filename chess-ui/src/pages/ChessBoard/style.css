@@ -1,6 +1,6 @@
-@import "./pieces.default.css";
-@import "./pieces.merida.css";
-@import "./pieces.royal.css";
+@import "./pieces/default/index.css";
+@import "./pieces/merida/index.css";
+@import "./pieces/royal/index.css";
 
 .board-wrap piece {
   transition: background-image 500ms ease-in-out;
@@ -14,27 +14,27 @@
 }
 
 .blue > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/blue.svg);
+  background-image: url(./board/blue.svg);
 }
 
 .green > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/green.svg);
+  background-image: url(./board/green.svg);
 }
 
 .brown > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/brown.svg);
+  background-image: url(./board/brown.svg);
 }
 
 .gold > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/gold.svg);
+  background-image: url(./board/gold.svg);
 }
 
 .metal > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/metal.avif);
+  background-image: url(./board/metal.avif);
 }
 
 .wood > .cg-wrap cg-board {
-  background-image: url(../../assets/images/board/wood.avif);
+  background-image: url(./board/wood.avif);
 }
 
 cg-container {
