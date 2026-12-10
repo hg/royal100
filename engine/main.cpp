@@ -16,6 +16,8 @@
 
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+  NOTE: engine is likely based on stockfish commit ab5cd8340f2f7
 */
 
 #include <iostream>
