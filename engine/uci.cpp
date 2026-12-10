@@ -46,7 +46,7 @@ namespace {
   //const char* StartFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   //const char* StartFEN = "rnbqqkqbnr/pppppppppp/1111111111/1111111111/1111111111/1111111111/1111111111/1111111111/PPPPPPPPPP/RNBQQKQBNR1 w KQkq - 0 1";
   //const char* StartFEN = "rnbqkqqbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBQKQQBNR1 w - 0 1";
-  const char* StartFEN = "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR1 w KQkq Ss 0 1";
+  const char* StartFEN = "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR1 w KQkq Ss - 0 1";
 
   // position() is called when engine receives the "position" UCI command.
   // The function sets up the position described in the given FEN string ("fen")

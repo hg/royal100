@@ -37,7 +37,7 @@ using std::string;
 namespace Zobrist {
 
   Key psq[PIECE_NB][SQUARE_NB];
-  Key enpassant[SQUARE_NB];
+  Key enpassant[SQUARE_NB], enpassantFar[SQUARE_NB];
   Key castling[CASTLING_RIGHT_NB];
   Key side, noPawns;
 }
@@ -105,6 +105,9 @@ void Position::init() {
 
   Zobrist::side = rng.rand<Key>();
   Zobrist::noPawns = rng.rand<Key>();
+
+  for (Square s = SQ_A1; s <= SQ_J10; ++s)
+      Zobrist::enpassantFar[s] = rng.rand<Key>();
 }
 
 
@@ -134,11 +137,7 @@ Position& Position::set(const string& fenStr, StateInfo* si, Thread* th) {
       can castle queenside), "k" (Black can castle kingside), and/or "q" (Black
       can castle queenside).
 
-   4) En passant target square (in algebraic notation). If there's no en passant
-      target square, this is "-". If a pawn has just made a 2-square move, this
-      is the position "behind" the pawn. This is recorded only if there is a pawn
-      in position to make an en passant capture, and if there really is a pawn
-      that might have advanced two squares.
+   4) En passant pawn push (e.g. e2e5), or "-" if there is no legal capture.
 
    5) Halfmove clock. This is the number of halfmoves since the last pawn advance
       or capture. This is used to determine if a draw can be claimed under the
@@ -223,49 +222,31 @@ Position& Position::set(const string& fenStr, StateInfo* si, Thread* th) {
           st->princessRights[BLACK] = true;
   }
 
-  // 4. En passant square. Ignore if no pawn capture is possible
-  st->epMove = MOVE_NONE;
-
+  // 4. Read the pawn push. set_state() drops it if no legal capture exists.
+  string ep;
   while ((ss >> token) && !isspace(token))
+      ep += token;
+
+  // Older FENs can include the coronation prefix on the pawn push.
+  if (ep.size() == 5 && ep[0] == 'Q')
+      ep.erase(0, 1);
+
+  if (ep.size() == 4
+      && ep[0] >= 'a' && ep[0] <= 'j' && ep[2] == ep[0]
+      && ep[1] >= '1' && ep[1] <= '9' && ep[3] >= '1' && ep[3] <= '9')
   {
-    if (token == '-')
-    {
-        //no en passant move
-        //std::cout << "<ep MOVE: just a dash>" << std::endl;
-        st->epMove = MOVE_NONE;
-        break;
-    }
-    else //probably an actual move
-    {
-      //we have an actual move
-      char fromFile, fromRank, toFile, toRank;
-      fromFile = token;
-      ss >> fromRank;
-      ss >> toFile;
-      ss >> toRank;
+      File file = File(ep[0] - 'a');
+      Square from = make_square(file, Rank(ep[1] - '1'));
+      Square to = make_square(file, Rank(ep[3] - '1'));
+      Color pusher = ~sideToMove;
+      Rank start = relative_rank(pusher, from);
+      int distance = relative_rank(pusher, to) - start;
 
-      //std::cout << "<ep MOVE: " << fromFile << fromRank << toFile << toRank << ">" << std::endl;
-
-      if (
-            ((fromFile >= 'a' && fromFile <= 'j'))
-         && ((fromRank >= '0' && fromRank <= '9'))
-         && ((  toFile >= 'a' &&   toFile <= 'j'))
-         && ((  toRank >= '0' &&   toRank <= '9')))
-      {
-        //looks like a valid move
-        int fr = fromRank - '1';
-        int ff = fromFile - 'a';
-        int tr = toRank - '1';
-        int tf = toFile  - 'a';
-
-        //std::cout << "<ep move: " << fr * 10 + ff << "," << tr * 10 + tf << ">" << std::endl;
-        //std::cout << "<ep move2: " << fromFile << "," << fromRank << ","
-                                   //<< toFile << "," << toRank << ">" << std::endl;
-
-        st->epMove = make_move(Square(fr * 10 + ff), Square(tr * 10 + tf));
-        //std::cout << "<ep move: " << from_sq(st->epMove) << "," << to_sq(st->epMove) << ">" << std::endl;
-      }
-    }
+      if (   ((start == RANK_2 && (distance == 2 || distance == 3))
+           || (start == RANK_3 && distance == 2))
+          && empty(from) && piece_on(to) == make_piece(pusher, PAWN)
+          && !(between_bb(from, to) & pieces()))
+          st->epMove = make_move(from, to);
   }
 
   // 5-6. Halfmove clock and fullmove number
@@ -344,8 +325,10 @@ void Position::set_state(StateInfo* si) const {
           si->nonPawnMaterial[color_of(pc)] += PieceValue[MG][pc];
   }
 
-  if (si->epMove != MOVE_NONE)
-      si->key ^= Zobrist::enpassant[to_sq(si->epMove)];
+  si->epKey = si->epMove == MOVE_NONE ? 0 : en_passant_key(si->epMove, si->checkersBB);
+  if (!si->epKey)
+      si->epMove = MOVE_NONE;
+  si->key ^= si->epKey;
 
   if (sideToMove == BLACK)
       si->key ^= Zobrist::side;
@@ -560,6 +543,43 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Bitboard candidates
 }
 
 
+bool Position::legal_en_passant(Square from, Square to, Square captured) const {
+
+  Color us = sideToMove;
+  Bitboard occupied = (pieces() ^ from ^ captured) | to;
+  return !attackers_to(square<KING>(us), occupied, pieces(~us) ^ captured)
+      && !attackers_to(square<KING>(~us), us); // Taking an already attacked king is mandatory.
+}
+
+
+Key Position::en_passant_key(Move push, Bitboard checkers) const {
+
+  // Royal's double-check move generator permits only king moves.
+  if (more_than_one(checkers))
+      return 0;
+
+  Square captured = to_sq(push);
+  Bitboard targets = en_passant_targets(push);
+  Key key = 0;
+
+  // A triple push can allow captures on either or both crossed squares.
+  while (targets)
+  {
+      Square to = pop_lsb(&targets);
+      Bitboard pawns = pawn_attacks_bb(~sideToMove, to) & pieces(sideToMove, PAWN);
+      while (pawns)
+          if (legal_en_passant(pop_lsb(&pawns), to, captured))
+          {
+              key ^= to == captured + pawn_push(sideToMove) ? Zobrist::enpassant[captured]
+                                                            : Zobrist::enpassantFar[captured];
+              break;
+          }
+  }
+
+  return key;
+}
+
+
 /// Position::legal() tests whether a pseudo-legal move is legal
 
 bool Position::legal(Move m) const {
@@ -583,24 +603,12 @@ bool Position::legal(Move m) const {
   // the move is made.
   if (type_of(m) == ENPASSANT)
   {
-      Square ksq = square<KING>(us);
-      Square capsq = to_sq(ep_move()); //make_square(file_of(to) , relative_rank(sideToMove, RANK_6));
-
-
-      //Bitboard eptargets = forward_file_bb(sideToMove, ep_square()) & EPRanks;
-      //assert((to == ep_square()) || (to == ep_square() + pawn_push(sideToMove)));
-
-      ////std::cout << "<checking epmove legality: " << from_sq(m) << ","
-                                                 //<< to_sq(m) << ">";
-      //std::cout << *this << std::endl;
-      //assert(eptargets & to);
+      Square capsq = to_sq(ep_move());
       assert(moved_piece(m) == make_piece(us, PAWN));
       assert(piece_on(capsq) == make_piece(~us, PAWN));
       assert(piece_on(to) == NO_PIECE);
 
-      Bitboard occupied = (pieces() ^ from ^ capsq) | to;
-      return   !(attacks_bb<  ROOK>(ksq, occupied) & pieces(~us, QUEEN, ROOK))
-            && !(attacks_bb<BISHOP>(ksq, occupied) & pieces(~us, QUEEN, BISHOP));
+      return legal_en_passant(from, to, capsq);
   }
 
   // Castling moves generation does not check if the castling path is clear of
@@ -1090,12 +1098,9 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   // Update hash key
   k ^= Zobrist::psq[pc][from] ^ Zobrist::psq[pc][to];
 
-  // Reset en passant square
-  if (st->epMove != MOVE_NONE)
-  {
-      k ^= Zobrist::enpassant[to_sq(st->epMove)];
-      st->epMove = MOVE_NONE;
-  }
+  // Expire the previous en passant opportunity.
+  k ^= st->previous->epKey;
+  st->epMove = MOVE_NONE;
 
   // Reset princess promote square
   //if (st->princessPromote != SQ_NONE)
@@ -1116,15 +1121,9 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   // If the moving piece is a pawn do some special extra work
   if (type_of(pc) == PAWN)
   {
-      // Set en-passant square if the moved pawn can be captured
-      if (abs(from - to) > (15)) //   (int(to) ^ int(from)) == 24
-          //&& ((( pawn_attacks_bb(us, to - pawn_push(us)) & pieces(them, PAWN)))
-             //||(pawn_attacks_bb(us, to - pawn_push(us) - pawn_push(us)) & pieces(them, PAWN))))
-      {
-          //std::cout << "<epmove: " << from << "," << to << ">";
-          st->epMove = m; // - pawn_push(us);
-          k ^= Zobrist::enpassant[to_sq(st->epMove)];
-      }
+      // Check for legal en passant captures after switching sides.
+      if (abs(from - to) >= 2 * NORTH)
+          st->epMove = make_move(from, to);
 
       else if (type_of(m) == PROMOTION)
       {
@@ -1164,9 +1163,6 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   // Set capture piece
   st->capturedPiece = captured;
 
-  // Update the key with the final value
-  st->key = k;
-
   // Calculate checkers bitboard (if move gives check)
   // Extra careful here, as a PRINCE promotes to a KING and reverts
   st->checkersBB = attackers_to(square<KING>(them), us);
@@ -1175,6 +1171,11 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   // Update king attacks used for fast check detection
   set_check_info(st);
+
+  st->epKey = st->epMove == MOVE_NONE ? 0 : en_passant_key(st->epMove, st->checkersBB);
+  if (!st->epKey)
+      st->epMove = MOVE_NONE;
+  st->key = k ^ st->epKey;
 
   // Calculate the repetition info. It is the ply distance from the previous
   // occurrence of the same position, negative in the 3-fold case, or zero

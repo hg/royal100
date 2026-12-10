@@ -49,6 +49,7 @@ struct StateInfo {
 
   // Not copied when making a move (will be recomputed anyhow)
   Key        key;
+  Key        epKey;
   Bitboard   checkersBB;
   Piece      capturedPiece;
   StateInfo* previous;
@@ -175,6 +176,8 @@ private:
   void set_check_info(StateInfo* si) const;
 
   // Other helpers
+  Key en_passant_key(Move push, Bitboard checkers) const;
+  bool legal_en_passant(Square from, Square to, Square captured) const;
   void put_piece(Piece pc, Square s);
   void remove_piece(Square s);
   void move_piece(Square from, Square to);
@@ -201,6 +204,10 @@ namespace PSQT {
 }
 
 extern std::ostream& operator<<(std::ostream& os, const Position& pos);
+
+inline Bitboard en_passant_targets(Move push) {
+  return between_bb(from_sq(push), to_sq(push)) & EPRanks;
+}
 
 inline Color Position::side_to_move() const {
   return sideToMove;
