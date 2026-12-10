@@ -84,12 +84,13 @@ export class ScriptedEngine implements GameEngine {
 
   async validMoves(position: string) {
     this.legalRequests.push(position);
-    return this.legal.get(position) ?? { destinations: {}, promotions: {} };
+    return this.legal.get(position) ?? this.legal.get(this.replies.get(position) ?? position) ??
+      { destinations: {}, promotions: {} };
   }
 
   async checkers(position: string) {
     this.checkerRequests.push(position);
-    return this.checkersByPosition.get(position) ?? [];
+    return this.checkersByPosition.get(position) ?? this.checkersByPosition.get(this.replies.get(position) ?? position) ?? [];
   }
 
   async calculateMove(position: string) {

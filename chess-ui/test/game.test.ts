@@ -29,9 +29,13 @@ function setup(options: Partial<ConstructorParameters<typeof Game>[0]> = {}) {
     confirmPrincessPromotion: async () => { throw new Error("Unexpected coronation"); },
     ...options,
   });
-  for (const [before, from, to, after] of sequence) {
+  for (const [index, [before, from, to, after]] of sequence.entries()) {
     engine.legal.set(before, { destinations: { [from]: [to] }, promotions: {} });
     engine.replies.set(`${before} moves ${from}${to}`, after);
+    if (index > 0) {
+      const [previous, prevFrom, prevTo] = sequence[index - 1];
+      engine.replies.set(`${previous} moves ${prevFrom}${prevTo} ${from}${to}`, after);
+    }
   }
   return { game, engine };
 }
@@ -118,7 +122,7 @@ test("Auto plays both sides to completion with no player input", async (t) => {
 
   opening.resolve({ from: "e2", to: "e3" });
   await playing;
-  assert.deepEqual(engine.searches, [start, afterWhite]);
+  assert.deepEqual(engine.searches, [start, `${start} moves e2e3`]);
   assert.deepEqual(game.moves.map((move) => move.color), ["white", "black"]);
   assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Mate });
   assert.deepEqual(game.gameScore, { type: ScoreType.Chances, value: -12 });
@@ -221,7 +225,7 @@ test("hint replays the latest pawn move when the halfmove clock is zero", async 
   assert.deepEqual(engine.searches, [`${afterWhiteAgain} moves f9f8`, `${afterWhite} moves e9e8`]);
 });
 
-test("hint replays the whole repetition window and trims it after a pawn move or undo", async (t) => {
+test("restored and undone positions use the whole repetition window for hints", async (t) => {
   const { game, engine } = setup();
   t.after(() => game.dispose());
   const initial = fen({ ...kings, b1: "N", "b:": "n", e9: "p" });
@@ -265,8 +269,50 @@ test("hint replays the whole repetition window and trims it after a pawn move or
   const latestOnly = `${moves[4].fen} moves c8b:`;
   engine.replies.set(afterUndo, reset);
   engine.replies.set(latestOnly, moves[5].fen);
+  game.resign();
+  await game.restoreGame(save(initial, {}, moves.slice(0, 6)));
   await game.getHint();
   assert.equal(engine.searches.at(-1), latestOnly);
+});
+
+test("moves and computer searches share a repetition window that resets after a pawn move", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  const initial = fen({ ...kings, b1: "N", "b:": "n", e9: "p" });
+  const afterFirst = fen({ ...kings, c3: "N", "b:": "n", e9: "p" }, "black", "- - - 1 1");
+  const afterSecond = fen({ ...kings, c3: "N", c8: "n", e9: "p" }, "white", "- - - 2 2");
+  const afterThird = fen({ ...kings, b1: "N", c8: "n", e9: "p" }, "black", "- - - 3 2");
+  const afterPawn = fen({ ...kings, b1: "N", c8: "n", e8: "p" }, "white", "- - - 0 3");
+  const afterReset = fen({ ...kings, c3: "N", c8: "n", e8: "p" }, "black", "- - - 1 3");
+  const first = `${initial} moves b1c3`;
+  const second = `${first} b:c8`;
+  const third = `${second} c3b1`;
+  const pawn = `${afterThird} moves e9e8`;
+  const reset = `${afterPawn} moves b1c3`;
+  engine.replies.set(first, afterFirst);
+  engine.replies.set(second, afterSecond);
+  engine.replies.set(third, afterThird);
+  engine.replies.set(`${third} e9e8`, afterPawn);
+  engine.replies.set(pawn, afterPawn);
+  engine.replies.set(`${pawn} b1c3`, afterReset);
+  engine.replies.set(reset, afterReset);
+  engine.legal.set(initial, { destinations: { b1: ["c3"] }, promotions: {} });
+  engine.legal.set(afterFirst, { destinations: { "b:": ["c8"] }, promotions: {} });
+  engine.legal.set(afterSecond, { destinations: { c3: ["b1"] }, promotions: {} });
+  engine.legal.set(afterThird, { destinations: { e9: ["e8"] }, promotions: {} });
+  engine.legal.set(afterPawn, { destinations: { b1: ["c3"] }, promotions: {} });
+  engine.legal.set(afterReset, { destinations: { c8: ["b:"] }, promotions: {} });
+  const replies = [{ from: "b:", to: "c8" }, { from: "e9", to: "e8" }] as const;
+  engine.search = () => replies[engine.searches.length - 1];
+
+  await game.newGame({ ...human, opponent: OpponentType.Computer, fen: initial });
+  assert.equal(await game.move("b1", "c3"), true);
+  assert.equal(await game.move("c3", "b1"), true);
+  assert.equal(await game.move("b1", "c3"), true);
+  assert.deepEqual(engine.fenRequests, [initial, first, second, third, `${third} e9e8`, `${pawn} b1c3`]);
+  assert.deepEqual(engine.checkerRequests, [first, second, third, pawn, reset]);
+  assert.deepEqual(engine.legalRequests, [initial, first, second, third, pawn, reset]);
+  assert.deepEqual(engine.searches, [first, third, reset]);
 });
 
 test("deferred pawn choice is serialized with the move and blocks other actions", async (t) => {
@@ -356,12 +402,63 @@ test("coronation preserves command history for the computer's next search and re
   await game.newGame({ ...human, opponent: OpponentType.Computer, fen: before });
   assert.equal(await game.move("b2", "b8"), true);
   assert.deepEqual(engine.searches, [position]);
+  assert.deepEqual(engine.fenRequests, [before, position, `${position} Qc8c7`]);
   assert.deepEqual(engine.checkerRequests, [position, promoted]);
   assert.equal(game.moves[0].coronationPosition, position);
   assert.equal(game.moves[1].piece.role, "q-piece");
   engine.search = () => undefined;
   await game.getHint();
-  assert.deepEqual(engine.searches, [position, `${position} Qc8c7`]);
+  assert.deepEqual(engine.searches, [position, promoted]);
+});
+
+test("declining computer coronation starts a new repetition window in play and after restore", async (t) => {
+  const { game, engine } = setup();
+  t.after(() => game.dispose());
+  const before = fen({ ...kings, b2: "R", b8: "q", c8: "s" }, "white", "- s - 0 1");
+  const captured = fen({ ...kings, b8: "R", c8: "s" }, "black", "- s - 0 1");
+  const declined = fen({ a1: "K", j6: "k", b8: "R", c8: "s" }, "white", "- - - 1 2");
+  const whiteMove = fen({ a1: "K", j6: "k", b9: "R", c8: "s" }, "black", "- - - 2 2");
+  const blackMove = fen({ ...kings, b9: "R", c8: "s" }, "white", "- - - 3 3");
+  const repeated = fen({ ...kings, b8: "R", c8: "s" }, "black", "- - - 4 3");
+  const capture = `${before} moves b2b8`;
+  const afterWhiteMove = `${declined} moves b8b9`;
+  const afterBlackMove = `${afterWhiteMove} j6j7`;
+  const afterCycle = `${afterBlackMove} b9b8`;
+  engine.replies.set(capture, captured);
+  engine.replies.set(`${capture} j7j6`, declined);
+  engine.replies.set(afterWhiteMove, whiteMove);
+  engine.replies.set(afterBlackMove, blackMove);
+  engine.replies.set(afterCycle, repeated);
+  engine.legal.set(before, { destinations: { b2: ["b8"] }, promotions: {} });
+  engine.legal.set(captured, { destinations: { j7: ["j6"] }, promotions: {} });
+  engine.legal.set(declined, { destinations: { b8: ["b9"] }, promotions: {} });
+  engine.legal.set(whiteMove, { destinations: { j6: ["j7"] }, promotions: {} });
+  engine.legal.set(blackMove, { destinations: { b9: ["b8"] }, promotions: {} });
+  engine.legal.set(repeated, { destinations: { j7: ["j6"] }, promotions: {} });
+
+  engine.search = () => ({ from: "j7", to: "j6" });
+  await game.newGame({ ...human, opponent: OpponentType.Computer, fen: before });
+  assert.equal(await game.move("b2", "b8"), true);
+  assert.deepEqual(engine.searches, [capture]);
+  assert.equal(engine.fenRequests.at(-1), `${capture} j7j6`);
+  const afterReply = game.serialize();
+  engine.search = () => undefined;
+  await game.getHint();
+  assert.equal(engine.searches.at(-1), declined);
+
+  engine.search = () => ({ from: "j6", to: "j7" });
+  assert.equal(await game.move("b8", "b9"), true);
+  engine.search = () => undefined;
+  assert.equal(await game.move("b9", "b8"), true);
+  assert.equal(game.fen?.to, repeated);
+  assert.deepEqual(engine.searches, [capture, declined, afterWhiteMove, afterCycle]);
+
+  const afterQuietMoves = game.serialize();
+  await game.restoreGame({ ...afterQuietMoves, state: { state: StateType.Playing } });
+  assert.deepEqual(engine.searches.slice(4), [afterCycle]);
+  await game.restoreGame(afterReply);
+  await game.getHint();
+  assert.deepEqual(engine.searches.slice(4), [afterCycle, declined]);
 });
 
 for (const legacy of [true, false]) {
@@ -486,7 +583,7 @@ test("Black wins without giving check when White's pinned rook cannot make the r
   assert.deepEqual(game.state, blackMate);
   assert.equal(game.moves[0].mate, true);
   assert.equal(game.moves[0].check, false);
-  assert.deepEqual(engine.legalRequests, [beforePinnedRookMate, afterPinnedRookMate]);
+  assert.deepEqual(engine.legalRequests, [beforePinnedRookMate, `${beforePinnedRookMate} moves e:f9`]);
   await game.undoMove(0);
   assert.equal(game.check, undefined);
 });
@@ -494,6 +591,7 @@ test("Black wins without giving check when White's pinned rook cannot make the r
 test("restoring a saved false stalemate corrects the result and final move", async (t) => {
   const { game, engine } = setup();
   t.after(() => game.dispose());
+  engine.replies.set(`${beforePinnedRookMate} moves e:f9`, afterPinnedRookMate);
   engine.legal.set(afterPinnedRookMate, { destinations: {}, promotions: {}, mate: true });
   const state = save(beforePinnedRookMate, {}, [{
     color: "black", from: "e:", to: "f9", piece: { color: "black", role: "k-piece" },
@@ -520,7 +618,9 @@ for (const undo of [UndoMove.None, UndoMove.Single, UndoMove.Full]) {
     const count = undo === UndoMove.None ? 4 : 2;
     assert.equal(game.moves.length, count);
     assert.equal(game.fen?.to, undo === UndoMove.None ? afterBlackAgain : afterBlack);
-    assert.equal(engine.fenRequests.length, 1, "undo does not replay a move or credit its clock again");
+    assert.deepEqual(engine.fenRequests, undo === UndoMove.None
+      ? [afterBlackAgain, `${afterWhiteAgain} moves f9f8`]
+      : [afterBlackAgain, `${afterWhiteAgain} moves f9f8`, `${afterWhite} moves e9e8`]);
     game.resign();
     assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Resign });
     assert.equal(game.canUndo(0), true);
@@ -535,8 +635,11 @@ test("full undo can go further back; single undo is restricted to the last own m
   for (const undo of [UndoMove.Single, UndoMove.Full]) {
     const { game, engine } = setup();
     t.after(() => game.dispose());
-    const six = [...history(5), { ...history(4)[3], fen: afterBlackAgain }];
-    engine.legal.set(afterBlackAgain, { destinations: { e3: ["e4"] }, promotions: {} });
+    const afterFifth = sequence[4][3];
+    const afterSixth = fen({ ...kings, e4: "P", e8: "p", f3: "P", f7: "p" });
+    const six: Move[] = [...history(5), { ...history(4)[3], from: "f8", to: "f7", fen: afterSixth }];
+    engine.replies.set(`${afterFifth} moves f8f7`, afterSixth);
+    engine.legal.set(afterSixth, { destinations: { e4: ["e5"] }, promotions: {} });
     await game.restoreGame(save(start, { undo }, six));
     assert.equal(game.canUndo(4), true);
     assert.equal(game.canUndo(2), undo === UndoMove.Full);
@@ -561,6 +664,7 @@ for (const [type, value, accepted] of [
       return { from: "a1", to: "a2" };
     };
     assert.equal(await game.offerDraw(), accepted);
+    assert.deepEqual(engine.searches, [`${afterBlackAgain} moves e3e4`]);
     assert.deepEqual(game.state, accepted
       ? { state: StateType.Draw, reason: DrawReason.Agreement }
       : { state: StateType.Playing });
