@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Key, Letter } from "chessgroundx/types";
+import { Engine } from "../src/game/engine.ts";
+import type { EngineTransport } from "../src/game/engine.ts";
 import { DrawReason, Game, OpponentType, StateType, UndoMove, WinReason } from "../src/game/game.ts";
 import type { GameState, Move } from "../src/game/game.ts";
 import { parseState } from "../src/game/state.ts";
@@ -125,6 +127,7 @@ test("Auto plays both sides to completion with no player input", async (t) => {
   assert.deepEqual(engine.searches, [start, `${start} moves e2e3`]);
   assert.deepEqual(game.moves.map((move) => move.color), ["white", "black"]);
   assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Mate });
+  assert.equal(engine.quits, 1);
   assert.deepEqual(game.gameScore, { type: ScoreType.Chances, value: -12 });
   assert.equal(game.canUndo(0), true);
   assert.equal(game.serialize().config.opponent, "Auto");
@@ -171,13 +174,66 @@ test("a timed Auto game runs the opening clock and discards a move after timeout
   assert.equal(game.clocks.white.isActive, true);
   assert.equal(game.clocks.black.isActive, false);
   t.mock.timers.tick(1000);
-  assert.equal(engine.stops, 1);
+  assert.equal(engine.quits, 1);
   answer.resolve({ from: "e2", to: "e3" });
   await playing;
   assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Timeout });
   assert.equal(game.moves.length, 0);
   assert.deepEqual(engine.searches, [start]);
 });
+
+for (const reason of [WinReason.Timeout, WinReason.Resign]) {
+  test(`${reason} releases history review when a search never replies`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+    t.mock.method(console, "log", () => {});
+    t.mock.method(console, "error", () => {});
+    const requested = deferred<void>();
+    let receive: ((line: string) => void) | undefined;
+    let terminated = false;
+    const worker: EngineTransport = {
+      postMessage(command) {
+        if (command === "isready") receive?.("readyok");
+        if (command === "fen") receive?.(`fen: ${afterBlack}`);
+        if (command === "valid_moves") receive?.("valid_moves: e3e4");
+        if (command.startsWith("go ")) requested.resolve();
+        if (command === "stop") throw new Error("stop delivery failed");
+      },
+      addMessageListener(listener) { receive = listener; },
+      removeMessageListener() { receive = undefined; },
+      terminate() { terminated = true; },
+    };
+    const { game } = setup({ createEngine: (clocks) => new Engine(clocks, async () => worker), now: Date.now });
+    t.after(() => game.dispose());
+    const timesOut = reason === WinReason.Timeout;
+    const state = save(start, {
+      opponent: timesOut ? OpponentType.Auto : OpponentType.Computer,
+      myColor: "black",
+      totalTime: 1,
+    }, history(2));
+    const playing = game.restoreGame(state);
+    await requested.promise;
+
+    if (timesOut) {
+      t.mock.timers.tick(1000);
+    } else {
+      game.resign();
+    }
+    const result = { state: StateType.Win, side: timesOut ? "black" : "white", reason };
+    assert.deepEqual(game.serialize().state, result);
+    assert.equal(terminated, true);
+    assert.equal(game.clocks.white.isActive, false);
+    assert.equal(game.clocks.black.isActive, false);
+
+    await playing;
+    assert.equal(game.isThinking, false);
+    assert.equal(game.canUndo(0), true);
+    await game.undoMove(0);
+    assert.equal(game.currentMove, 0);
+    assert.equal(game.fen?.to, afterWhite);
+    assert.equal(game.moves.length, 2);
+    assert.deepEqual(game.state, result);
+  });
+}
 
 test("keyboard input resolves single and ambiguous targets and clears invalid source choices", async (t) => {
   const { game, engine } = setup();
@@ -571,6 +627,30 @@ test("the engine rejecting a legal input pauses the game without recording a mov
   assert.equal(game.moves.length, 0);
 });
 
+test("a failed position inspection leaves the move and its clock increment available for retry", async (t) => {
+  const { game, engine } = setup({ now: () => 0 });
+  t.after(() => game.dispose());
+  await game.restoreGame(save(start, { totalTime: 10, plyIncrement: 2 }));
+  const before = game.serialize();
+  const position = game.fen;
+  const validMoves = t.mock.method(engine, "validMoves", async () => {
+    throw new Error("legal moves unavailable");
+  });
+
+  await assert.rejects(game.move("e2", "e3"), /legal moves unavailable/);
+  assert.deepEqual(game.serialize(), before);
+  assert.equal(game.fen, position);
+  assert.equal(game.canMove, true);
+  assert.equal(game.clocks.white.isActive, true);
+
+  validMoves.mock.restore();
+  assert.equal(await game.move("e2", "e3"), true);
+  assert.equal(game.moves.length, 1);
+  assert.equal(game.fen?.to, afterWhite);
+  assert.equal(game.clocks.white.remainingMs, 12000);
+  assert.equal(game.clocks.black.isActive, true);
+});
+
 test("the computer reporting no move does not fabricate a reply", async (t) => {
   const { game, engine } = setup();
   t.after(() => game.dispose());
@@ -678,6 +758,27 @@ for (const undo of [UndoMove.None, UndoMove.Single, UndoMove.Full]) {
     assert.equal(game.fen?.to, afterWhite);
   });
 }
+
+test("stopping during history review returns both the board and selection to the final move", async (t) => {
+  const { game } = setup();
+  t.after(() => game.dispose());
+  const moves = history(2);
+  moves[0].check = true;
+  await game.restoreGame(save(start, {}, moves));
+  game.resign();
+  await game.undoMove(0);
+  assert.equal(game.currentMove, 0);
+  assert.equal(game.fen?.to, afterWhite);
+  assert.equal(game.check, "black");
+
+  game.stop();
+
+  assert.deepEqual(game.state, { state: StateType.Paused });
+  assert.equal(game.currentMove, 1);
+  assert.equal(game.fen?.to, afterBlack);
+  assert.equal(game.check, undefined);
+  assert.equal(game.moves.length, 2);
+});
 
 test("full undo can go further back; single undo is restricted to the last own move", async (t) => {
   for (const undo of [UndoMove.Single, UndoMove.Full]) {
@@ -796,7 +897,7 @@ test("computer timeout cancels its pending search and preserves the committed hu
   assert.equal(game.moves.length, 1);
   assert.equal(game.isThinking, true);
   t.mock.timers.tick(500);
-  assert.equal(engine.stops, 1);
+  assert.equal(engine.quits, 1);
   answer.resolve({ from: "e9", to: "e8" });
   assert.equal(await moving, true);
   assert.equal(game.moves.length, 1);
@@ -816,6 +917,7 @@ test("a finished save round-trips without starting clocks or asking the computer
   assert.equal(game.clocks.black.isActive, false);
   assert.equal(engine.searches.length, 0);
   assert.equal(engine.legalRequests.length, 0);
+  assert.equal(engine.quits, 1);
   assert.notEqual(game.serialize().moves, state.moves);
 });
 

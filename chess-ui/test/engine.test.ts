@@ -130,11 +130,89 @@ test("untimed searches with no depth or move time limit can be stopped for the b
   assert.equal((await search)?.to, "g3");
 });
 
-test("a timed-out query replaces the worker and retries the position on the new worker", async (t) => {
+test("stop can be retried if the worker throws while posting it", async (t) => {
+  t.mock.method(console, "log", () => {});
+  let attempts = 0;
+  const worker = new Worker((command) => {
+    if (command === "isready") return "readyok";
+    if (command === "stop") {
+      if (++attempts === 1) throw new Error("stop delivery failed");
+      return "bestmove g2g3";
+    }
+  });
+  const engine = new Engine(clocks(), async () => worker);
+  await engine.newGame({});
+  const search = engine.calculateMove(fens.start);
+  t.after(async () => {
+    engine.quit();
+    await Promise.allSettled([search]);
+  });
+
+  assert.throws(() => engine.stopThinking(), /stop delivery failed/);
+  engine.stopThinking();
+  assert.equal(attempts, 2);
+  assert.equal((await search)?.to, "g3");
+});
+
+test("a stop requested while a search is queued is sent after go", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const started = deferred<void>();
+  const worker = new Worker((command) => {
+    if (command === "isready") return "readyok";
+    if (command === "go infinite") started.resolve();
+    if (command === "stop" && worker.commands.at(-2) === "go infinite") return "bestmove g2g3";
+  });
+  const engine = new Engine(clocks(), async () => worker);
+  await engine.newGame({});
+  const read = engine.fen(fens.start);
+  const search = engine.calculateMove(fens.start);
+  t.after(async () => {
+    engine.quit();
+    await Promise.allSettled([read, search]);
+  });
+
+  engine.stopThinking();
+  assert.equal(worker.commands.at(-1), "fen");
+  worker.emit(`fen: ${fens.start}`);
+  assert.equal((await read).to, fens.start);
+  await started.promise;
+  assert.deepEqual(worker.commands.slice(-2), ["go infinite", "stop"]);
+  assert.equal((await search)?.to, "g3");
+});
+
+test("overlapping queries get separate replies from their own positions", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const blackFen = fens.start.replace(" w ", " b ");
+  const worker = new Worker((command) => {
+    if (command === "isready") return "readyok";
+    if (command === "fen" && worker.commands.at(-2) === `position fen ${blackFen}`) {
+      return `fen: ${blackFen}`;
+    }
+  });
+  const engine = new Engine(clocks(), async () => worker);
+  t.after(() => engine.quit());
+  await engine.newGame({});
+  const first = engine.fen(fens.start);
+  const second = engine.fen(blackFen);
+  assert.deepEqual(worker.commands.slice(2), [`position fen ${fens.start}`, "fen"]);
+
+  worker.emit(`fen: \nfen: ${fens.start}`);
+  const results = await Promise.all([first, second]);
+  assert.deepEqual(results.map(({ color }) => color), ["white", "black"]);
+  assert.deepEqual(worker.commands.slice(2), [
+    `position fen ${fens.start}`, "fen", `position fen ${blackFen}`, "fen",
+  ]);
+});
+
+test("a timed-out query retries on the replacement worker before the next query", async (t) => {
   t.mock.method(console, "log", () => {});
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const frozen = new Worker((command) => command === "isready" ? "readyok" : undefined);
-  const ready = new Worker((command) => ({ isready: "readyok", fen: `fen: ${fens.start}` })[command]);
+  const ready = new Worker((command) => ({
+    isready: "readyok",
+    fen: `fen: ${fens.start}`,
+    checkers: "checkers: a10",
+  })[command]);
   const workers = [frozen, ready];
   const engine = new Engine(clocks(), async () => {
     const worker = workers.shift();
@@ -144,10 +222,15 @@ test("a timed-out query replaces the worker and retries the position on the new 
   t.after(() => engine.quit());
   await engine.newGame({});
   const request = engine.fen(fens.start);
+  const queued = engine.checkers(fens.start);
   t.mock.timers.tick(5000);
   assert.equal((await request).to, fens.start);
+  assert.deepEqual(await queued, ["a:"]);
   assert.equal(frozen.terminated, true);
-  assert.deepEqual(ready.commands, ["ucinewgame", "isready", `position fen ${fens.start}`, "fen"]);
+  assert.deepEqual(ready.commands, [
+    "ucinewgame", "isready", `position fen ${fens.start}`, "fen",
+    `position fen ${fens.start}`, "checkers",
+  ]);
 });
 
 test("quit settles pending reads and searches and discards the late worker from startup", async (t) => {
@@ -158,8 +241,11 @@ test("quit settles pending reads and searches and discards the late worker from 
   const engine = new Engine(clocks(), () => ++creations <= 2 ? Promise.resolve(worker) : pending.promise);
   await engine.newGame({});
   const query = engine.validMoves(fens.start);
+  const queued = engine.fen(fens.start);
   engine.quit();
   await assert.rejects(query, { name: "AbortError" });
+  await assert.rejects(queued, { name: "AbortError" });
+  assert.equal(worker.commands.includes("fen"), false);
   assert.equal(worker.terminated, true);
   await engine.newGame({});
   const search = engine.calculateMove(fens.start);
@@ -170,6 +256,63 @@ test("quit settles pending reads and searches and discards the late worker from 
   const late = new Worker(() => undefined);
   pending.resolve(late);
   await assert.rejects(starting, { name: "AbortError" });
+  assert.equal(late.terminated, true);
+  assert.deepEqual(late.commands, []);
+});
+
+test("quit rejects queued requests without waiting for the worker factory", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const pending = deferred<Worker>();
+  const engine = new Engine(clocks(), () => pending.promise);
+  const starting = engine.newGame({});
+  const queued = engine.validMoves(fens.start);
+  engine.quit();
+
+  const rejection = assert.rejects(queued, { name: "AbortError" });
+  const rejectedBeforeWorkerArrived = await Promise.race([
+    rejection.then(() => true),
+    new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+  ]);
+
+  const late = new Worker(() => undefined);
+  pending.resolve(late);
+  await assert.rejects(starting, { name: "AbortError" });
+  await rejection;
+  assert.equal(rejectedBeforeWorkerArrived, true);
+  assert.equal(late.terminated, true);
+  assert.deepEqual(late.commands, []);
+});
+
+test("quit rejects an active search while its replacement worker is still being created", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const broken = new Worker((command) => {
+    if (command === "isready") return "readyok";
+    if (command === "fen") throw new Error("worker failed");
+  });
+  const creating = deferred<void>();
+  const pending = deferred<Worker>();
+  const engine = new Engine(clocks(), () => {
+    if (!broken.terminated) return Promise.resolve(broken);
+    creating.resolve();
+    return pending.promise;
+  });
+  await engine.newGame({});
+  await assert.rejects(engine.fen(fens.start), /worker failed/);
+  const search = engine.calculateMove(fens.start);
+  const rejection = assert.rejects(search, { name: "AbortError" });
+  await creating.promise;
+  engine.quit();
+
+  const rejectedBeforeWorkerArrived = await Promise.race([
+    rejection.then(() => true),
+    new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+  ]);
+
+  const late = new Worker(() => undefined);
+  pending.resolve(late);
+  await rejection;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(rejectedBeforeWorkerArrived, true);
   assert.equal(late.terminated, true);
   assert.deepEqual(late.commands, []);
 });

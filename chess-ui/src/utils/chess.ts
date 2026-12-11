@@ -1,8 +1,12 @@
-import type { Color, Key, Letter } from "chessgroundx/types";
+import type { Color, FEN, Key } from "chessgroundx/types";
 import { read } from "chessgroundx/fen.js";
 import { boardDimensions } from "./consts.ts";
 import { enginePositionToBoard } from "./interop.ts";
-import type { Fen, ValidMoves } from "../game/engine.ts";
+import { ScoreType } from "../game/engineTypes.ts";
+import type { BestMove, Fen, Score, ValidMoves } from "../game/engineTypes.ts";
+
+export { ScoreType };
+export type { BestMove, Score };
 
 const reWs = /\s+/;
 
@@ -85,6 +89,23 @@ export function parseFen(fen: string): Fen {
   };
 }
 
+export function fixBoardFen(fen: FEN): FEN {
+  // The engine reads empty ranks one digit at a time.
+  return fen.replaceAll("10", "55");
+}
+
+export function fenToString(f: Fen): string {
+  return [
+    f.pieces,
+    f.color[0],
+    f.castling,
+    (f.princess.white ? "S" : "") + (f.princess.black ? "s" : "") || "-",
+    f.enPassant ? f.enPassant.from + f.enPassant.to : "-",
+    f.halfMoves,
+    f.fullMoves,
+  ].join(" ");
+}
+
 function homeRank(placement: string, white: boolean): string {
   const ranks = placement.split("/");
   return ranks[white ? ranks.length - 1 : 0].replace(/10|[1-9]/g, (empty) => ".".repeat(Number(empty)));
@@ -141,8 +162,8 @@ export function parseCheckersResponse(data: string): Key[] | undefined {
 export function parseFenResponse(data: string): string | undefined {
   const prefix = "fen: ";
 
-  if (data.startsWith(prefix)) {
-    return data.substr(prefix.length);
+  if (data.startsWith(prefix) && data.length > prefix.length) {
+    return data.slice(prefix.length);
   }
 
   return undefined;
@@ -179,13 +200,6 @@ export function parseValidMoves(data: string): ValidMoves | undefined {
   return result;
 }
 
-export interface BestMove {
-  from: Key;
-  to: Key;
-  promotion?: Letter;
-  coronation?: "K" | "Q";
-}
-
 const reBestMove =
   /^bestmove ([KQ]?)([a-j](?:10|[1-9]))([a-j](?:10|[1-9]))([a-z]?)(?=\s|$)/;
 
@@ -201,17 +215,6 @@ export function parseBestMove(data: string): BestMove | undefined {
     promotion: promotion as BestMove["promotion"],
     coronation: coronation as BestMove["coronation"],
   };
-}
-
-export const ScoreType = {
-  Chances: "chances",
-  Mate: "mate",
-} as const;
-export type ScoreType = (typeof ScoreType)[keyof typeof ScoreType];
-
-export interface Score {
-  type: ScoreType;
-  value: number;
 }
 
 const reScore = /\bscore (cp|mate) (-?\d+)\b/;

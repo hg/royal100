@@ -1,5 +1,3 @@
-import type { Color, FEN, Key } from "chessgroundx/types";
-import type { Clocks } from "./game.ts";
 import { assert } from "../utils/assert.ts";
 import {
   checkScore,
@@ -9,73 +7,12 @@ import {
   parseFenResponse,
   parseValidMoves,
 } from "../utils/chess.ts";
-import type { BestMove, Score } from "../utils/chess.ts";
 import { secToMs } from "../utils/time.ts";
+import type { Clocks } from "./clock.ts";
+import type { BestMove, EngineOptions, GameEngine, Score } from "./engineTypes.ts";
 
-export interface Promotions {
-  [fromTo: string]: string[];
-}
-
-export interface Destinations {
-  [key: string]: Key[];
-}
-
-export interface ValidMoves {
-  destinations: Destinations;
-  promotions: Promotions;
-  mate?: true;
-}
-
-export interface Fen {
-  to: string;
-  pieces: string;
-  color: Color;
-  castling: string;
-  princess: {
-    [key in Color]: boolean;
-  };
-  enPassant?: {
-    from: Key;
-    to: Key;
-  };
-  halfMoves: number;
-  fullMoves: number;
-}
-
-export function fixBoardFen(fen: FEN): FEN {
-  // Движок парсит `10` как `1 0`, поэтому подменяем на две пятёрки
-  // (можно заменить на любую другую пару x + y = 10).
-  return fen.replaceAll("10", "55");
-}
-
-export function fenToString(f: Fen): string {
-  return [
-    f.pieces,
-    f.color[0],
-    f.castling,
-    (f.princess.white ? "S" : "") + (f.princess.black ? "s" : "") || "-",
-    f.enPassant ? f.enPassant.from + f.enPassant.to : "-",
-    f.halfMoves,
-    f.fullMoves,
-  ].join(" ");
-}
-
-interface Options {
-  depth?: number;
-  moveTime?: number;
-  increment?: number;
-}
-
-export interface GameEngine {
-  newGame(options: Options): Promise<void>;
-  calculateMove(position: string): Promise<BestMove | undefined>;
-  checkers(position: string): Promise<Key[]>;
-  fen(position: string): Promise<Fen>;
-  validMoves(position: string): Promise<ValidMoves>;
-  subscribeScore(listener: (score: Score) => void): () => void;
-  stopThinking(): void;
-  quit(): void;
-}
+export { fenToString, fixBoardFen } from "../utils/chess.ts";
+export type { Destinations, Fen, GameEngine, Promotions, ValidMoves } from "./engineTypes.ts";
 
 export interface EngineTransport {
   postMessage(command: string): void;
@@ -84,28 +21,84 @@ export interface EngineTransport {
   terminate(): void;
 }
 
-const EngineEvent = {
-  Fen: "Fen",
-  Checkers: "Checkers",
-  Ready: "Ready",
-  Score: "Score",
-  BestMove: "BestMove",
-  ValidMoves: "ValidMoves",
-} as const;
-type EngineEvent = (typeof EngineEvent)[keyof typeof EngineEvent];
+interface Connection {
+  worker: EngineTransport;
+  onMessage: (data: string) => void;
+  receive?: (line: string) => void;
+}
+
+interface SearchRequest {
+  stopRequested: boolean;
+  worker?: EngineTransport;
+}
+
+interface EngineSession {
+  controller: AbortController;
+  options: EngineOptions;
+  connection?: Connection;
+  pending?: Promise<void>;
+  searches: Set<SearchRequest>;
+}
+
+type ReadReply<T> = (line: string) => T | undefined;
 
 const commandTimeout = 5000;
-
 class EngineTimeout extends Error {}
+
+function waitUnlessAborted<T>(
+  pending: PromiseLike<T>,
+  signal: AbortSignal,
+  discard?: (value: T) => void
+): Promise<T> {
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+  const result = Promise.resolve(pending).then((value) => {
+    if (signal.aborted) {
+      discard?.(value);
+      throw signal.reason;
+    }
+    return value;
+  });
+  return Promise.race([aborted, result]).finally(() => signal.removeEventListener("abort", onAbort));
+}
+
+// `undefined` means this line isn't a reply to the request; `null` is a no-move reply.
+function readBestMove(line: string): BestMove | null | undefined {
+  return /^bestmove (?:\(none\)|none|0000)(?:\s|$)/.test(line) ? null : parseBestMove(line);
+}
+
+function searchCommand(options: EngineOptions, clocks: Clocks): string {
+  const args: string[] = [];
+  if (options.depth) {
+    args.push("depth", String(options.depth));
+  }
+  if (options.moveTime) {
+    args.push("movetime", String(Math.ceil(secToMs(options.moveTime))));
+  }
+  if (clocks.used) {
+    const increment = String(Math.round(secToMs(options.increment ?? 0)));
+    args.push(
+      "wtime", String(Math.ceil(clocks.white.remainingMs)),
+      "btime", String(Math.ceil(clocks.black.remainingMs)),
+      "winc", increment, "binc", increment,
+    );
+  }
+  return args.length ? `go ${args.join(" ")}` : "go infinite";
+}
 
 export class Engine implements GameEngine {
   private readonly clocks: Clocks;
   private readonly createWorker: () => PromiseLike<EngineTransport>;
   private readonly threads?: number;
-  private worker?: EngineTransport;
-  private session?: AbortController;
-  private options?: Options;
-  private readonly events = new EventTarget();
+  private session?: EngineSession;
+  private readonly scoreEvents = new EventTarget();
 
   constructor(
     clocks: Clocks,
@@ -118,90 +111,150 @@ export class Engine implements GameEngine {
   }
 
   subscribeScore(listener: (score: Score) => void): () => void {
-    const onScore = (event: Event) => {
-      listener((event as CustomEvent<Score>).detail);
-    };
-    this.events.addEventListener(EngineEvent.Score, onScore);
-    return () => this.events.removeEventListener(EngineEvent.Score, onScore);
+    const onScore = (event: Event) => listener((event as CustomEvent<Score>).detail);
+    this.scoreEvents.addEventListener("score", onScore);
+    return () => this.scoreEvents.removeEventListener("score", onScore);
   }
 
-  async newGame(options: Options) {
+  async newGame(options: EngineOptions) {
     this.quit();
-    this.session = new AbortController();
-    this.options = { ...options };
-    await this.restartEngine(this.session.signal);
+    const session: EngineSession = {
+      controller: new AbortController(),
+      options: { ...options },
+      searches: new Set(),
+    };
+    this.session = session;
+    await this.enqueue(session, () => this.connect(session));
   }
 
-  calculateMove(position: string): Promise<BestMove | undefined> {
-    assert(this.options);
-    const args: string[] = [];
-    if (this.options.depth) {
-      args.push("depth", String(this.options.depth));
-    }
-    if (this.options.moveTime) {
-      args.push("movetime", String(Math.ceil(secToMs(this.options.moveTime))));
-    }
-    if (this.clocks.used) {
-      const increment = String(Math.round(secToMs(this.options.increment ?? 0)));
-      args.push(
-        "wtime", String(Math.ceil(this.clocks.white.remainingMs)),
-        "btime", String(Math.ceil(this.clocks.black.remainingMs)),
-        "winc", increment, "binc", increment,
+  async calculateMove(position: string): Promise<BestMove | undefined> {
+    const session = this.session;
+    assert(session);
+    const search: SearchRequest = { stopRequested: false };
+    session.searches.add(search);
+    try {
+      const reply = await this.query(
+        position, (options) => searchCommand(options, this.clocks), readBestMove, search
       );
+      return reply ?? undefined;
+    } finally {
+      // Also release searches that were cancelled before reaching the worker.
+      session.searches.delete(search);
     }
-    if (!args.length) args.push("infinite");
-    return this.query(EngineEvent.BestMove, position, ["go", ...args].join(" "), 0);
   }
 
-  checkers(position: string): Promise<Key[]> {
-    return this.query(EngineEvent.Checkers, position, "checkers");
+  checkers(position: string) {
+    return this.query(position, "checkers", parseCheckersResponse);
   }
 
-  async fen(position: string): Promise<Fen> {
-    const fen = await this.query<string>(EngineEvent.Fen, position, "fen");
-    return parseFen(fen);
+  async fen(position: string) {
+    return parseFen(await this.query(position, "fen", parseFenResponse));
   }
 
-  validMoves(position: string): Promise<ValidMoves> {
-    return this.query(EngineEvent.ValidMoves, position, "valid_moves");
+  validMoves(position: string) {
+    return this.query(position, "valid_moves", parseValidMoves);
   }
 
   stopThinking() {
-    if (this.worker) {
-      this.postCommand(this.worker, "stop");
+    const search = this.session?.searches.values().next().value;
+    if (search && !search.stopRequested) {
+      search.stopRequested = true;
+      if (search.worker) {
+        try {
+          this.postCommand(search.worker, "stop");
+        } catch (error) {
+          search.stopRequested = false;
+          throw error;
+        }
+      }
     }
   }
 
   quit() {
-    this.session?.abort();
-    this.session = undefined;
-    this.closeWorker();
+    const session = this.session;
+    if (session) {
+      this.session = undefined;
+      session.controller.abort();
+      this.disconnect(session);
+    }
   }
 
-  private closeWorker() {
-    this.worker?.removeMessageListener(this.onDataReceived);
-    this.worker?.terminate();
-    this.worker = undefined;
+  // Replies do not carry request IDs and every query changes the worker's position.
+  // Keep the entire position/query pair (including retries) in the same queue slot.
+  private async enqueue<T>(session: EngineSession, action: () => Promise<T>): Promise<T> {
+    const { signal } = session.controller;
+    const previous = session.pending;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    session.pending = pending;
+    try {
+      if (previous) {
+        await waitUnlessAborted(previous, signal);
+      }
+      signal.throwIfAborted();
+      return await action();
+    } finally {
+      if (session.pending === pending) {
+        session.pending = undefined;
+      }
+      release();
+    }
   }
 
-  private async restartEngine(signal: AbortSignal) {
+  private async query<T>(
+    position: string,
+    command: string | ((options: EngineOptions) => string),
+    readReply: ReadReply<T>,
+    search?: SearchRequest
+  ): Promise<T> {
+    const session = this.session;
+    assert(session);
+    const setPosition = `position fen ${position.replaceAll(":", "10")}`;
+    const timeout = search ? 0 : commandTimeout;
+    return this.enqueue(session, async () => {
+      while (true) {
+        if (!session.connection) {
+          await this.connect(session);
+        }
+        const request = typeof command === "string" ? command : command(session.options);
+        try {
+          return await this.send(session, [setPosition, request], readReply, timeout, search);
+        } catch (error) {
+          if (!(error instanceof EngineTimeout)) {
+            throw error;
+          }
+          this.disconnect(session);
+        }
+      }
+    });
+  }
+
+  private async connect(session: EngineSession) {
+    const { signal } = session.controller;
     while (true) {
       signal.throwIfAborted();
-      this.closeWorker();
-      const worker = await this.createWorker();
+      const worker = await waitUnlessAborted(this.createWorker(), signal, (lateWorker) => lateWorker.terminate());
+      // Abort may also land after the wait resolves but before this continuation.
       if (signal.aborted) {
         worker.terminate();
         signal.throwIfAborted();
       }
-      this.worker = worker;
-      worker.addMessageListener(this.onDataReceived);
-      if (this.threads) {
-        this.postCommand(worker, `setoption name Threads value ${this.threads}`);
-      }
+      const connection: Connection = {
+        worker,
+        onMessage: (data) => this.onDataReceived(session, connection, data),
+      };
+      session.connection = connection;
       try {
-        await this.send(EngineEvent.Ready, ["ucinewgame", "isready"], signal);
+        worker.addMessageListener(connection.onMessage);
+        if (this.threads) {
+          this.postCommand(worker, `setoption name Threads value ${this.threads}`);
+        }
+        await this.send(session, ["ucinewgame", "isready"], (line) =>
+          line === "readyok" ? true : undefined, commandTimeout
+        );
         return;
       } catch (error) {
+        this.disconnect(session);
         if (!(error instanceof EngineTimeout)) {
           throw error;
         }
@@ -209,102 +262,89 @@ export class Engine implements GameEngine {
     }
   }
 
-  private async query<T>(event: EngineEvent, position: string, command: string, timeout = commandTimeout): Promise<T> {
-    const signal = this.session?.signal;
-    assert(signal);
-    const normalized = position.replaceAll(":", "10");
-    while (true) {
-      try {
-        return await this.send(event, [`position fen ${normalized}`, command], signal, timeout);
-      } catch (error) {
-        if (!(error instanceof EngineTimeout)) {
-          throw error;
-        }
-        await this.restartEngine(signal);
-      }
+  private disconnect(session: EngineSession) {
+    const connection = session.connection;
+    if (connection) {
+      session.connection = undefined;
+      connection.worker.removeMessageListener(connection.onMessage);
+      connection.worker.terminate();
     }
   }
 
-  private onDataReceived = (data: string) => {
+  private onDataReceived(session: EngineSession, connection: Connection, data: string) {
     for (const line of data.split(/\r?\n/)) {
+      if (session.connection !== connection) {
+        return;
+      }
       console.log("response:", line);
-
-      if (line === "readyok") {
-        this.events.dispatchEvent(new CustomEvent(EngineEvent.Ready, { detail: { value: undefined } }));
-        continue;
-      }
-
-      const checkers = parseCheckersResponse(line);
-      if (checkers) {
-        this.events.dispatchEvent(new CustomEvent(EngineEvent.Checkers, { detail: { value: checkers } }));
-        continue;
-      }
-
-      const fen = parseFenResponse(line);
-      if (fen) {
-        this.events.dispatchEvent(new CustomEvent(EngineEvent.Fen, { detail: { value: fen } }));
-        continue;
-      }
-
-      const validMoves = parseValidMoves(line);
-      if (validMoves) {
-        this.events.dispatchEvent(new CustomEvent(EngineEvent.ValidMoves, { detail: { value: validMoves } }));
-        continue;
-      }
-
       const score = checkScore(line);
       if (score) {
-        this.events.dispatchEvent(new CustomEvent(EngineEvent.Score, { detail: score }));
-        continue;
-      }
-
-      const bestMove = parseBestMove(line);
-      if (bestMove || /^bestmove (?:\(none\)|none|0000)(?:\s|$)/.test(line)) {
-        this.events.dispatchEvent(new CustomEvent(EngineEvent.BestMove, { detail: { value: bestMove } }));
+        this.scoreEvents.dispatchEvent(new CustomEvent("score", { detail: score }));
+      } else {
+        connection.receive?.(line);
       }
     }
-  };
+  }
 
   private postCommand(worker: EngineTransport, command: string) {
     console.log("request:", command);
     worker.postMessage(command);
   }
 
-  private send<T>(event: EngineEvent, commands: string[], signal: AbortSignal, timeoutMs = commandTimeout) {
+  private send<T>(
+    session: EngineSession,
+    commands: string[],
+    readReply: ReadReply<T>,
+    timeoutMs: number,
+    search?: SearchRequest
+  ): Promise<T> {
+    const { signal } = session.controller;
     signal.throwIfAborted();
-    const worker = this.worker;
-    assert(worker);
+    const connection = session.connection;
+    assert(connection);
     return new Promise<T>((resolve, reject) => {
       let timeout: ReturnType<typeof setTimeout> | undefined;
-
-      const unsub = () => {
+      const cleanup = () => {
         clearTimeout(timeout);
-        this.events.removeEventListener(event, onResponse);
+        connection.receive = undefined;
         signal.removeEventListener("abort", onAbort);
+        if (search) {
+          session.searches.delete(search);
+        }
       };
-      const onAbort = () => {
-        unsub();
-        reject(signal.reason);
+      const fail = (error: unknown) => {
+        cleanup();
+        reject(error);
       };
-      const onResponse = (response: Event) => {
-        unsub();
-        resolve((response as CustomEvent<{ value: T }>).detail.value);
+      const onAbort = () => fail(signal.reason);
+      connection.receive = (line) => {
+        const value = readReply(line);
+        if (value !== undefined) {
+          cleanup();
+          resolve(value);
+        }
       };
-      this.events.addEventListener(event, onResponse, { once: true });
       signal.addEventListener("abort", onAbort, { once: true });
       if (timeoutMs) {
         timeout = setTimeout(() => {
-          unsub();
-          reject(new EngineTimeout(`Timed out waiting for ${event}`));
+          fail(new EngineTimeout(`Timed out waiting for ${commands.at(-1)}`));
         }, timeoutMs);
       }
       try {
         for (const command of commands) {
-          this.postCommand(worker, command);
+          signal.throwIfAborted();
+          this.postCommand(connection.worker, command);
+        }
+        // A synchronous bestmove may already have completed the search.
+        if (search && session.searches.has(search)) {
+          search.worker = connection.worker;
+          if (search.stopRequested) {
+            this.postCommand(connection.worker, "stop");
+          }
         }
       } catch (error) {
-        unsub();
-        reject(error);
+        fail(error);
+        this.disconnect(session);
       }
     });
   }

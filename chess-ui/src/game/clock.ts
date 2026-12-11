@@ -1,5 +1,11 @@
 const updateInterval = 500;
 
+export interface Clocks {
+  used: boolean;
+  white: Clock;
+  black: Clock;
+}
+
 export class Clock {
   private readonly listeners = new Set<() => void>();
   private readonly onExpire?: () => void;

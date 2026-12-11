@@ -2,8 +2,8 @@ import { opposite } from "chessgroundx/util.js";
 import type { Color } from "chessgroundx/types";
 import { parseFen } from "../utils/chess.ts";
 import { pieces } from "../utils/consts.ts";
-import { DrawReason, OpponentType, StateType, UndoMove, WinReason } from "./game.ts";
-import type { GameConfig, GameState, Move } from "./game.ts";
+import { DrawReason, OpponentType, StateType, UndoMove, WinReason } from "./types.ts";
+import type { GameConfig, GameState, Move } from "./types.ts";
 
 export type SerializedClocks = {
   [key in Color]: {
