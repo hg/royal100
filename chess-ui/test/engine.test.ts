@@ -85,12 +85,12 @@ test("search sends milliseconds and live times; diagnostics cannot become the be
   const worker = new Worker((command) => command === "isready" ? "readyok" : undefined);
   const engine = new Engine(time, async () => worker);
   t.after(() => engine.quit());
-  await engine.newGame({ depth: 6, moveTime: 1.5 });
+  await engine.newGame({ depth: 6, moveTime: 1.5, increment: 0.25 });
   const scores: unknown[] = [];
   const unsubscribe = engine.subscribeScore((score) => scores.push(score));
   const search = engine.calculateMove(fens.start);
-  assert.equal(worker.commands.at(-1), "go depth 6 movetime 1500 wtime 8750 btime 6300");
-  worker.emit("info depth 3 score mate -2\r\ninfo string diagnostic bestmove j6j5\n<ERROR>Qb6g1");
+  assert.equal(worker.commands.at(-1), "go depth 6 movetime 1500 wtime 8750 btime 6300 winc 250 binc 250");
+  worker.emit("info depth 3 score mate -2\r\ninfo string diagnostic score cp 500 bestmove j6j5\n<ERROR>Qb6g1");
   engine.stopThinking();
   assert.equal(worker.commands.at(-1), "stop");
   worker.emit("bestmove Qd8d4 ponder e3g3");
@@ -105,13 +105,29 @@ test("a no-move reply resolves the pending search without retrying", async (t) =
   t.mock.method(console, "log", () => {});
   const worker = new Worker((command) => ({
     isready: "readyok",
-    go: "bestmove (none)",
+    "go depth 1": "bestmove (none)",
+  })[command]);
+  const engine = new Engine(clocks(), async () => worker);
+  t.after(() => engine.quit());
+  await engine.newGame({ depth: 1 });
+  assert.equal(await engine.calculateMove(fens.start), undefined);
+  assert.equal(worker.commands.filter((command) => command === "go depth 1").length, 1);
+});
+
+test("untimed searches with no depth or move time limit can be stopped for the best move", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const worker = new Worker((command) => ({
+    isready: "readyok",
+    stop: "bestmove g2g3",
   })[command]);
   const engine = new Engine(clocks(), async () => worker);
   t.after(() => engine.quit());
   await engine.newGame({});
-  assert.equal(await engine.calculateMove(fens.start), undefined);
-  assert.equal(worker.commands.filter((command) => command === "go").length, 1);
+  const search = engine.calculateMove(fens.start);
+  assert.equal(worker.commands.at(-1), "go infinite");
+  engine.stopThinking();
+  assert.equal(worker.commands.at(-1), "stop");
+  assert.equal((await search)?.to, "g3");
 });
 
 test("a timed-out query replaces the worker and retries the position on the new worker", async (t) => {

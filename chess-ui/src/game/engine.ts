@@ -10,6 +10,7 @@ import {
   parseValidMoves,
 } from "../utils/chess.ts";
 import type { BestMove, Score } from "../utils/chess.ts";
+import { secToMs } from "../utils/time.ts";
 
 export interface Promotions {
   [fromTo: string]: string[];
@@ -62,6 +63,7 @@ export function fenToString(f: Fen): string {
 interface Options {
   depth?: number;
   moveTime?: number;
+  increment?: number;
 }
 
 export interface GameEngine {
@@ -123,13 +125,10 @@ export class Engine implements GameEngine {
     return () => this.events.removeEventListener(EngineEvent.Score, onScore);
   }
 
-  async newGame({ moveTime, ...options }: Options) {
+  async newGame(options: Options) {
     this.quit();
     this.session = new AbortController();
-    this.options = {
-      ...options,
-      moveTime: moveTime ? moveTime * 1000 : undefined,
-    };
+    this.options = { ...options };
     await this.restartEngine(this.session.signal);
   }
 
@@ -140,14 +139,17 @@ export class Engine implements GameEngine {
       args.push("depth", String(this.options.depth));
     }
     if (this.options.moveTime) {
-      args.push("movetime", String(this.options.moveTime));
+      args.push("movetime", String(Math.ceil(secToMs(this.options.moveTime))));
     }
     if (this.clocks.used) {
+      const increment = String(Math.round(secToMs(this.options.increment ?? 0)));
       args.push(
         "wtime", String(Math.ceil(this.clocks.white.remainingMs)),
-        "btime", String(Math.ceil(this.clocks.black.remainingMs))
+        "btime", String(Math.ceil(this.clocks.black.remainingMs)),
+        "winc", increment, "binc", increment,
       );
     }
+    if (!args.length) args.push("infinite");
     return this.query(EngineEvent.BestMove, position, ["go", ...args].join(" "), 0);
   }
 

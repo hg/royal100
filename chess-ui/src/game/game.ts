@@ -637,6 +637,7 @@ export class Game {
     await this.engine.newGame({
       depth: config.depth > depth.max ? undefined : config.depth,
       moveTime: config.plyTime,
+      increment: config.plyIncrement,
     });
     signal.throwIfAborted();
 

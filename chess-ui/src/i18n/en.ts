@@ -32,7 +32,7 @@ export const en = {
       beginner: "beginner",
     },
     unlimitedDepth: "Unlimited",
-    unlimitedDepthHelp: "Search depth is limited only by time.",
+    unlimitedDepthHelp: "Use Stop search to finish the current search.",
     clocks: "Clocks",
     timeControl: "Time control",
     timed: "Timed",

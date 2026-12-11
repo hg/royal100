@@ -52,8 +52,8 @@ test("starts a local game and accepts only legal input from the current position
   t.after(() => game.dispose());
   let updates = 0;
   const unsubscribe = game.subscribe(() => updates++);
-  await game.newGame({ ...human, fen: start, depth: 31, plyTime: 7 });
-  assert.deepEqual(engine.options, [{ depth: undefined, moveTime: 7 }]);
+  await game.newGame({ ...human, fen: start, depth: 31, plyTime: 7, plyIncrement: 1.5 });
+  assert.deepEqual(engine.options, [{ depth: undefined, moveTime: 7, increment: 1.5 }]);
   assert.equal(game.bottomColor, "white");
   assert.equal(game.turnColor, "white");
   assert.equal(game.clocks.used, false);

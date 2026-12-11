@@ -36,7 +36,7 @@ export const ru: Messages = {
       beginner: "новичок",
     },
     unlimitedDepth: "Без ограничения",
-    unlimitedDepthHelp: "Глубина поиска ходов ограничена только временем.",
+    unlimitedDepthHelp: "Нажмите «Остановить поиск», чтобы завершить поиск.",
     clocks: "Часы",
     timeControl: "Контроль времени",
     timed: "По часам",

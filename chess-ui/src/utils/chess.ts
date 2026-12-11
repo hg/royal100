@@ -217,7 +217,7 @@ export interface Score {
 const reScore = /\bscore (cp|mate) (-?\d+)\b/;
 
 export function checkScore(line: string): Score | undefined {
-  if (!line.includes("info")) {
+  if (!line.startsWith("info depth ")) {
     return undefined;
   }
   const match = line.match(reScore);
