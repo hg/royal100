@@ -7,6 +7,7 @@ import type { StateSetter } from "./types";
 import "./App.css";
 import { useWasmCheck } from "./utils/wasm";
 import type { SerializedState } from "./game/state";
+import { requestGameStoragePersistence } from "./game/savedGames";
 import { HotkeyContextProvider } from "./utils/hotkeys";
 import { transitionView } from "./utils/viewTransition";
 import { useLocale, useMessages } from "./i18n";
@@ -51,6 +52,7 @@ function GameScreens() {
   }, []);
 
   function openGame(nextSession: GameSession) {
+    void requestGameStoragePersistence();
     transitionView("screen", () => {
       setAppState((current) => current.session ? current : {
         setupConfig: nextSession.state ? current.setupConfig : { ...nextSession.config, fen: undefined },

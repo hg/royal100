@@ -10,7 +10,7 @@ import { remove } from "./util";
 export const hotkeys = {
   resign: "R",
   settings: "S",
-  saveGame: "Q",
+  leaveGame: "Q",
   sidebar: "Z",
   newGame: "N",
   prevMove: "ArrowLeft",

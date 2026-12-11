@@ -22,11 +22,11 @@ interface Props {
 
 export function ChessBoard({ config, state, onReturnToSetup }: Props) {
   const messages = useMessages();
-  const { appName, board, history } = messages;
+  const { appName, board, history, save } = messages;
   const ref = useRef<HTMLDivElement | null>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useSettings();
-  const game = useGame(ref, config, state, onReturnToSetup);
+  const { game, leaveGame, saveFailed } = useGame(ref, config, state, onReturnToSetup);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
   const result = game && formatGameResult(game.state, messages);
   const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
@@ -60,6 +60,8 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
         </div>
       </header>
 
+      {saveFailed && <p className="notice error" role="alert">{save.writeFailed}</p>}
+
       <div className={`${styles.layout} ${showSidebar ? "" : styles.zen}`}>
         <section className={styles.boardWrap} aria-label={board.label}>
           <div className={`${styles.board} ${settings.background}`}>
@@ -71,7 +73,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
           <>
             <aside className={styles.control} aria-label={board.controls}>
               {game && (
-                <ControlPanel game={game} onShowSettings={showSettings} onReturnToSetup={onReturnToSetup} />
+                <ControlPanel game={game} onShowSettings={showSettings} onReturnToSetup={leaveGame} />
               )}
             </aside>
             <aside className={styles.history} aria-labelledby="history-title">

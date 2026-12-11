@@ -1,7 +1,10 @@
 import { Game, GameConfig } from "../../game/game";
-import { useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { notify } from "../../utils/notices";
+import { confirmDialog } from "../../utils/dialogs";
+import { getMessages } from "../../i18n";
+import { createSavedGameWriter } from "../../game/savedGames";
 import { SerializedState } from "../../game/state";
 import { onGameStateChanged } from "./endgame";
 import { Engine } from "../../game/engine";
@@ -16,7 +19,10 @@ export function useGame(
   onReturnToSetup: () => void
 ) {
   const [game, setGame] = useState<Game | undefined>(undefined);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [, refresh] = useReducer((revision: number) => revision + 1, 0);
+  const exitGame = useRef<() => void>(onReturnToSetup);
+  const leaveGame = useCallback(() => exitGame.current(), []);
 
   useEffect(() => {
     if (!board.current) {
@@ -33,14 +39,75 @@ export function useGame(
       notify(({ board }) => board.moveFailed, { kind: "error" });
     });
     const session = new AbortController();
+    const writeSave = createSavedGameWriter();
+    let lastSave: Promise<boolean> | undefined;
+    let failed = false;
+    let leaving = false;
+    let previousMoveCount: number | undefined;
     let previousState = game.state;
+
+    function checkpoint() {
+      lastSave = writeSave(game.serialize()).then(
+        () => {
+          failed = false;
+          if (!session.signal.aborted) setSaveFailed(false);
+          return true;
+        },
+        (error) => {
+          console.error(error);
+          failed = true;
+          if (!session.signal.aborted) setSaveFailed(true);
+          return false;
+        }
+      );
+      return lastSave;
+    }
+
+    function saveClocks() {
+      // Clock changes alone must not create a copy of a game that was just opened.
+      if (lastSave && (failed || game.clocks.white.isActive || game.clocks.black.isActive)) {
+        return checkpoint();
+      }
+      return lastSave;
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") void saveClocks();
+    }
+
+    exitGame.current = async () => {
+      if (leaving) return;
+      leaving = true;
+      try {
+        const saved = await saveClocks();
+        if (session.signal.aborted) return;
+        if (saved !== false || await confirmDialog(getMessages().save.leaveUnsaved, undefined, session.signal)) {
+          onReturnToSetup();
+          return;
+        }
+      } catch (error) {
+        if (!session.signal.aborted) console.error(error);
+      }
+      leaving = false;
+    };
+
     const unsubscribe = game.subscribe(() => {
       refresh();
-      if (game.state !== previousState) {
+      const stateChanged = game.state !== previousState;
+      if (game.isReady) {
+        const moveCount = game.moves.length;
+        // A restore sets the baseline; only later play or a result change forks the save.
+        if (previousMoveCount === undefined ? !state : moveCount !== previousMoveCount || stateChanged) {
+          void checkpoint();
+        }
+        previousMoveCount = moveCount;
+      }
+      if (stateChanged) {
         previousState = game.state;
         onGameStateChanged(game, session.signal);
       }
     });
+    document.addEventListener("visibilitychange", onVisibilityChange);
     setGame(game);
 
     // Avoid starting a worker for the session immediately disposed by Strict Mode.
@@ -57,11 +124,13 @@ export function useGame(
 
     return () => {
       session.abort();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      exitGame.current = onReturnToSetup;
       unsubscribe();
       detach();
       game.dispose();
     };
   }, [board, config, state, onReturnToSetup]);
 
-  return game;
+  return { game, leaveGame, saveFailed };
 }

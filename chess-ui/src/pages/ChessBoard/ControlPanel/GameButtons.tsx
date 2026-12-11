@@ -3,14 +3,12 @@ import {
   AiOutlineLeft,
   AiOutlineRight,
   AiOutlineRollback,
-  AiOutlineSave,
 } from "react-icons/ai";
 import { BiHelpCircle } from "react-icons/bi";
 import { FaChess, FaRegHandPeace } from "react-icons/fa";
-import { FiFlag, FiSettings } from "react-icons/fi";
+import { FiFlag, FiLogOut, FiSettings } from "react-icons/fi";
 import { GiStopSign } from "react-icons/gi";
 import { FC, Fragment, useCallback, useRef } from "react";
-import { saveFile } from "../../../utils/file";
 import { Dialog } from "../../../components/Dialog";
 import { hotkeys, useHotkey } from "../../../utils/hotkeys";
 import { notify } from "../../../utils/notices";
@@ -177,15 +175,6 @@ function NonPlayingButtons({ game }: Props) {
 
 export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsProps) {
   const { board, setup } = useMessages();
-  const saveGame = useCallback(() => {
-    saveFile(JSON.stringify(game.serialize()));
-    notify(({ save }) => save.saved, {
-      kind: "success",
-      description: ({ save }) => save.savedDetails,
-      duration: 10000,
-    });
-    onReturnToSetup();
-  }, [game, onReturnToSetup]);
   const combo = useKeyboardControl(game);
 
   return (
@@ -211,9 +200,9 @@ export function GameButtons({ game, onShowSettings, onReturnToSetup }: ButtonsPr
       </button>
 
       {game.isReady && (
-        <button type="button" onClick={saveGame}>
-          <Hotkey hotkey={hotkeys.saveGame} action={saveGame}>
-            <AiOutlineSave aria-hidden="true" /> {board.saveGame}
+        <button type="button" onClick={onReturnToSetup}>
+          <Hotkey hotkey={hotkeys.leaveGame} action={onReturnToSetup}>
+            <FiLogOut aria-hidden="true" /> {board.leaveGame}
           </Hotkey>
         </button>
       )}

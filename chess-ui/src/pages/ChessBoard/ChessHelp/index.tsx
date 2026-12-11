@@ -6,7 +6,7 @@ export function ChessHelp() {
   const shortcuts = [
     [hotkeys.resign, board.resign],
     [hotkeys.settings, board.settings],
-    [hotkeys.saveGame, board.saveGame],
+    [hotkeys.leaveGame, board.leaveGame],
     [hotkeys.sidebar, board.boardOnly],
     [hotkeys.newGame, setup.newGame],
     [hotkeys.stopThinking, board.stopThinking],

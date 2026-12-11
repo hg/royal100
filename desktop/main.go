@@ -3,10 +3,8 @@ package main
 import (
 	"bufio"
 	"embed"
-	"fmt"
 	"io"
 	"log"
-	"math/rand"
 	"mime"
 	"net"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"time"
 )
 
 //go:embed build
@@ -62,36 +59,21 @@ func serveStatic(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
-func randomPort() int {
-	return 1024 + rand.Intn(40000)
-}
-
 func startServer() string {
-	http.HandleFunc("/", serveStatic)
-
-	port := 16810
-
-	for i := 0; i < 10; i++ {
-		addr := fmt.Sprintf("localhost:%d", port)
-
-		listener, err := net.Listen("tcp", addr)
-		if err != nil {
-			log.Print("could not start server on ", addr)
-			port = randomPort()
-			continue
-		}
-
-		go func() {
-			server := &http.Server{Addr: addr}
-			err := server.Serve(listener)
-			log.Fatal(err)
-		}()
-
-		return addr
+	// The browser's saved games belong to this exact origin.
+	const addr = "localhost:16810"
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("could not start the game at http://%s: %v. If the game is already running, use that address to access your saved games.", addr, err)
 	}
 
-	log.Fatal("could not bind to any port")
-	panic(nil)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", serveStatic)
+	server := &http.Server{Addr: addr, Handler: mux}
+	go func() {
+		log.Fatal(server.Serve(listener))
+	}()
+	return addr
 }
 
 func open(url string) error {
@@ -114,8 +96,6 @@ func open(url string) error {
 }
 
 func main() {
-	rand.Seed(time.Now().Unix())
-
 	addr := "http://" + startServer()
 
 	if err := open(addr); err != nil {
