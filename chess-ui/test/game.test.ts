@@ -795,9 +795,12 @@ test("full undo can go further back; single undo is restricted to the last own m
   }
 });
 
+// Scores are from the side to move (the player offering the draw), so negative values favour the computer.
 for (const [type, value, accepted] of [
-  [ScoreType.Chances, 19, true],
-  [ScoreType.Chances, 20, false],
+  [ScoreType.Chances, 20, true],
+  [ScoreType.Chances, -19, true],
+  [ScoreType.Chances, -20, false],
+  [ScoreType.Mate, 2, true],
   [ScoreType.Mate, -2, false],
 ] as const) {
   test(`draw offer with score ${type} ${value} is ${accepted ? "accepted" : "refused"}`, async (t) => {

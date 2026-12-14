@@ -396,7 +396,9 @@ export class Game {
     return (await this.run(async (signal) => {
       await this.calculateMove(signal);
       signal.throwIfAborted();
-      if (this.score?.type !== ScoreType.Chances || this.score.value >= 20) {
+      // The searched position is the player's to move, so negative values favour the computer.
+      const score = this.score;
+      if (!score || (score.type === ScoreType.Mate ? score.value < 0 : score.value <= -20)) {
         return false;
       }
       this.finish({ state: StateType.Draw, reason: DrawReason.Agreement });
