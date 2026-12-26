@@ -26,6 +26,7 @@
 #include "types.h"
 
 class Position;
+bool hasLegalMove(const Position&);
 
 enum GenType {
   CAPTURES,

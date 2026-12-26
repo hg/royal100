@@ -26,10 +26,20 @@
 #include "misc.h"
 #include "movepick.h"
 #include "types.h"
+#include "rules.h"
 
 class Position;
 
 namespace Search {
+
+using Line = std::vector<Rules::Action>;
+constexpr size_t MaxActions = 2 * MAX_PLY + 1;
+inline void prepend(Line& line, Rules::Action action, const Line* child) {
+    line.clear();
+    line.push_back(action);
+    if (child && child->size() < MaxActions)
+        line.insert(line.end(), child->begin(), child->end());
+}
 
 /// Threshold used for countermoves based pruning
 constexpr int CounterMovePruneThreshold = 0;
@@ -40,7 +50,7 @@ constexpr int CounterMovePruneThreshold = 0;
 /// its own array of Stack objects, indexed by the current ply.
 
 struct Stack {
-  Move* pv;
+  Line* pv;
   PieceToHistory* continuationHistory;
   int ply;
   Move currentMove;
@@ -59,9 +69,8 @@ struct Stack {
 
 struct RootMove {
 
-  explicit RootMove(Move m) : pv(1, m) {}
-  bool extract_ponder_from_tt(Position& pos);
-  bool operator==(const Move& m) const { return pv[0] == m; }
+  explicit RootMove(Rules::Action m) : pv(1, m) {}
+  bool operator==(Rules::Action m) const { return pv[0] == m; }
   bool operator<(const RootMove& m) const { // Sort in descending order
     return m.score != score ? m.score < score
                             : m.previousScore < previousScore;
@@ -73,7 +82,7 @@ struct RootMove {
   int tbRank = 0;
   int bestMoveCount = 0;
   Value tbScore;
-  std::vector<Move> pv;
+  Line pv;
 };
 
 typedef std::vector<RootMove> RootMoves;
@@ -94,7 +103,8 @@ struct LimitsType {
     return !(mate | movetime | depth | nodes | perft | infinite);
   }
 
-  std::vector<Move> searchmoves;
+  Line searchmoves;
+  bool zeroDepth = false;
   TimePoint time[COLOR_NB], inc[COLOR_NB], npmsec, movetime, startTime;
   int movestogo, depth, mate, perft, infinite;
   int64_t nodes;

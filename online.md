@@ -137,7 +137,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | Stage | Build in this order | Depends on | Done when |
 | --- | --- | --- | --- |
 | [1. Rules](#1-board-rules) ✅ | Action types, position transitions, native worker and WASM adapter | — | Both builds agree on legal actions, undo and results for shared fixtures. |
-| [2. Search](#2-computer-search) | Private roots, choice search, principal variations and search output | 1 | A pending root returns a legal choice and finds the forced reply when one exists. |
+| [2. Search](#2-computer-search) ✅ | Private roots, choice search, principal variations and search output | 1 | A pending root returns a legal choice and finds the forced reply when one exists. |
 | [3. Offline turns](#3-offline-turns) | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
 | [4. Saves](#4-offline-saves) | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
 | [5. Match](#5-match-controller) | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
@@ -634,6 +634,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Require identical standard starting boards for the UI, UCI `startpos`, WASM and native worker. Round-trip each board through the codec. Compare an incremental branch with a fresh import, including mandatory king capture, a pawn capturing a queen on promotion, Royal 960 castling and en passant after a three-square advance. Reject inconsistent pending context, invalid ranks and incomplete promotions without mutating the input.
 
 #### 2. Computer search
+
+**Complete.** Native and threaded Chromium searches passed `browser/search.mjs`, including `accept a9j9`, filtered choices, internal choice, immediate mate, interruption, repetition and MultiPV. `make -C engine -j12 rules-asan` covers branch undo and the synthetic PV capacity check; `make -C engine -j12 search-tsan` runs the two-thread search suite. Both sanitizer builds passed locally. Rebuild `worker` after sanitizer runs. `pnpm test`: 75 passed.
 
 - Run the same fixtures through real search. Cover both choices at depth zero and positive depth. When both lose, expect a choice, mate and no reply. Run two threads taking opposite choices; undo, interrupt and check root isolation and history. Run the native test under ThreadSanitizer.
 - At positive depth restrict the one-block root to `accept`. Assert the resolved child is non-root at ply zero, sees `a9j9`, and returns `accept a9j9` in the PV. With only `decline`, expect mate and no reply. With both enabled expect `accept`. Repeat from the position **before** `j2j8` to test an internal choice and unchanged mate distance. Check ordinary root filtering and MultiPV separately.

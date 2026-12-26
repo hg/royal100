@@ -138,15 +138,28 @@ namespace {
 
     while (is >> token)
         if (token == "searchmoves") // Needs to be the last command on the line
+        {
+            auto legal = Rules::inspect(pos).legal;
             while (is >> token)
-                limits.searchmoves.push_back(UCI::to_move(pos, token));
+                for (auto& action : legal)
+                    if (Rules::notation(action) == token)
+                        limits.searchmoves.push_back(action);
+            if (limits.searchmoves.empty()) {
+                sync_cout << "error invalid_filter" << sync_endl;
+                return;
+            }
+        }
 
         else if (token == "wtime")     is >> limits.time[WHITE];
         else if (token == "btime")     is >> limits.time[BLACK];
         else if (token == "winc")      is >> limits.inc[WHITE];
         else if (token == "binc")      is >> limits.inc[BLACK];
         else if (token == "movestogo") is >> limits.movestogo;
-        else if (token == "depth")     is >> limits.depth;
+        else if (token == "depth") {
+            is >> limits.depth;
+            limits.zeroDepth = limits.depth == 0;
+            if (limits.zeroDepth) limits.depth = 1;
+        }
         else if (token == "nodes")     is >> limits.nodes;
         else if (token == "movetime")  is >> limits.movetime;
         else if (token == "mate")      is >> limits.mate;

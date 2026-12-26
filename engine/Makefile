@@ -513,6 +513,12 @@ rules-test: worker
 rules-asan:
 	$(MAKE) worker BUILD_ID=asan NATIVE_OPT="-O1 -g -fsanitize=address -fno-omit-frame-pointer"
 	node ../chess-ui/browser/rules.mjs
+	node ../chess-ui/browser/search.mjs
+	g++ $(NATIVE_FLAGS) -fsanitize=address tests/pv.cpp -o .native/pv
+	.native/pv
+search-tsan:
+	$(MAKE) worker BUILD_ID=tsan NATIVE_OPT="-O1 -g -fsanitize=thread -fno-omit-frame-pointer"
+	TSAN_OPTIONS=halt_on_error=1 node ../chess-ui/browser/search.mjs
 
 config-sanity:
 	@echo ""

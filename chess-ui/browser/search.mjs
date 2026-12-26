@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import fixtures from "../test/data/coronation-rules.json" with { type: "json" };
+import { native } from "./rules.mjs";
+import { fens } from "../src/utils/consts.ts";
+import { parseBestChoice } from "../src/utils/chess.ts";
+
+export async function searches(run) {
+  let sequence = 0;
+  async function go(f,command,actions=[f.capture]) {
+    const id = String(++sequence);
+    const replay = {id,op:"replay",position:{fen:f.startFen},actions};
+    const response = await run("rules "+JSON.stringify(replay));
+    assert.ok(JSON.parse(response.at(-1).slice(7)).states);
+    const installed = await run("rules "+JSON.stringify({id,op:"install",verified:id}));
+    assert.equal(JSON.parse(installed.at(-1).slice(7)).installed,true);
+    return run("go "+command);
+  }
+  await run("setoption name Threads value 2\nisready");
+  const block = fixtures[4];
+  for (const depth of [0,1,2]) {
+    for (const filter of [""," searchmoves accept"," searchmoves decline"]) {
+      const lines = await go(block,`depth ${depth}${filter}`);
+      const best = parseBestChoice(lines.at(-1));
+      assert.equal(best.choice,filter.endsWith("decline")?"decline":"accept");
+      if (best.choice==="accept" && depth) assert.match(lines.at(-1),/reply a9j9$/);
+      else assert.equal(best.reply,undefined);
+    }
+    const mate = await go(fixtures[5],`depth ${depth}`);
+    assert.match(mate.at(-2),/score mate 0/);
+    assert.match(mate.at(-1),/^bestchoice (accept|decline)$/);
+  }
+  const internal = await go(block,"depth 2 searchmoves j2j8",[]);
+  assert.match(internal.at(-2),/pv j2j8 accept a9j9/);
+  assert.match((await go(fixtures[2],"depth 1 searchmoves accept")).at(-1),/accept reply a8a1/);
+  assert.equal((await go(block,"depth 1 searchmoves a9j9")).at(-1),"error invalid_filter");
+  const interrupted = await go(block,"infinite\nstop");
+  assert.ok(parseBestChoice(interrupted.at(-1)));
+  await run("setoption name MultiPV value 2\nisready");
+  const cycle = ["b1c3","b10c8","c3b1","c8b10"];
+  const ordinary = await go({startFen:fens.start},"depth 2 searchmoves a2a3 b1c3",[...cycle,...cycle]);
+  assert.match(ordinary.at(-1),/^bestmove (a2a3|b1c3)/);
+  assert.ok(ordinary.some(line=>line.includes("multipv 2")));
+}
+
+if (import.meta.main) {
+  const worker = native();
+  try {
+    await searches(async command=>{
+      const lines = [await worker.next(command)];
+      while (!/^(rules:|best|error|readyok)/.test(lines.at(-1))) lines.push(await worker.next());
+      return lines;
+    });
+    console.log("search fixtures passed");
+  } finally { worker.close(); }
+}

@@ -442,6 +442,25 @@ ExtMove* generate<EVASIONS>(const Position& pos, ExtMove* moveList) {
 
 /// generate<LEGAL> generates all the legal moves in the given position
 
+bool hasLegalMove(const Position& pos) {
+  if (pos.pending()) return false;
+  Color us = pos.side_to_move();
+  if (!pos.checkers()) {
+      Bitboard pawns = pos.pieces(us, PAWN) & ~(us == WHITE ? Rank9BB : Rank2BB);
+      Bitboard targets = (us == WHITE ? shift<NORTH>(pawns) : shift<SOUTH>(pawns)) & ~pos.pieces();
+      if (targets) {
+          Square to = lsb(targets);
+          if (pos.legal(make_move(to - pawn_push(us), to))) return true;
+      }
+  }
+  ExtMove candidates[MAX_MOVES];
+  auto end = pos.checkers() ? generate<EVASIONS>(pos, candidates)
+                            : generate<NON_EVASIONS>(pos, candidates);
+  for (auto cur = candidates; cur != end; ++cur)
+      if (pos.legal(cur->move)) return true;
+  return false;
+}
+
 template<>
 ExtMove* generate<LEGAL>(const Position& pos, ExtMove* moveList) {
 

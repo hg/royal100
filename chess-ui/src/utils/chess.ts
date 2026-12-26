@@ -3,7 +3,7 @@ import { read } from "chessgroundx/fen.js";
 import { boardDimensions } from "./consts.ts";
 import { enginePositionToBoard } from "./interop.ts";
 import { ScoreType } from "../game/engineTypes.ts";
-import type { BestMove, Fen, Score, ValidMoves } from "../game/engineTypes.ts";
+import type { BestChoice, BestMove, Fen, Score, ValidMoves } from "../game/engineTypes.ts";
 
 export { ScoreType };
 export type { BestMove, Score };
@@ -215,6 +215,12 @@ export function parseBestMove(data: string): BestMove | undefined {
     promotion: promotion as BestMove["promotion"],
     coronation: coronation as BestMove["coronation"],
   };
+}
+
+export function parseBestChoice(line: string): BestChoice | undefined {
+  const match = /^bestchoice (accept|decline)(?: reply ([a-j](?:10|[1-9])[a-j](?:10|[1-9])[qnbr]?))?$/.exec(line);
+  if (!match) return;
+  return { choice: match[1] as BestChoice["choice"], reply: match[2] ? parseBestMove(`bestmove ${match[2]}`) : undefined };
 }
 
 const reScore = /\bscore (cp|mate) (-?\d+)\b/;

@@ -35,6 +35,11 @@ export interface BestMove {
   coronation?: "K" | "Q";
 }
 
+export interface BestChoice {
+  choice: "accept" | "decline";
+  reply?: BestMove;
+}
+
 export const ScoreType = {
   Chances: "chances",
   Mate: "mate",

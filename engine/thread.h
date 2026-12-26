@@ -70,6 +70,8 @@ public:
 #endif
 
   Position rootPos;
+  StateInfo rootState;
+  Search::Line lines[MAX_PLY+1], choiceLines[MAX_PLY+1];
   Search::RootMoves rootMoves;
   Depth rootDepth, completedDepth;
   CounterMoveHistory counterMoves;

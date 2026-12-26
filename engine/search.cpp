@@ -88,9 +88,7 @@ namespace {
   std::array<Breadcrumb, 1024> breadcrumbs;
 
   template <NodeType NT>
-  Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, bool cutNode);
-
-  void update_pv(Move* pv, Move move, Move* childPv);
+  Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, bool cutNode, bool rootNode = false);
   void update_continuation_histories(Stack* ss, Piece pc, Square to, int bonus);
   void update_quiet_stats(const Position& pos, Stack* ss, Move move, int bonus, int depth);
   void update_all_stats(const Position& pos, Stack* ss, Move bestMove, Value bestValue, Value beta, Square prevSq,
@@ -165,7 +163,7 @@ void MainThread::search() {
       rootMoves.emplace_back(MOVE_NONE);
 
       sync_cout << "info depth 0 score "
-                << UCI::value(rootPos.is_mate_if_no_moves() ? -VALUE_MATE : VALUE_DRAW)
+                << UCI::value(Rules::inspect(rootPos).result == Rules::Result::Mate ? -VALUE_MATE : VALUE_DRAW)
                 << sync_endl;
   }
   else
@@ -195,7 +193,8 @@ void MainThread::search() {
   if (Limits.npmsec)
       Time.availableNodes += Limits.inc[us] - Threads.nodes_searched();
 
-  Thread* bestThread = this;
+  Thread* bestThread = completedDepth && int(Options["MultiPV"]) == 1 && !Limits.depth
+                     ? Threads.get_best_thread() : this;
 
   bestPreviousScore = bestThread->rootMoves[0].score;
 
@@ -203,10 +202,12 @@ void MainThread::search() {
   if (bestThread != this)
       sync_cout << UCI::pv(bestThread->rootPos, bestThread->completedDepth, -VALUE_INFINITE, VALUE_INFINITE) << sync_endl;
 
-  sync_cout << "bestmove " << UCI::move(bestThread->rootMoves[0].pv[0]);
-
-  if (bestThread->rootMoves[0].pv.size() > 2)
-      std::cout << " ponder " << UCI::move(bestThread->rootMoves[0].pv[1]);
+  const auto& line = bestThread->rootMoves.front().pv;
+  bool choice = std::holds_alternative<Rules::Choice>(line.front());
+  sync_cout << (choice ? "bestchoice " : "bestmove ")
+            << (line.front() == Rules::Action(MOVE_NONE) ? "(none)" : Rules::notation(line.front()));
+  if (line.size() > 1 && std::holds_alternative<Move>(line[1]))
+      std::cout << (choice ? " reply " : " ponder ") << Rules::notation(line[1]);
 
   std::cout << sync_endl;
 }
@@ -223,9 +224,8 @@ void Thread::search() {
   // which accesses its argument at ss-6, also near the root.
   // The latter is needed for statScores and killer initialization.
   Stack stack[MAX_PLY+10], *ss = stack+7;
-  Move  pv[MAX_PLY+1];
   Value bestValue, alpha, beta, delta;
-  Move  lastBestMove = MOVE_NONE;
+  Rules::Action lastBestMove = MOVE_NONE;
   Depth lastBestMoveDepth = 0;
   MainThread* mainThread = (this == Threads.main() ? Threads.main() : nullptr);
   double timeReduction = 1, totBestMoveChanges = 0;
@@ -235,7 +235,7 @@ void Thread::search() {
   for (int i = 7; i > 0; i--)
       (ss-i)->continuationHistory = &Threads.continuation_history()[0][0][NO_PIECE][0]; // Use as a sentinel
 
-  ss->pv = pv;
+  ss->pv = &lines[0];
 
   bestValue = delta = alpha = -VALUE_INFINITE;
   beta = VALUE_INFINITE;
@@ -309,7 +309,8 @@ void Thread::search() {
           while (true)
           {
               Depth adjustedDepth = std::max(1, rootDepth - failedHighCnt - searchAgainCounter);
-              bestValue = ::search<PV>(rootPos, ss, alpha, beta, adjustedDepth, false);
+              if (Limits.zeroDepth && rootPos.pending()) adjustedDepth = 0;
+              bestValue = ::search<PV>(rootPos, ss, alpha, beta, adjustedDepth, false, true);
 
               // Bring the best move to the front. It is critical that sorting
               // is done with a stable algorithm because all the values but the
@@ -440,24 +441,67 @@ void Thread::search() {
 
 namespace {
 
+  // Choices replace the current state, retaining side, ply, depth and the
+  // previous real move. A resolved branch can never dispatch as a root.
+  template <NodeType NT>
+  Value choices(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, bool cutNode, bool root) {
+    Thread& th = *pos.this_thread();
+    Stack saved = *ss;
+    Value best = -VALUE_INFINITE;
+    for (auto choice : {Rules::Choice::Accept, Rules::Choice::Decline}) {
+        RootMove* candidate = nullptr;
+        if (root) {
+            auto end = th.rootMoves.begin() + th.pvLast;
+            auto it = std::find(th.rootMoves.begin() + th.pvIdx, end, choice);
+            if (it == end) continue;
+            candidate = &*it;
+        }
+        StateInfo resolved;
+        auto undo = Rules::choose(pos, choice, resolved);
+        auto& child = th.choiceLines[ss->ply];
+        ss->pv = NT == PV ? &child : nullptr;
+        Value score = search<NT>(pos, ss, alpha, beta, depth, cutNode);
+        pos.undo_choice(undo.pending, undo.crowned);
+        *ss = saved;
+        if (Threads.stop) {
+            if (NT == PV) ss->pv->clear();
+            return VALUE_ZERO;
+        }
+        if (candidate) {
+            candidate->score = score;
+            candidate->selDepth = th.selDepth;
+            prepend(candidate->pv, choice, &child);
+        }
+        if (score > best) {
+            best = score;
+            if (NT == PV) prepend(*ss->pv, choice, &child);
+        }
+    }
+    return best;
+  }
+
   // search<>() is the main search function for both PV and non-PV nodes
 
   template <NodeType NT>
-  Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, bool cutNode) {
+  Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, bool cutNode, bool rootNode) {
 
     constexpr bool PvNode = NT == PV;
-    const bool rootNode = PvNode && ss->ply == 0;
-
-    // Dive into quiescence search when the depth reaches zero
-    if (depth <= 0)
-            return evaluate(pos);
+    if (PvNode) ss->pv->clear();
+    if (pos.pending()) return choices<NT>(pos, ss, alpha, beta, depth, cutNode, rootNode);
+    if (!rootNode) {
+        auto result = Rules::adjudicate(pos, hasLegalMove(pos));
+        if (result == Rules::Result::Mate) return mated_in(ss->ply);
+        if (result != Rules::Result::Live) return VALUE_DRAW;
+        if (pos.is_draw(ss->ply)) return value_draw(pos.this_thread());
+    }
+    if (depth <= 0) return evaluate(pos);
 
     assert(-VALUE_INFINITE <= alpha && alpha < beta && beta <= VALUE_INFINITE);
     assert(PvNode || (alpha == beta - 1));
     assert(0 < depth && depth < MAX_PLY);
     assert(!(PvNode && cutNode));
 
-    Move pv[MAX_PLY+1], capturesSearched[32], quietsSearched[64];
+    Move capturesSearched[32], quietsSearched[64];
     StateInfo st;
     Move move, excludedMove = MOVE_NONE, bestMove;
     Depth extension, newDepth;
@@ -489,7 +533,6 @@ namespace {
     {
         // Step 2. Check for aborted search and immediate draw
         if (   Threads.stop.load(std::memory_order_relaxed)
-            || pos.is_draw(ss->ply)
             || ss->ply >= MAX_PLY)
             return (ss->ply >= MAX_PLY && !ss->inCheck) ? evaluate(pos)
                                                         : value_draw(pos.this_thread());
@@ -829,8 +872,7 @@ moves_loop: // When in check, search starts from here
       // parent node fail low with value <= alpha and try another move.
       if (PvNode && (moveCount == 1 || (value > alpha && (rootNode || value < beta))))
       {
-          (ss+1)->pv = pv;
-          (ss+1)->pv[0] = MOVE_NONE;
+          (ss+1)->pv = &thisThread->lines[ss->ply+1];
 
           value = -search<PV>(pos, ss+1, -beta, -alpha, newDepth, false);
       }
@@ -865,12 +907,7 @@ moves_loop: // When in check, search starts from here
           {
               rm.score = value;
               rm.selDepth = thisThread->selDepth;
-              rm.pv.resize(1);
-
-              assert((ss+1)->pv);
-
-              for (Move* m = (ss+1)->pv; *m != MOVE_NONE; ++m)
-                  rm.pv.push_back(*m);
+              prepend(rm.pv, move, (ss+1)->pv);
 
               // We record how often the best move has been changed in each
               // iteration. This information is used for time management: when
@@ -894,7 +931,7 @@ moves_loop: // When in check, search starts from here
               bestMove = move;
 
               if (PvNode && !rootNode) // Update pv even in fail-high case
-                  update_pv(ss->pv, move, (ss+1)->pv);
+                  prepend(*ss->pv, move, (ss+1)->pv);
 
               if (PvNode && value < beta) // Update alpha! Always alpha < beta
                   alpha = value;
@@ -951,14 +988,6 @@ moves_loop: // When in check, search starts from here
   }
 
 
-  // update_pv() adds current move and appends child pv[]
-
-  void update_pv(Move* pv, Move move, Move* childPv) {
-
-    for (*pv++ = move; childPv && *childPv != MOVE_NONE; )
-        *pv++ = *childPv++;
-    *pv = MOVE_NONE;
-  }
 
 
   // update_all_stats() updates stats at the end of search() when a bestMove is found
@@ -1130,8 +1159,8 @@ string UCI::pv(const Position& pos, Depth depth, Value alpha, Value beta) {
          << " time "     << elapsed
          << " pv";
 
-      for (Move m : rootMoves[i].pv)
-          ss << " " << UCI::move(m);
+      for (auto m : rootMoves[i].pv)
+          ss << " " << Rules::notation(m);
   }
 
   return ss.str();

@@ -1,5 +1,6 @@
 import {test,expect} from "@playwright/test";
 import {vectors} from "./rules.mjs";
+import {searches} from "./search.mjs";
 
 test("native and threaded WASM agree on transitions and undo",async ({page})=>{
   await page.goto("/");
@@ -18,4 +19,16 @@ test("native and threaded WASM agree on transitions and undo",async ({page})=>{
   });
   expect(await page.evaluate(()=>query("fen"))).toMatch(/^fen: rnbskqtbnr/);
   await vectors(async line=>JSON.parse((await page.evaluate(line=>query("rules "+line),line)).slice(7)));
+  await searches(command=>page.evaluate(cmd=>new Promise(resolve=>{
+    const lines=[];
+    function receive(line) {
+      lines.push(...line.split("\n"));
+      if (/^(rules:|best|error|readyok)/.test(lines.at(-1))) {
+        engine.removeMessageListener(receive);
+        resolve(lines);
+      }
+    }
+    engine.addMessageListener(receive);
+    for (const line of cmd.split("\n")) engine.postMessage(line);
+  }),command));
 });

@@ -1,5 +1,6 @@
 #include "codec.h"
 #include "rules.h"
+#include "movegen.h"
 #include "json11.hpp" // Dropbox json11 v1.0.0 (MIT)
 #include "thread.h"
 #include "uci.h"
@@ -25,6 +26,7 @@ struct Replay {
     Json pending, record;
 
     bool verify() {
+        if (hasLegalMove(pos) != bool(MoveList<LEGAL>(pos).size())) return false;
         auto original = snapshot();
         auto key = pos.key();
         for (auto action : inspect(pos).legal) {
@@ -34,7 +36,8 @@ struct Replay {
             Position fresh;
             StateInfo state;
             fresh.set(pos.fen(), &state, Threads.main());
-            bool same = fresh.fen() == pos.fen() && fresh.checkers() == pos.checkers()
+            bool same = hasLegalMove(pos) == bool(MoveList<LEGAL>(pos).size())
+                && fresh.fen() == pos.fen() && fresh.checkers() == pos.checkers()
                 && fresh.material_key() == pos.material_key() && fresh.pawn_key() == pos.pawn_key()
                 && fresh.non_pawn_material() == pos.non_pawn_material()
                 && fresh.psq_score() == pos.psq_score()
