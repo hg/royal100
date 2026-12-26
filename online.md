@@ -141,7 +141,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [3. Offline turns](#3-offline-turns) ✅ | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
 | [4. Saves](#4-offline-saves) ✅ | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
 | [5. Match](#5-match-controller) ✅ | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
-| [6. Durability](#6-durability-and-recovery) | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
+| [6. Durability](#6-durability-and-recovery) ✅ | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
 | [7. Identity and lobby](#7-accounts-and-lobby) | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
 | [8. Connections](#8-connections-and-presence) | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
 | [9. Browser play](#9-browser-play-and-replays) | Routes, lobby, live board, spectators, archive and replay | 4, 8 | Two browsers play and reconnect; an anonymous third browser watches and replays. |
@@ -679,6 +679,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Exercise both colors, all time controls, a move one microsecond before expiry, equality, illegal moves, guessed revisions and a fresh command at clock start. Verify a correspondence increment and a deadline beyond 32-bit milliseconds.
 
 #### 6. Durability and recovery
+
+**Implemented, schema 1.** `go test ./...` exercises actual subprocess kills during receipt rollback, after receipt commit, after two queued receipts and after resolution before publication. The Linux timer test settles a game without traffic. Game state and frames use versioned JSON in SQLite with indexed status, deadlines, receipts and result columns. Remaining release checks include stress at capacity, startup synchronization on the host and review recovery with a corrected executable.
 
 - Stall writes across flag fall and crash before receipt commit, during validation and before notification. Check rollback, lost acknowledgments and timely moves after rejection. Reject guessed future revisions, including equal timestamps. Accept a fresh receipt at `startedAt`.
 - Queue resignation behind a move and draw acceptance behind coronation. A receipt at `10:00:04` must leave a clock starting at `10:00:05` with its opening balance. Race tabs on moves, declines and replaced offers.
