@@ -31,6 +31,7 @@ test("two players reconnect while an anonymous viewer watches and replays",async
     await black.getByRole("button",{name:"Join",exact:true}).click();
     await expect(white.locator("cg-board piece")).toHaveCount(40);
     await expect(black.locator(".orientation-black")).toHaveCount(1);
+    await expect(white.locator("main > header").getByRole("status")).toContainText("Connected");
     await expect(listing).toContainText("Watch");
     await listing.click();
     await expect(viewer.getByText("White to move")).toBeVisible();

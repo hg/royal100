@@ -1,6 +1,6 @@
 .screen {
   min-height: 100dvh;
-  & nav, & .actions, & .status, & .header, & .brand {
+  & nav, & .actions, & .connectionNotice {
     display: flex;
     align-items: center;
     gap: .8rem;
@@ -23,14 +23,46 @@
   & small {color:var(--muted)}
 }
 .header {
-  justify-content:space-between;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) fit-content(25%) minmax(0,1fr);
+  align-items:center;
+  gap:.4rem .8rem;
   padding:.7rem clamp(.9rem,3vw,3rem);
   background:var(--surface);
   border-bottom:4px double var(--accent);
 }
-.brand {font:bold 1.45rem var(--font-display);text-decoration:none}
-.status {justify-content:center;padding:.45rem;color:var(--muted);font-size:.9rem}
-.status [role="alert"] {color:var(--danger)}
+.header > nav {justify-content:flex-end}
+.brand {
+  display:flex;
+  align-items:center;
+  gap:.5rem;
+  font:bold clamp(1.15rem,3vw,1.45rem) var(--font-display);
+  text-decoration:none;
+
+  svg {flex:none}
+}
+.status {
+  justify-self:center;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  min-inline-size:0;
+  max-inline-size:100%;
+  color:var(--muted);
+  font-size:.85rem;
+  line-height:1.25;
+  text-align:center;
+  overflow-wrap:anywhere;
+
+  strong {max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+.connectionNotice {
+  grid-column:1 / -1;
+  overflow-wrap:anywhere;
+
+  &:empty {display:none}
+  [role="alert"] {color:var(--danger)}
+}
 .lobby {
   display:grid;
   gap:1.25rem;
@@ -156,7 +188,19 @@
   & :is(th,td) {border-bottom:1px solid var(--border);padding:.55rem}
   & :is(th,td):last-child {text-align:right}
 }
-@media(width<50rem){.lobby{grid-template-columns:minmax(0,1fr);padding:.65rem}}
+@media (width < 50rem) {
+  .lobby {grid-template-columns:minmax(0,1fr);padding:.65rem}
+  .header > nav {grid-column:1 / -1;justify-content:flex-start;gap:.5rem;font-size:.9rem}
+}
+@media (width < 38rem) {
+  .header {grid-template-columns:minmax(0,1fr) auto}
+  .status {
+    justify-self:end;
+    align-items:flex-end;
+    max-inline-size:min(34vw,13rem);
+    text-align:end;
+  }
+}
 @media (width < 43rem) {
   .log {min-block-size: 14rem}
 }

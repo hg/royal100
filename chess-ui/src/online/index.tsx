@@ -20,15 +20,18 @@ export function Online({id,home}:{id:string|null;home:boolean}){
   return <main className={css.screen}>
     <header className={css.header}>
       <a href="/" className={css.brand}><FaChessKnight/>{appName}</a>
+      <div className={css.status} role="status">
+        {state.session?.alias&&<strong title={state.session.alias}>{state.session.alias}</strong>}
+        <span className={state.status==="live"?css.present:undefined}>{o[state.status]}</span>
+      </div>
       <nav><a href="/online">{o.lobby}</a><a href="/?play=offline">{o.offline}</a><LanguageSelector/></nav>
+      <div className={css.connectionNotice}>
+        {state.status==="reload_required"&&<button onClick={()=>location.reload()}>{o.reload}</button>}
+        {state.status==="replaced"&&<button onClick={()=>client.refresh(true)}>{o.retry}</button>}
+        {state.takeover&&<button onClick={()=>client.open(id,true)}>{o.takeover}</button>}
+        {state.error&&<span role="alert">{error}</span>}
+      </div>
     </header>
-    <div className={css.status} role="status">
-      {state.session?.alias&&<strong>{state.session.alias}</strong>} {o[state.status]}
-      {state.status==="reload_required"&&<button onClick={()=>location.reload()}>{o.reload}</button>}
-      {state.status==="replaced"&&<button onClick={()=>client.refresh(true)}>{o.retry}</button>}
-      {state.takeover&&<button onClick={()=>client.open(id,true)}>{o.takeover}</button>}
-      {state.error&&<span role="alert">{error}</span>}
-    </div>
     {id?state.game?.id===id&&<OnlineGame key={id} state={state} client={client} game={state.game}/>:
       <Lobby state={state} client={client}/>}
   </main>;
