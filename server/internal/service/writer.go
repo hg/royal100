@@ -45,6 +45,11 @@ type Service struct {
 	// Owned exclusively by the writer. Publish runs after commit, before the
 	// next job. It may enqueue immutable messages, never write to a socket.
 	Games            map[string]match.State
+	Views            map[string]Membership
+	starting         map[string]bool
+	Revoke           func(*store.Tx, string)
+	Aliases          map[string]string
+	hashing          chan struct{}
 	Publish          func(match.State, match.State)
 	Notify           func(string, Outcome)
 	Rotate           func()
@@ -77,6 +82,7 @@ func New(db *store.DB, workers rules.Client, now func() int64) (*Service, error)
 		now = func() int64 { return time.Now().UnixMicro() }
 	}
 	s := &Service{DB: db, Workers: workers, Now: now, timer: timer, Games: map[string]match.State{}, ctx: ctx, cancel: cancel,
+		Aliases: map[string]string{}, Views: map[string]Membership{}, starting: map[string]bool{}, hashing: make(chan struct{}, 2),
 		wake: make(chan struct{}, 1), space: make(chan struct{}), pending: map[string][]match.Receipt{}, active: map[string]bool{}, jobs: make(chan job, 512),
 		Window: Token(16), rotated: deadlines.Boot()}
 	return s, nil

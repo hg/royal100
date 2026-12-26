@@ -11,6 +11,15 @@ func (s *Service) recoverGames() error {
 	defer func() { s.recovering = 0 }()
 	if err := s.execute(work{run: func(t *store.Tx) {
 		s.cleanup(t)
+		aliases, e := t.Query("SELECT DISTINCT accounts.id,alias FROM accounts JOIN seats ON account=accounts.id JOIN games ON game=games.id WHERE games.status IN ('open','waiting','playing','review')")
+		store.Must(e)
+		for aliases.Next() {
+			var id, alias string
+			store.Must(aliases.Scan(&id, &alias))
+			s.Aliases[id] = alias
+		}
+		store.Must(aliases.Err())
+		aliases.Close()
 		rows, err := t.Query("SELECT body FROM games WHERE status IN ('open','waiting','playing','review')")
 		store.Must(err)
 		for rows.Next() {

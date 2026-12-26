@@ -142,7 +142,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [4. Saves](#4-offline-saves) ✅ | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
 | [5. Match](#5-match-controller) ✅ | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
 | [6. Durability](#6-durability-and-recovery) ✅ | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
-| [7. Identity and lobby](#7-accounts-and-lobby) | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
+| [7. Identity and lobby](#7-accounts-and-lobby) ✅ | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
 | [8. Connections](#8-connections-and-presence) | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
 | [9. Browser play](#9-browser-play-and-replays) | Routes, lobby, live board, spectators, archive and replay | 4, 8 | Two browsers play and reconnect; an anonymous third browser watches and replays. |
 | [10. Chat and standings](#10-chat-and-standings) | Private delivery, deletion and leaderboard queries | 9 | Only players receive chat, and wins agree with the archive. |
@@ -698,6 +698,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Simulate an engine bug fix that detects missed mate or stalemate on a running board. Restart past the deadline with and without a pending receipt. Expect one board result, unchanged recorded balances and no timeout. On a playable board, reject a newly illegal pending move and show the corrected legal actions. Preserve a pending coronation and leave finished replays unchanged.
 
 #### 7. Accounts and lobby
+
+**Implemented.** `go test ./...` and `go test -race ./...` passed, including simulated memberships, concurrent joins, a single start frame, capacity, whitelist, missing attempt cookie and registration preserving the account. Aliases are ten uppercase RFC 4648 base32 characters, with case-insensitive lookup. HTTP cookie delivery and cross-tab behavior depend on stages 8–9.
 
 - Race two tabs for the last seat and game slot. Verify allocation limits, creator presence and waiting expiry across restarts. Disconnected correspondence games still count.
 - Use simulated board memberships before the socket layer exists. Race the delayed initial inspection with cancel, disconnect, expiry and another start attempt. Commit only one set of colors, board and clock, strictly before the waiting deadline. Verify Royal 960 fixtures and whitelist enforcement.
