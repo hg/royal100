@@ -5,20 +5,15 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/base32"
 	"encoding/hex"
+	"strings"
+
 	"golang.org/x/crypto/argon2"
 	"royal100/internal/store"
-	"strings"
 )
 
-// A ten-character RFC 4648 base32 alias, stored in uppercase.
+// Canonical is the lookup form; accounts retain their display casing.
 func Canonical(alias string) string { return strings.ToUpper(strings.TrimSpace(alias)) }
-func alias() string {
-	var b [7]byte
-	rand.Read(b[:])
-	return base32.StdEncoding.EncodeToString(b[:])[:10]
-}
 func Digest(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
@@ -90,6 +85,7 @@ func (s *Service) Activate(a Session, input Auth, digest, network string) (Sessi
 		return a, "invalid_attempt"
 	}
 	target := a.Account
+	var name string
 	var password []byte
 	if op != "guest" {
 		if len(input.Password) < 8 || len(input.Password) > 256 {
@@ -103,7 +99,7 @@ func (s *Service) Activate(a Session, input Auth, digest, network string) (Sessi
 		}
 		salt := make([]byte, 16)
 		if op == "sign-in" {
-			if err := s.DB.Reader.QueryRow("SELECT id,password FROM accounts WHERE alias=?", Canonical(input.Alias)).Scan(&target, &password); err != nil || len(password) != 48 {
+			if err := s.DB.Reader.QueryRow("SELECT id,alias,password FROM accounts WHERE upper(alias)=?", Canonical(input.Alias)).Scan(&target, &name, &password); err != nil || len(password) != 48 {
 				return a, "invalid_credentials"
 			}
 			copy(salt, password)
@@ -123,7 +119,6 @@ func (s *Service) Activate(a Session, input Auth, digest, network string) (Sessi
 			return
 		}
 		t.Exec("DELETE FROM session_attempts WHERE id=?", input.Attempt)
-		var name string
 		if target == "" {
 			if t.Count("SELECT count(*) FROM accounts WHERE created>?", t.Now-3600e6) >= 100 || t.Count("SELECT count(*) FROM accounts WHERE created>? AND network=?", t.Now-3600e6, network) >= 5 {
 				code = "account_limit"
@@ -132,7 +127,7 @@ func (s *Service) Activate(a Session, input Auth, digest, network string) (Sessi
 			target = Token(16)
 			for {
 				name = alias()
-				if t.Count("SELECT count(*) FROM accounts WHERE alias=?", name) == 0 {
+				if t.Count("SELECT count(*) FROM accounts WHERE upper(alias)=?", Canonical(name)) == 0 {
 					break
 				}
 			}
@@ -145,7 +140,6 @@ func (s *Service) Activate(a Session, input Auth, digest, network string) (Sessi
 			name = a.Alias
 			t.Exec("UPDATE accounts SET password=? WHERE id=?", password, target)
 		} else {
-			name = Canonical(input.Alias)
 			if t.Count("SELECT count(*) FROM accounts WHERE id=? AND alias=? AND password=?", target, name, password) != 1 {
 				code = "invalid_credentials"
 				return

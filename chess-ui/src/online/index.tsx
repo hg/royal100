@@ -77,7 +77,7 @@ function Create({client,state}:Props){
     client.command({kind:"create",settings});
   }}>
     <h2>{o.create}</h2>
-    <label>{o.opponent}<input name="opponent" placeholder={o.anyone} maxLength={10}/></label>
+    <label>{o.opponent}<input name="opponent" placeholder={o.anyone} maxLength={32}/></label>
     <label>{o.position}<select name="variant"><option value="standard">{o.standard}</option><option value="960">Royal 960</option></select></label>
     <label>{setup.playAs}<select name="color" defaultValue="random">{(["random","white","black"] as const).map(c=>
       <option key={c} value={c}>{setup.sides[c]}</option>)}</select></label>

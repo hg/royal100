@@ -32,7 +32,7 @@ function seed(file){
   db.exec(git("show","ce18db2:server/internal/store/schema.sql"));
   const now=Date.now()*1000;
   for(const [name,cookie] of Object.entries(cookies)){
-    db.prepare("INSERT INTO accounts VALUES(?,?,NULL,0,'')").run(name,name.toUpperCase());
+    db.prepare("INSERT INTO accounts VALUES(?,?,NULL,0,'')").run(name,name==="black"?"SilverFox32":name.toUpperCase());
     db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(digest(cookie),name,token(),now+86400e6,Number(name==="revoked"));
   }
   const requests=[
@@ -147,6 +147,7 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     expect((await fetch(origin+"/api/session")).status).toBe(409);
     expect(await (await fetch(origin+"/api/session",{headers:{...headers,Cookie:`__Host-royal100-old=${cookies.revoked}`}})).json()).toMatchObject({alias:""});
     for(const key of ["open","waiting","playing","finished","void"])expect((await game(key)).status).toBe(key);
+    expect((await api("archive?alias=silverfox32")).games).toMatchObject([{id:id.finished,black:"SilverFox32"}]);
     expect(await game("review")).toMatchObject({status:"playing",boardRevision:2,turn:"black",remaining:[610000,600000]});
     const replay=await api("games/"+id.finished);
     const black=await browser.newPage({locale:"en-US",ignoreHTTPSErrors:true});

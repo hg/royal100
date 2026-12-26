@@ -1,6 +1,7 @@
 package service
 
 import (
+	"regexp"
 	"royal100/internal/match"
 	"royal100/internal/store"
 	"strings"
@@ -9,14 +10,15 @@ import (
 	"time"
 )
 
-func guest(t *testing.T, s *Service, a Session, op string) Session {
+func activateTest(t *testing.T, s *Service, a Session, op, alias string) Session {
+	t.Helper()
 	id := Token(16)
 	digest := Digest(Token(32))
 	var code string
 	if err := s.Write(Shared, func(tx *store.Tx) { code = Prepare(tx, a, op, id, digest) }); err != nil || code != "" {
 		t.Fatal(err, code)
 	}
-	input := Auth{Attempt: id, Password: "a long password"}
+	input := Auth{Attempt: id, Alias: alias, Password: "a long password"}
 	if _, code := s.Activate(a, input, "missing", "net"); code == "" {
 		t.Fatal("no cookie")
 	}
@@ -29,6 +31,36 @@ func guest(t *testing.T, s *Service, a Session, op string) Session {
 	}
 	return next
 }
+
+func TestAccountAliases(t *testing.T) {
+	s := openTest(t, t.TempDir()+"/db", nil)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	format := regexp.MustCompile(`^[A-Z][a-z]+[A-Z][a-z]+[0-9]{2}$`)
+	for _, op := range []string{"guest", "register"} {
+		account := activateTest(t, s, Session{}, op, "ChosenName42")
+		if !format.MatchString(account.Alias) || strings.HasSuffix(account.Alias, "69") || account.Alias == "ChosenName42" {
+			t.Fatalf("%s got alias %q", op, account.Alias)
+		}
+		if op == "register" {
+			signedIn := activateTest(t, s, Session{}, "sign-in", " "+strings.ToLower(account.Alias)+" ")
+			if signedIn.Account != account.Account || signedIn.Alias != account.Alias {
+				t.Fatalf("sign-in returned alias %q, want %q", signedIn.Alias, account.Alias)
+			}
+			if err := s.Write(Shared, func(tx *store.Tx) {
+				tx.Exec("INSERT INTO accounts SELECT 'legacy','4KJPIJQ6UE',password,0,'' FROM accounts WHERE id=?", account.Account)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	legacy := activateTest(t, s, Session{}, "sign-in", "4kjpijq6ue")
+	if legacy.Account != "legacy" || legacy.Alias != "4KJPIJQ6UE" {
+		t.Fatalf("legacy sign-in returned alias %q", legacy.Alias)
+	}
+}
+
 func TestLobby(t *testing.T) {
 	s := openTest(t, t.TempDir()+"/db", nil)
 	started := make(chan match.State, 2)
@@ -40,9 +72,11 @@ func TestLobby(t *testing.T) {
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a, b, c := guest(t, s, Session{}, "guest"), guest(t, s, Session{}, "guest"), guest(t, s, Session{}, "guest")
-	next := guest(t, s, a, "register")
-	if next.Account != a.Account || a.Generation == next.Generation || !next.Registered {
+	a := activateTest(t, s, Session{}, "guest", "")
+	b := activateTest(t, s, Session{}, "guest", "")
+	c := activateTest(t, s, Session{}, "guest", "")
+	next := activateTest(t, s, a, "register", "")
+	if next.Account != a.Account || next.Alias != a.Alias || a.Generation == next.Generation || !next.Registered {
 		t.Fatal("registration changed account")
 	}
 	lobby := func(a Session, cmd match.Command) Outcome {
@@ -86,7 +120,7 @@ func TestLobby(t *testing.T) {
 	wg.Wait()
 	select {
 	case g := <-started:
-		if g.White != b.Account || g.Black != a.Account || g.BoardRevision != 1 {
+		if g.White != b.Account || g.Black != a.Account || g.BoardRevision != 1 || g.Settings.Opponent != b.Alias {
 			t.Fatal(g)
 		}
 	case <-time.After(time.Second):

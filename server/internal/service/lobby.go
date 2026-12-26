@@ -91,10 +91,10 @@ func (s *Service) lobby(t *store.Tx, a Session, c match.Command) Outcome {
 		if limit := s.Availability(a.Account, true); limit.Code != "" {
 			return limit
 		}
-		cfg.Opponent = Canonical(cfg.Opponent)
 		g = match.State{ID: Token(16), Creator: a.Account, Status: "open", Revision: 1, Settings: cfg, Deadline: t.Now + 300e6}
-		if cfg.Opponent != "" {
-			if !store.Found(t.QueryRow("SELECT id FROM accounts WHERE alias=?", cfg.Opponent).Scan(&g.Whitelist)) || g.Whitelist == g.Creator {
+		g.Settings.Opponent = ""
+		if opponent := Canonical(cfg.Opponent); opponent != "" {
+			if !store.Found(t.QueryRow("SELECT id,alias FROM accounts WHERE upper(alias)=?", opponent).Scan(&g.Whitelist, &g.Settings.Opponent)) || g.Whitelist == g.Creator {
 				return Outcome{Code: "invalid_opponent"}
 			}
 		}

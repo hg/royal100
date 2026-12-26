@@ -101,7 +101,7 @@ func (h *Server) archive(w http.ResponseWriter, r *http.Request) {
 	stmt := `SELECT game,finished,body FROM results JOIN games ON id=game WHERE 1`
 	args := []any{}
 	if alias := service.Canonical(q.Get("alias")); alias != "" {
-		stmt += ` AND game IN (SELECT seats.game FROM seats JOIN accounts ON accounts.id=account WHERE alias=?)`
+		stmt += ` AND game IN (SELECT game FROM seats WHERE account=(SELECT id FROM accounts WHERE upper(alias)=?))`
 		args = append(args, alias)
 	}
 	if key := q.Get("before"); key != "" {
