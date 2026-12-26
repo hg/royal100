@@ -23,7 +23,11 @@ export interface ID {nonce:string;window:string}
 export interface Outcome {id:ID;code:string;gameId?:string;retryAfterMs?:number;maximum?:number;limit?:string;scope?:string}
 export interface Admission {ticket:string;matched?:string;proposed?:string}
 export interface Lookup {game:Game;frames:Game[]}
+export interface ChatLine {seq:number;sender:string;text:string;sent:number}
+export interface Leader {rank:number;alias:string;wins:number}
 export type Wire =
+  | {type:"chatPage"|"chatMessage";view:View;messages:ChatLine[];older?:boolean}
+  | {type:"chatError";code:string;view:View;operation:string}
   | {type:"snapshot";view:View;socket:string;window:string;session:string;lobby:Lobby;game?:Game}
   | {type:"game";view:View;game:Game}
   | {type:"lobby";lobby:Lobby}
@@ -56,9 +60,16 @@ export async function api<T>(path:string, signal?:AbortSignal, body?:unknown):Pr
 }
 export function decode(line:string):Wire{
   const value=JSON.parse(line);
-  if(!["snapshot","game","lobby","window","received","outcome","error"].includes(value?.type))
+  if(!["snapshot","game","lobby","window","received","outcome","error","chatMessage","chatPage","chatError"].includes(value?.type))
     throw new Error("Invalid message");
   if(value.game && ![value.game.frame,value.game.revision,value.game.boardRevision].every(n=>Number.isSafeInteger(n)&&n>=0))
     throw new Error("Invalid revision");
+  if(value.type==="chatMessage"||value.type==="chatPage"){
+    const lines=value.messages;
+    if(!Array.isArray(lines)||!lines.length||lines.length>50||lines.some((m:ChatLine,i:number)=>
+      !Number.isSafeInteger(m.seq)||m.seq<1||(i>0&&lines[i-1].seq+1!==m.seq)||
+      typeof m.sender!=="string"||typeof m.text!=="string"||[...m.text].length>500))
+      throw new Error("Invalid chat page");
+  }
   return value;
 }

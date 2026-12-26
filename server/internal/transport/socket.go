@@ -18,6 +18,7 @@ type packet struct {
 	private    bool
 }
 type client struct {
+	chat    delivery
 	user    service.Session
 	view    view
 	id      string
@@ -144,6 +145,9 @@ func (h *Server) publish(prev, g match.State) {
 	h.each(func(c *client) {
 		a := c.user.Account
 		if c.view.Game == g.ID {
+			if g.Status != "playing" {
+				c.chat = delivery{}
+			}
 			c.send(object{"type": "game", "view": c.view, "game": board(g, h.S.Aliases, h.S.Now(), a)})
 		}
 		if lobbies[a] == nil {
@@ -210,6 +214,14 @@ func (h *Server) write(c *client) {
 				return
 			}
 			c.bytes.Add(-int64(len(p.body)))
+			if p.private {
+				allowed := false
+				if h.S.Write(service.Durable, func(tx *store.Tx) {
+					allowed = c.view.Generation == p.generation && h.chatAllowed(tx, c)
+				}) != nil || !allowed {
+					continue
+				}
+			}
 			c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if c.conn.WriteMessage(websocket.TextMessage, p.body) != nil {
 				return
@@ -248,11 +260,14 @@ type message struct {
 	Type string `json:"type"`
 	View *view  `json:"view,omitempty"`
 	match.Command
+	Text   string `json:"text,omitempty"`
+	After  int64  `json:"after,omitempty"`
+	Before int64  `json:"before,omitempty"`
 }
 
 func (h *Server) message(c *client, data []byte) {
 	var m message
-	if !decode(bytes.NewReader(data), &m) || !(m.Type == "view" && m.View != nil || m.Type == "command" && valid(m.Command)) {
+	if !decode(bytes.NewReader(data), &m) || !(m.Type == "view" && m.View != nil || m.Type == "command" && valid(m.Command) || m.View != nil && (m.Type == "chatPage" || m.Type == "chatAck" || m.Type == "chatSend")) {
 		c.send(object{"type": "error", "code": "invalid_request"})
 		return
 	}
@@ -277,11 +292,16 @@ func (h *Server) message(c *client, data []byte) {
 				c.send(object{"type": "error", "code": "refresh_game", "view": m.View})
 				return
 			}
-			tx.After(func() { c.view = *m.View; c.snapshot(h) })
+			tx.After(func() { c.chat = delivery{}; c.view = *m.View; c.snapshot(h) })
+			return
+		}
+		if m.Type != "command" {
+			h.chat(tx, c, m)
 			return
 		}
 		if c.user.Account == "" {
 			outcome = service.Outcome{ID: m.ID, Code: "sign_in"}
+			c.send(object{"type": "outcome", "outcome": outcome})
 			return
 		}
 		if class == service.Play {
@@ -301,8 +321,10 @@ func (h *Server) message(c *client, data []byte) {
 	if err != nil {
 		if m.Type == "view" {
 			c.stop("busy")
-		} else {
+		} else if m.Type == "command" {
 			c.send(object{"type": "outcome", "outcome": service.BusyOutcome(m.Command)})
+		} else {
+			c.send(object{"type": "chatError", "view": m.View, "code": "busy", "operation": m.Type})
 		}
 	}
 }

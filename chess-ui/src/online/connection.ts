@@ -1,5 +1,5 @@
 import {api,decode,Failure,nonce} from "./protocol.ts";
-import type {Admission,Command,Game,ID,Lobby,Lookup,Outcome,Session,View,Wire} from "./protocol.ts";
+import type {Admission,ChatLine,Command,Game,ID,Lobby,Lookup,Outcome,Session,View,Wire} from "./protocol.ts";
 
 export function go(path:string) {
   history.pushState(null,"",path);
@@ -7,12 +7,13 @@ export function go(path:string) {
 }
 export function ended(game?:Game){return game && ["finished","void","canceled"].includes(game.status)}
 type State={
+  chat:ChatLine[];
   session?:Session;game?:Game;lobby?:Lobby;frames:Game[];sample:number;
   status:"connecting"|"live"|"record"|"replaced"|"reload_required"|"unavailable";
   error?:string;takeover?:boolean;pending:string[];changing?:boolean;
 };
 type Pending={command:Command & {type:"command";id:ID};generation:number};
-const blank:State={frames:[],sample:0,status:"connecting",pending:[]};
+const blank:State={frames:[],chat:[],sample:0,status:"connecting",pending:[]};
 
 // Exactly one owner per mounted online screen tree. A live view switch keeps
 // the socket, but invalidates all outstanding reads for the previous target.
@@ -68,7 +69,7 @@ export class Connection {
   private resetPrivate(){
     this.pending.clear();
     this.handles=[];
-    this.set({session:undefined,lobby:undefined,pending:[],game:undefined,frames:[]});
+    this.set({session:undefined,lobby:undefined,pending:[],game:undefined,frames:[],chat:[]});
   }
   refresh=(replace=false)=>{
     if(this.disposed||this.state.status==="reload_required")return;
@@ -86,7 +87,7 @@ export class Connection {
     this.life.abort();
     this.life=new AbortController();
     if(!live)this.close();
-    if(switched)this.set({game:undefined,frames:[],error:undefined});
+    if(switched)this.set({game:undefined,frames:[],error:undefined,chat:[]});
     this.set({status:"connecting",takeover:false});
     this.loaded=0;
     const signal=this.life.signal;
@@ -115,7 +116,7 @@ export class Connection {
       if(game.board)this.loadThrough(game.frame);
       if(ended(game)){
         for(const [key,p] of this.pending)if(p.command.gameId===id)this.pending.delete(key);
-        this.close();this.set({status:"record",error:undefined,pending:[...this.pending.values()].map(p=>p.command.kind)});return;
+        this.close();this.set({status:"record",chat:[],error:undefined,pending:[...this.pending.values()].map(p=>p.command.kind)});return;
       }
     }
     if(live&&this.socket?.readyState===WebSocket.OPEN){
@@ -143,7 +144,7 @@ export class Connection {
     };
     socket.onclose=e=>{
       if(socket!==this.socket)return;
-      if(e.reason==="replaced"){this.invalidate();this.set({status:"replaced"});return}
+      if(e.reason==="replaced"){this.invalidate();this.set({status:"replaced",chat:[]});return}
       if(e.reason==="revoked")this.resetPrivate();
       this.failed(new Error());
     };
@@ -172,6 +173,24 @@ export class Connection {
     if("view" in m&&(m.view.generation!==this.view.generation||m.view.gameId!==this.view.gameId))return;
     switch(m.type){
       case "error":throw new Failure(m.code);
+      case "chatError":{
+        if(m.code==="busy"&&m.operation!=="chatSend"){
+          const signal=this.life.signal;
+          window.setTimeout(()=>{if(!signal.aborted)this.catchUp()},500);
+        }else this.set({error:m.code});
+        return;
+      }
+      case "chatPage":
+      case "chatMessage":{
+        if(!this.synced||this.state.game?.status!=="playing")return;
+        const last=this.state.chat.at(-1)?.seq??0;
+        if(!m.older&&(last||m.type==="chatMessage")&&m.messages[0].seq>last+1){this.catchUp();return}
+        if(m.older&&m.messages.at(-1)!.seq+1!==this.state.chat[0]?.seq)return;
+        const lines=new Map([...this.state.chat,...m.messages].map(item=>[item.seq,item]));
+        this.set({chat:[...lines.values()].sort((a,b)=>a.seq-b.seq)});
+        if(!m.older&&m.type==="chatPage")this.chat("chatAck",{after:m.messages.at(-1)!.seq});
+        return;
+      }
       case "snapshot":{
         if(m.session!==this.state.session?.generation){this.refresh(true);return}
         clearTimeout(this.timer);
@@ -179,8 +198,10 @@ export class Connection {
         this.backoff=500;
         this.handles=proposed?[proposed]:[];
         this.window=m.window;
-        this.set({game:m.game,lobby:m.lobby,sample:performance.now(),status:"live",error:undefined});
+        this.set({game:m.game,lobby:m.lobby,sample:performance.now(),status:"live",error:undefined,
+          chat:m.game?.status==="playing"?this.state.chat:[]});
         if(m.game?.board)this.loadThrough(m.game.frame);
+        this.catchUp();
         for(const p of this.pending.values())this.send(p);
         return;
       }
@@ -193,13 +214,24 @@ export class Connection {
         const rev=this.state.game?.revision??0;
         if(m.game.revision<=rev)return;
         if(m.game.revision!==rev+1){this.refresh();return}
-        this.set({game:m.game,sample:performance.now()});
+        const started=this.state.game?.status!=="playing";
+        this.set({game:m.game,sample:performance.now(),chat:m.game.status==="playing"?this.state.chat:[]});
+        if(started)this.catchUp();
         if(m.game.board)this.loadThrough(m.game.frame);
         if(ended(m.game)){
           this.close();this.open(this.view.gameId);
         }
       }
     }
+  }
+  private catchUp(){
+    const {session,game,chat}=this.state;
+    if(game?.status==="playing"&&session?.alias&&[game.creator,game.guest].includes(session.alias))
+      this.chat("chatPage",{after:chat.at(-1)?.seq??0});
+  }
+  chat(type:"chatPage"|"chatSend"|"chatAck",fields:object){
+    if(type==="chatSend")this.set({error:undefined});
+    if(this.synced)this.socket?.send(JSON.stringify({type,view:this.view,...fields}));
   }
   private send(p:Pending){
     if(this.synced&&this.pending.get(p.command.id.nonce)===p)this.socket?.send(JSON.stringify(p.command));

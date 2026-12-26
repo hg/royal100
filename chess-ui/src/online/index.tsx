@@ -3,7 +3,7 @@ import {FaChessKnight} from "react-icons/fa";
 import {LanguageSelector} from "../components/LanguageSelector";
 import {useMessages} from "../i18n";
 import {Connection} from "./connection";
-import {api,type Listing,type Settings,type Outcome} from "./protocol";
+import {api,type Leader,type Listing,type Settings,type Outcome} from "./protocol";
 import {OnlineGame} from "./OnlineGame";
 import css from "./index.module.css";
 
@@ -174,19 +174,42 @@ function Archive(props:Props){
     {before&&<button onClick={()=>setQuery({...query,before})}>{o.more}</button>}
   </section>;
 }
+function Leaderboard(){
+  const {online:o}=useMessages();
+  const [leaders,setLeaders]=useState<Leader[]>();
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    api<Leader[]>("leaderboard",controller.signal).then(rows=>{
+      if(!controller.signal.aborted)setLeaders(rows);
+    }).catch(()=>{if(!controller.signal.aborted)setFailed(true)});
+    return ()=>controller.abort();
+  },[]);
+  return <section className={css.panel}>
+    <h2>{o.leaderboard}</h2>
+    {failed?<p role="alert">{o.error}</p>:leaders&&(
+      leaders.length?<table className={css.leaders}>
+        <thead><tr><th>{o.rank}</th><th>{o.alias}</th><th>{o.wins}</th></tr></thead>
+        <tbody>{leaders.map(row=><tr key={row.alias}>
+          <td>{row.rank}</td><td>{row.alias}</td><td>{row.wins}</td>
+        </tr>)}</tbody>
+      </table>:<p>{o.noWins}</p>
+    )}
+  </section>;
+}
 function Lobby(props:Props){
   const {online:o}=useMessages();
   const {session,lobby}=props.state;
-  const [archive,setArchive]=useState(false);
+  const [tab,setTab]=useState("lobby");
   return <div className={css.lobby}>
     <aside>
       <Account {...props}/>
       {!!session?.alias&&<Create {...props}/>}
     </aside>
     <div>
-      <nav><button aria-pressed={!archive} onClick={()=>setArchive(false)}>{o.lobby}</button>
-        <button aria-pressed={archive} onClick={()=>setArchive(true)}>{o.archive}</button></nav>
-      {archive?<Archive {...props}/>:<>
+      <nav>{(["lobby","archive","leaderboard"] as const).map(key=>
+        <button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{o[key]}</button>)}</nav>
+      {tab==="leaderboard"?<Leaderboard/>:tab==="archive"?<Archive {...props}/>:<>
         {!!lobby?.mine.length&&<section className={css.panel}><h2>{o.mine}</h2>
           {lobby.mine.map(g=><Row {...props} key={g.id} g={g}/>)}</section>}
         <section className={css.panel}><h2>{o.games}</h2>

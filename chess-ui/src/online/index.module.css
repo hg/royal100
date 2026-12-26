@@ -76,4 +76,20 @@
 .controls {display:grid;gap:.75rem}
 .boardArea {--board-height:max(18rem,calc(100dvh - 8rem))}
 .controls input[type="range"] {width:100%}
+.controls .actions input {flex:1 1 8rem}
+.log {
+  max-height:10rem;
+  overflow:auto;
+  font-size:.9rem;
+  white-space:pre-wrap;
+  & p {margin-bottom:.4rem}
+  & strong {color:var(--accent)}
+}
+.leaders {
+  border-collapse:collapse;
+  text-align:left;
+  font-variant-numeric:tabular-nums;
+  & :is(th,td) {border-bottom:1px solid var(--border);padding:.55rem}
+  & :is(th,td):last-child {text-align:right}
+}
 @media(width<50rem){.lobby{grid-template-columns:minmax(0,1fr);padding:.65rem}}

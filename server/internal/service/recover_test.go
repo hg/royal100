@@ -141,3 +141,31 @@ func TestTimer(t *testing.T) {
 		t.Fatal("timer did not fire")
 	}
 }
+
+func TestEndDeletesPrivateHistory(t *testing.T) {
+	for _, void := range []bool{false, true} {
+		path := t.TempDir() + "/state.db"
+		s := openTest(t, path, func() int64 { return 100e6 })
+		if err := seed(s, 100e6); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.execute(work{run: func(tx *store.Tx) {
+			tx.Exec("INSERT INTO chat VALUES('G',1,'A','private',0)")
+			if void {
+				s.void(tx, s.Games["G"])
+			} else {
+				s.save(tx, match.Timeout(s.Games["G"]))
+			}
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		next := openTest(t, path, func() int64 { return 200e6 })
+		if err := next.Start(); err != nil {
+			t.Fatal(err)
+		}
+		var messages, results int
+		if err := next.DB.Reader.QueryRow("SELECT (SELECT count(*) FROM chat),(SELECT count(*) FROM results)").Scan(&messages, &results); err != nil || messages != 0 || void != (results == 0) {
+			t.Fatal(err, messages, results)
+		}
+	}
+}

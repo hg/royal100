@@ -44,6 +44,45 @@ function Ground({model}:{model:Omit<BoardView,"subscribe">}){
   return <div ref={element} className="cg-wrap"/>;
 }
 
+function Chat({state,client}:Props){
+  const {online:o}=useMessages();
+  const key=`royal100:mute:${state.session!.generation}:${state.game!.id}`;
+  const [muted,setMuted]=useState(()=>sessionStorage.getItem(key)==="1");
+  const [text,setText]=useState("");
+  const log=useRef<HTMLDivElement>(null);
+  const lines=muted?state.chat.filter(m=>m.sender===state.session?.alias):state.chat;
+  const latest=lines.at(-1)?.seq;
+  useLayoutEffect(()=>{
+    if(log.current)log.current.scrollTop=log.current.scrollHeight;
+  },[latest]);
+  const count=[...text].length;
+  const disabled=state.status!=="live"||!text.trim()||count>500;
+  return <section className={css.panel} aria-label={o.chat}>
+    <div className={css.actions}>
+      <h2>{o.chat}</h2>
+      <button type="button" onClick={()=>{
+        sessionStorage.setItem(key,muted?"0":"1");
+        setMuted(!muted);
+      }}>{muted?o.unmute:o.mute}</button>
+    </div>
+    {state.chat[0]?.seq>1&&<button disabled={state.status!=="live"}
+      onClick={()=>client.chat("chatPage",{before:state.chat[0].seq})}>{o.older}</button>}
+    <div className={css.log} role="log" ref={log}>
+      {lines.map(m=><p key={m.seq}><strong>{m.sender}</strong> <bdi>{m.text}</bdi></p>)}
+    </div>
+    <form className={css.actions} onSubmit={e=>{
+      e.preventDefault();
+      if(disabled)return;
+      client.chat("chatSend",{text});setText("");
+    }}>
+      <input aria-label={o.message} placeholder={o.message} value={text}
+        onChange={e=>setText(e.target.value)} autoComplete="off"/>
+      <small>{count}/500</small>
+      <button disabled={disabled}>{o.send}</button>
+    </form>
+  </section>;
+}
+
 export function OnlineGame({state,client,game:g}:Props&{game:Game}){
   const {online:o,board,result:r,history:h}=useMessages();
   const [settings]=useSettings();
@@ -149,6 +188,8 @@ export function OnlineGame({state,client,game:g}:Props&{game:Game}){
           <a href="/online">← {o.lobby}</a>
         </section>
         {!alias&&!replay&&<Account state={state} client={client}/>}
+        {player&&g.status==="playing"&&state.status==="live"&&
+          <Chat key={state.session?.generation} state={state} client={client}/>}
       </aside>
       <aside className={boardCss.history}>
         <header><h2>{h.title}</h2><span>{moves.length}</span></header>

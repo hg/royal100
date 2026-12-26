@@ -40,6 +40,7 @@ func (h *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/games/{id}", h.game)
 	mux.HandleFunc("GET /api/games/{id}/frames", h.game)
 	mux.HandleFunc("GET /api/archive", h.archive)
+	mux.HandleFunc("GET /api/leaderboard", h.leaderboard)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path != "/ws" && r.Header.Get("X-Royal100-Version") != Version {

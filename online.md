@@ -145,7 +145,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [7. Identity and lobby](#7-accounts-and-lobby) ✅ | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
 | [8. Connections](#8-connections-and-presence) ✅ | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
 | [9. Browser play](#9-browser-play-and-replays) ✅ | Routes, lobby, live board, spectators, archive and replay | 4, 8 | Two browsers play and reconnect; an anonymous third browser watches and replays. |
-| [10. Chat and standings](#10-chat-and-standings) | Private delivery, deletion and leaderboard queries | 9 | Only players receive chat, and wins agree with the archive. |
+| [10. Chat and standings](#10-chat-and-standings) ✅ | Private delivery, deletion and leaderboard queries | 9 | Only players receive chat, and wins agree with the archive. |
 | [11. Release](#11-release-rehearsal) | Package, proxy, rehearse migration and restart | 10 | A local production build serves offline and online games across an upgrade. |
 
 Stages 2–4 and 5–8 can proceed independently once the stage 1 fixtures pass. Use in-memory history in stage 3, seeded identities and seats in stages 5–6, simulated connections in stage 7 and a small browser protocol client in stage 8. Land coupled changes together: switch the offline engine and its callers together, enable version-2 writes only with a working reader, and expose the online entry point only with a working service. Since `master` deploys automatically, rehearse each release candidate before merging it.
@@ -732,6 +732,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Search the archive by either alias and page through tied finish timestamps. Verify every recorded board, decision and terminal reason without a rules worker, including an unanswered choice and an ending without a board change. Void games remain available only by link.
 
 #### 10. Chat and standings
+
+**Implemented.** `go test ./...` and `go test -race ./...` passed. Tests reopen SQLite with 153 messages, pause delivery across new commits, check acknowledgments, spectator and revoked access, deletion on timeout and void, and top-ten ties. The limit is 30 messages per account per rolling minute and 500 Unicode code points per message. `pnpm test:coverage`, `pnpm build` and `CHROMIUM=/usr/bin/chromium pnpm exec playwright test online` passed, including literal markup, mute across reload, reconnect, spectator isolation and a draw leaving the leaderboard empty. Mute is local to the tab, session and game.
 
 - Send chat, reconnect, then restart the service and reconnect again. Only the two players recover the committed messages in order. Verify revocation stops access. Finish or void the game, restart and confirm the messages are absent from SQLite and the replay.
 - Reconnect with more missed messages than the socket buffer can hold. Pause after one page, commit messages during catch-up and race another commit with the switch to live delivery. Expect each sequence once, in order, while the board continues updating. Interrupt a page and reconnect, then revoke access or end the game mid-page and verify delivery stops.

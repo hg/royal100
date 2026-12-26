@@ -227,7 +227,9 @@ func (s *Service) validate() {
 }
 func (s *Service) resolve(t *store.Tx, j job, reply rules.Reply, err error) {
 	id := j.game
-	t.After(func() { delete(s.active, id); s.dispatch(id) })
+	// Dispatch only after the head, its attempt count and the board have
+	// all been installed. Otherwise a second worker can repeat the old head.
+	defer t.After(func() { delete(s.active, id); s.dispatch(id) })
 	g := s.Games[id]
 	if !g.Live() || g.BoardRevision != j.revision {
 		return
