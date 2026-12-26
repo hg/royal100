@@ -14,6 +14,12 @@ export default defineConfig({
     chunkSizeWarningLimit: Number.MAX_SAFE_INTEGER,
     reportCompressedSize: false,
   },
-  server: { headers },
+  server: {
+    headers,
+    proxy: {
+      "/api/": process.env.ROYAL_API || "http://127.0.0.1:8081",
+      "/ws": { target: process.env.ROYAL_API || "http://127.0.0.1:8081", ws: true },
+    },
+  },
   preview: { headers },
 });

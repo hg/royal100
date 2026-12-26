@@ -143,7 +143,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [5. Match](#5-match-controller) ✅ | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
 | [6. Durability](#6-durability-and-recovery) ✅ | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
 | [7. Identity and lobby](#7-accounts-and-lobby) ✅ | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
-| [8. Connections](#8-connections-and-presence) | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
+| [8. Connections](#8-connections-and-presence) ✅ | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
 | [9. Browser play](#9-browser-play-and-replays) | Routes, lobby, live board, spectators, archive and replay | 4, 8 | Two browsers play and reconnect; an anonymous third browser watches and replays. |
 | [10. Chat and standings](#10-chat-and-standings) | Private delivery, deletion and leaderboard queries | 9 | Only players receive chat, and wins agree with the archive. |
 | [11. Release](#11-release-rehearsal) | Package, proxy, rehearse migration and restart | 10 | A local production build serves offline and online games across an upgrade. |
@@ -708,6 +708,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Pause a legal move after reservation. Commit sign-out first, then resume admission: expect no receipt, worker call or leaked slot. Repeat with same-account session replacement. Reverse the order: commit the receipt, revoke before validation, then resolve exactly once for the original account. A retry from another valid session for that account returns the saved outcome.
 
 #### 8. Connections and presence
+
+**Implemented.** `go test -race ./...`, `pnpm test`, and `CHROMIUM=/usr/bin/chromium pnpm exec playwright test protocol` passed. Playwright starts an isolated Go service on port 14190 and Vite on 4190. Its browser client replaces a socket and switches between two games; only the second board retains presence. API version 1 uses `X-Royal100-Version`. The full 512-account load scenario and every transfer failure boundary remain release checks.
 
 - Register a guest, switch aliases and sign out with two tabs open. Try the revoked sockets and reconnect handles, including a tab that missed the broadcast. Check seat ownership, private data isolation and an unaffected session on another device.
 - In a browser verify HTTPS admission honors `Retry-After` on 429 and 503 and stops on `reload_required` before opening a socket. Test expired, replayed, superseded and revoked tickets, a network change, failed upgrades, heartbeats and slot release.

@@ -1,0 +1,11 @@
+import {mkdtempSync,rmSync} from "node:fs";
+import {spawn,execFileSync} from "node:child_process";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+const dir=mkdtempSync(join(tmpdir(),"royal100-browser-"));
+const cwd=new URL("../../server/",import.meta.url);
+const exe=join(dir,"royal100");
+execFileSync("go",["build","-o",exe,"./cmd/royal100"],{cwd});
+const child=spawn(exe,["-local","-database",join(dir,"test.db"),"-listen","127.0.0.1:14190","-origin","http://127.0.0.1:4190"],{cwd,stdio:"inherit"});
+process.on("SIGTERM",()=>child.kill());
+child.on("exit",code=>{rmSync(dir,{recursive:true,force:true});process.exit(code??0)});
