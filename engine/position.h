@@ -45,7 +45,7 @@ struct StateInfo {
   int    rule50;
   int    pliesFromNull;
   Move   epMove;
-  Square princessSquare;
+  bool pending;
 
   // Not copied when making a move (will be recomputed anyhow)
   Key        key;
@@ -106,9 +106,10 @@ public:
   Square castling_rook_square(CastlingRights cr) const;
 
   // Princess
-  Square princess_square() const;
-  bool queen_captured() const;
-  bool previous_queen_captured() const;
+  bool pending() const { return st->pending; }
+  StateInfo* resolve_choice(bool accept, StateInfo& resolved);
+  void undo_choice(StateInfo* pending, Square crowned);
+  void copy_root(const Position& source, StateInfo& state, Thread* thread);
   bool princess_rights(Color c) const;
 
   // Checking
@@ -263,27 +264,8 @@ inline Move Position::ep_move() const {
   return st->epMove;
 }
 
-inline Square Position::princess_square() const {
-  return st->princessSquare;
-}
-
 inline bool Position::princess_rights(Color c) const {
   return st->princessRights[c];
-}
-
-inline bool Position::previous_queen_captured() const {
-  if (st->previous) //don't crash for first move of game
-  {
-      //std::cout << "<captured piece: " << type_of(st->previous->capturedPiece) << ">" << std::endl;
-      return type_of(st->previous->capturedPiece) == QUEEN;
-  }
-  //return type_of(st->capturedPiece) == QUEEN;
-
-  return false;
-}
-
-inline bool Position::queen_captured() const {
-    return type_of(st->capturedPiece) == QUEEN;
 }
 
 inline bool Position::is_on_semiopen_file(Color c, Square s) const {

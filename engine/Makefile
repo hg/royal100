@@ -38,7 +38,7 @@ BINDIR = $(PREFIX)/bin
 PGOBENCH = ./$(EXE) bench
 
 ### Source and object files
-SRCS = benchmark.cpp bitboard.cpp evaluate.cpp main.cpp \
+SRCS = benchmark.cpp bitboard.cpp evaluate.cpp main.cpp rules.cpp codec.cpp json11.cpp \
 	misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp \
 	search.cpp thread.cpp timeman.cpp uci.cpp ucioption.cpp
 
@@ -164,8 +164,8 @@ endif
 ### ==========================================================================
 
 ### 3.1 Selecting compiler (default = gcc)
-CXXFLAGS += -Wall -Wcast-qual -fno-exceptions -std=c++11 $(EXTRACXXFLAGS)
-DEPENDFLAGS += -std=c++11
+CXXFLAGS += -Wall -Wcast-qual -fno-exceptions -std=c++17 $(EXTRACXXFLAGS)
+DEPENDFLAGS += -std=c++17
 LDFLAGS += $(EXTRALDFLAGS)
 
 ifeq ($(COMP),)
@@ -495,6 +495,24 @@ default:
 ### ==========================================================================
 
 all: $(EXE) .depend
+
+# Independent of the Emscripten object files.
+BUILD_ID ?= local
+NATIVE_FLAGS = -pthread -std=c++17 -DIS_64BIT -DNO_PREFETCH -DBUILD_ID='"$(BUILD_ID)"'
+.PHONY: worker rules-test rules-asan
+NATIVE_OBJS = $(addprefix .native/$(BUILD_ID)/,$(OBJS))
+-include $(NATIVE_OBJS:.o=.d)
+.native/$(BUILD_ID)/%.o: %.cpp
+	@mkdir -p $(@D)
+	g++ $(NATIVE_FLAGS) $(NATIVE_OPT) -MMD -MP -c $< -o $@
+NATIVE_OPT ?= -O3 -DNDEBUG
+worker: $(NATIVE_OBJS)
+	g++ -pthread $(NATIVE_OPT) $^ -o royal100
+rules-test: worker
+	node ../chess-ui/browser/rules.mjs
+rules-asan:
+	$(MAKE) worker BUILD_ID=asan NATIVE_OPT="-O1 -g -fsanitize=address -fno-omit-frame-pointer"
+	node ../chess-ui/browser/rules.mjs
 
 config-sanity:
 	@echo ""

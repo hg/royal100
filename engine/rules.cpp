@@ -1,0 +1,122 @@
+#include "rules.h"
+#include "movegen.h"
+#include <algorithm>
+#include <cctype>
+#include <sstream>
+
+namespace Rules {
+using std::string;
+
+// Position::set assumes a trusted, single-space separated FEN. In particular
+// its K/Q rook scans are unbounded when the named rook is missing.
+bool valid_fen(const string& fen) {
+    if (fen.size() > 160) return false;
+    string board, turn, castle, rights, ep, half, full;
+    std::istringstream in(fen);
+    if (!(in >> board >> turn >> castle >> rights >> ep >> half >> full)
+        || fen != board+" "+turn+" "+castle+" "+rights+" "+ep+" "+half+" "+full
+        || (turn != "w" && turn != "b")) return false;
+    for (auto& n : {half, full})
+        if (n.size() > 8 || n.find_first_not_of("0123456789") != string::npos) return false;
+    if (full.find_first_not_of('0') == string::npos) return false;
+    string ranks[10];
+    int rank = 9, counts[128] = {}, totals[2] = {};
+    for (unsigned char c : board) {
+        auto& row = ranks[rank];
+        if (c == '/') {
+            if (row.size() != 10 || !rank) return false;
+            --rank;
+        } else if (c >= '1' && c <= '9') row.append(c-'0', '.');
+        else {
+            if (string("PNBRSQTKpnbrsqtk").find(c) == string::npos
+                || ++totals[!!std::islower(c)] > 20) return false;
+            ++counts[c];
+            if (std::toupper(c) == 'P' && (rank == 0 || rank == 9)) return false;
+            row += c;
+        }
+        if (row.size() > 10) return false;
+    }
+    if (rank || ranks[0].size() != 10) return false;
+    if (rights != "-" && rights != "S" && rights != "s" && rights != "Ss") return false;
+    for (int d : {0, 'a'-'A'}) {
+        if (counts['K'+d] != 1 || counts['T'+d] > 1 || counts['S'+d] > 1
+            || counts['P'+d] > 10 || (rights.find('S'+d) != string::npos && !counts['S'+d]))
+            return false;
+        int promotions = 0;
+        for (int c : {'N','R','B','Q'})
+            promotions += std::max(0, counts[c+d] - (c == 'Q' ? 1 : 2));
+        if (promotions + counts['P'+d] > 10) return false;
+        auto& row = ranks[d ? 9 : 0];
+        auto king = row.find('K'+d);
+        bool seen[2] = {};
+        if (castle != "-") for (unsigned char c : castle) {
+            if (string("ABCDEFGHIJKQabcdefghijkq").find(c) == string::npos) return false;
+            if (!!std::islower(c) != !!d) continue;
+            int tag = c-d;
+            size_t rook = tag == 'K' ? row.rfind('R'+d) : tag == 'Q' ? row.find('R'+d) : tag-'A';
+            if (king >= 10 || rook >= 10 || row[rook] != 'R'+d
+                || (tag == 'K' && rook < king) || (tag == 'Q' && rook > king)
+                || seen[rook > king]) return false;
+            seen[rook > king] = true;
+        }
+    }
+    if (ep != "-") {
+        if (ep.size() != 4 || ep[0] < 'a' || ep[0] > 'j' || ep[0] != ep[2]) return false;
+        int from = ep[1]-'1', to = ep[3]-'1', f = ep[0]-'a', step = turn == "w" ? -1 : 1;
+        int start = step == 1 ? from : 9-from, dist = (to-from)*step;
+        if (!((start == 1 && (dist == 2 || dist == 3)) || (start == 2 && dist == 2))
+            || ranks[to][f] != (step == 1 ? 'P' : 'p')) return false;
+        for (int r = from; r != to; r += step) if (ranks[r][f] != '.') return false;
+    }
+    return true;
+}
+
+Result adjudicate(const Position& p, bool hasMoves) {
+    if (p.pending()) return Result::Live;
+    if (!hasMoves) return p.is_mate_if_no_moves() ? Result::Mate : Result::Stalemate;
+    return p.rule50_count() >= 100 ? Result::Fifty : Result::Live;
+}
+
+Inspection inspect(const Position& p) {
+    Inspection out;
+    if (p.pending()) out.legal = {Choice::Accept, Choice::Decline};
+    else {
+        MoveList<LEGAL> moves(p);
+        out.result = adjudicate(p, moves.size());
+        if (out.result == Result::Live)
+            for (auto& m : moves) out.legal.emplace_back(m.move);
+    }
+    return out;
+}
+
+Undo choose(Position& p, Choice choice, StateInfo& state) {
+    bool accept = choice == Choice::Accept;
+    Square s = accept ? p.square<PRINCESS>(p.side_to_move()) : SQ_NONE;
+    return {p.resolve_choice(accept, state), s};
+}
+
+bool apply(Position& p, const Action& action, StateInfo& state, Undo& saved) {
+    auto legal = inspect(p).legal;
+    if (std::find(legal.begin(), legal.end(), action) == legal.end()) return false;
+    if (auto m = std::get_if<Move>(&action)) p.do_move(*m, state);
+    else saved = choose(p, std::get<Choice>(action), state);
+    return true;
+}
+
+void undo(Position& p, const Action& action, Undo saved) {
+    if (auto m = std::get_if<Move>(&action)) p.undo_move(*m);
+    else p.undo_choice(saved.pending, saved.crowned);
+}
+
+string notation(const Action& action) {
+    if (auto m = std::get_if<Move>(&action)) {
+        auto square = [](Square s) {
+            return char('a'+file_of(s)) + std::to_string(1+rank_of(s));
+        };
+        string text = square(from_sq(*m)) + square(to_sq(*m));
+        if (type_of(*m) == PROMOTION) text += " pnbrsqtk"[promotion_type(*m)];
+        return text;
+    }
+    return std::get<Choice>(action) == Choice::Accept ? "accept" : "decline";
+}
+}

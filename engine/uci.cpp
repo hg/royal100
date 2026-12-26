@@ -28,6 +28,8 @@
 #endif
 
 #include "evaluate.h"
+#include "codec.h"
+#include "rules.h"
 #include "misc.h"
 #include "movegen.h"
 #include "position.h"
@@ -46,7 +48,7 @@ namespace {
   //const char* StartFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   //const char* StartFEN = "rnbqqkqbnr/pppppppppp/1111111111/1111111111/1111111111/1111111111/1111111111/1111111111/PPPPPPPPPP/RNBQQKQBNR1 w KQkq - 0 1";
   //const char* StartFEN = "rnbqkqqbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBQKQQBNR1 w - 0 1";
-  const char* StartFEN = "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR1 w KQkq Ss - 0 1";
+  const char* StartFEN = "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR w KQkq Ss - 0 1";
 
   // position() is called when engine receives the "position" UCI command.
   // The function sets up the position described in the given FEN string ("fen")
@@ -71,22 +73,29 @@ namespace {
     else
         return;
 
-    states = StateListPtr(new std::deque<StateInfo>(1)); // Drop old and create a new one
-    pos.set(fen, &states->back(), Threads.main());
+    if (!fen.empty() && fen.back() == ' ') fen.pop_back();
+    if (!Rules::valid_fen(fen)) {
+        sync_cout << "error invalid_position" << sync_endl;
+        return;
+    }
+    StateListPtr candidate(new std::deque<StateInfo>(1));
+    Position trial;
+    trial.set(fen, &candidate->back(), Threads.main());
 
     // Parse move list (if any)
     while (is >> token)
     {
-        if (!is_ok(m = UCI::to_move(pos, token)))
+        if (!is_ok(m = UCI::to_move(trial, token)))
         {
-            std::cout << "<ERROR: Illegal move, " << token << ">" << std::endl;
-            break;
+            sync_cout << "error illegal_action" << sync_endl;
+            return;
         }
 
-        states->emplace_back();
-        pos.do_move(m, states->back());
-        //std::cout << "<move: " << token << ">";
+        candidate->emplace_back();
+        trial.do_move(m, candidate->back());
     }
+    states = std::move(candidate);
+    pos.copy_root(trial, states->back(), Threads.main());
   }
 
 
@@ -252,6 +261,12 @@ void handle_command(string& token, const string& cmd, StateListPtr& states,
       else if (token == "position")   position(pos, is, states);
       else if (token == "ucinewgame") Search::clear();
       else if (token == "isready")    sync_cout << "readyok" << sync_endl;
+      else if (token == "rules") {
+          string line;
+          getline(is, line);
+          auto reply = Rules::request(line, &pos, &states);
+          sync_cout << "rules: " << reply << sync_endl;
+      }
 
       else if (token == "valid_moves") print_valid_moves(pos);
       else if (token == "checkers")    print_checkers(pos);

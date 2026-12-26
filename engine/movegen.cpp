@@ -308,8 +308,6 @@ namespace {
             static_assert(true, "Unsupported type in generate_all()");
     }
 
-    ExtMove *startMoves = moveList;
-
     moveList = generate_pawn_moves<Us, Type>(pos, moveList, target);
     moveList = generate_moves<Us, KNIGHT, Checks>(pos, moveList, target);
     moveList = generate_moves<Us, BISHOP, Checks>(pos, moveList, target);
@@ -333,71 +331,6 @@ namespace {
                               //<< ksq << "," << pos.castling_rook_square(cr) << ">";
                     *moveList++ = make<CASTLING>(ksq, pos.castling_rook_square(cr));
                 }
-    }
-
-    ExtMove * endMoves = moveList;
-
-    // Check if the enemy king was attacked. . If so, remove all non-king att
-    bool kingAttacked = pos.attackers_to(pos.square<KING>(~Us), Us);
-
-    if (kingAttacked) //remove all non-king attack moves
-    {
-        //std::cout << "<king attacked: remove some moves.>" << std::endl;
-        for(ExtMove* ml = startMoves; ml < moveList; ml++)
-        {
-            Move m = ml->move;
-            if (to_sq(m) != pos.square<KING>(~Us))
-            {
-                //std::cout << "<removing: " << UCI::move(m);
-                *ml = (--moveList)->move;
-            }
-        }
-    }
-
-    // If the queen was just captured, and we have a princess, there are more
-    // moves
-    if (pos.queen_captured() && pos.pieces(Us, PRINCESS))
-    {
-        Square princessSquare = pos.square<PRINCESS>(Us);
-        //duplicate all moves and add the queen promotion to them.
-        //except the ones from the princess square
-        for(ExtMove* ml = startMoves; ml < endMoves; ml++)
-        {
-            Move m = ml->move;
-            if (from_sq(m) != princessSquare)
-                *moveList++ = Move(m | (1 << 20));
-        }
-
-        //Now, add all moves than the new queen could do (with promotion)
-        if (Checks)
-        {
-            //Don't add moves from this new queen if it can't stop the check.
-            if (!(attacks_bb<QUEEN>(princessSquare) & target & attacks_bb<QUEEN>(pos.square<KING>(~Us), pos.pieces())))
-                return moveList;
-   
-            //don't add moves from this new queen if it is pinned
-            if (pos.blockers_for_king(~Us) & princessSquare)
-                return moveList;
-        }
-  
-        Bitboard b = attacks_bb<QUEEN>(princessSquare, pos.pieces()) & target;
- 
-        if (Checks)
-        {
-            //b &= pos.check_squares(QUEEN);
-            b &= attacks_bb<QUEEN>(pos.square<KING>(~Us), pos.pieces());
-        }
-
-        while (b)
-        {
-            *moveList++ = make_move(princessSquare, pop_lsb(&b), true); //true = promote princess
-        }
-
-        //std::cout << "<Added moves for princess promotion>";
-
-        //for(ExtMove *em = startMoves; em < moveList; em++)
-            //std::cout << "<" << UCI::move(em->move) << ">" << std::endl;
-        //std::cout << "<END>";
     }
 
     return moveList;
@@ -514,7 +447,7 @@ ExtMove* generate<LEGAL>(const Position& pos, ExtMove* moveList) {
 
   Color us = pos.side_to_move();
   Square theirKing = pos.square<KING>(~us);
-  ExtMove *cur = moveList, *cur2 = moveList, *startMoves = moveList;
+  ExtMove *cur = moveList, *cur2 = moveList;
   bool kingAttacked = pos.attackers_to(pos.square<KING>(~us), us);
 
   moveList = pos.checkers() ? generate<EVASIONS    >(pos, moveList)
@@ -536,22 +469,6 @@ ExtMove* generate<LEGAL>(const Position& pos, ExtMove* moveList) {
               *cur2 = (--moveList)->move;
           else
               ++cur2;
-  }
-
-  // if the princess can promote to a queen, add those moves
-  if (pos.queen_captured() && pos.pieces(us, PRINCESS))
-  {
-      Square princessSquare = pos.square<PRINCESS>(us);
-      ExtMove* endMoves = moveList;
-
-      //duplicate all moves and add the queen promotion to them.
-      //except the ones from the princess square
-      for(ExtMove* ml = startMoves; ml < endMoves; ml++)
-      {
-          Move m = ml->move;
-          if (from_sq(m) != princessSquare)
-              *moveList++ = Move(m | (1 << 20));
-      }
   }
 
   return moveList;

@@ -136,7 +136,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 
 | Stage | Build in this order | Depends on | Done when |
 | --- | --- | --- | --- |
-| [1. Rules](#1-board-rules) | Action types, position transitions, native worker and WASM adapter | — | Both builds agree on legal actions, undo and results for shared fixtures. |
+| [1. Rules](#1-board-rules) ✅ | Action types, position transitions, native worker and WASM adapter | — | Both builds agree on legal actions, undo and results for shared fixtures. |
 | [2. Search](#2-computer-search) | Private roots, choice search, principal variations and search output | 1 | A pending root returns a legal choice and finds the forced reply when one exists. |
 | [3. Offline turns](#3-offline-turns) | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
 | [4. Saves](#4-offline-saves) | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
@@ -626,6 +626,8 @@ For **guest creation, registration and sign-in**, confirm the browser has the ne
 Keep automated checks local as specified above. Use the current `pnpm test`, `pnpm test:coverage` and `pnpm build` commands in `chess-ui/`. Keep Node tests independent of a browser or compiled worker. Add separate native fixture and sanitizer targets, a browser suite using a real threaded build, and `go test ./...` plus `go test -race ./...` in `server/`. Run browser scenarios against an isolated service and temporary database with separate browser contexts for independent accounts. Use deterministic barriers and injected clocks for races; reserve actual process kills and Linux timers for integration tests.
 
 #### 1. Board rules
+
+**Complete.** `make -C engine -j8 rules-test` and, after copying the Emscripten 7.0.3 build, `CHROMIUM=/usr/bin/chromium pnpm exec playwright test rules` in `chess-ui/` passed on the same 61 requests. Native mode is `engine/royal100 --rules`. Use `rules <JSON>` for the browser adapter. A successful `replay` stages its history; `install` names the verified request ID. The offline controller switch depends on stages 2–4; do not deploy intermediate engine commits.
 
 - Compare native and WebAssembly results against the [coronation fixtures](chess-ui/test/data/coronation-rules.json). Check legality, decisions, boards, replies and undo. Replacing the blocker on `a4` must leave the queen on `a8`.
 - Test 99 and 100 half-moves, including mate with and without check, stalemate and legal moves remaining. Repetition alone must allow play.

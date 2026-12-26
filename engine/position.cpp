@@ -39,7 +39,7 @@ namespace Zobrist {
   Key psq[PIECE_NB][SQUARE_NB];
   Key enpassant[SQUARE_NB], enpassantFar[SQUARE_NB];
   Key castling[CASTLING_RIGHT_NB];
-  Key side, noPawns;
+  Key side, noPawns, pending, rights[COLOR_NB];
 }
 
 namespace {
@@ -105,6 +105,9 @@ void Position::init() {
 
   Zobrist::side = rng.rand<Key>();
   Zobrist::noPawns = rng.rand<Key>();
+  Zobrist::pending = rng.rand<Key>();
+  for (Color c : {WHITE, BLACK})
+      Zobrist::rights[c] = rng.rand<Key>();
 
   for (Square s = SQ_A1; s <= SQ_J10; ++s)
       Zobrist::enpassantFar[s] = rng.rand<Key>();
@@ -208,7 +211,7 @@ Position& Position::set(const string& fenStr, StateInfo* si, Thread* th) {
   }
 
   // 3.5 Princess Promotion Rights
-  st->princessSquare = SQ_NONE;
+  st->pending = false;
   st->princessRights[WHITE] = false;
   st->princessRights[BLACK] = false;
 
@@ -334,6 +337,9 @@ void Position::set_state(StateInfo* si) const {
       si->key ^= Zobrist::side;
 
   si->key ^= Zobrist::castling[si->castlingRights];
+  if (si->pending) si->key ^= Zobrist::pending;
+  for (Color c : {WHITE, BLACK})
+      if (si->princessRights[c]) si->key ^= Zobrist::rights[c];
 
   for (Piece pc : Pieces)
       for (int cnt = 0; cnt < pieceCount[pc]; ++cnt)
@@ -373,19 +379,19 @@ const string Position::fen() const {
 
   for (Rank r = RANK_10; r >= RANK_1; --r)
   {
+      int blanks = 0;
       for (File f = FILE_A; f <= FILE_J; ++f)
       {
-          //for (emptyCnt = 0; f <= FILE_J && empty(make_square(f, r)); ++f)
-              //++emptyCnt;
-
-          //if (emptyCnt)
-              //ss << emptyCnt;
           if (empty(make_square(f, r)))
-               ss << '1';
-
-          else if (f <= FILE_J)
-              ss << PieceToChar[piece_on(make_square(f, r))];
+          {
+              ++blanks;
+              continue;
+          }
+          if (blanks) ss << blanks;
+          blanks = 0;
+          ss << PieceToChar[piece_on(make_square(f, r))];
       }
+      if (blanks) ss << (blanks == 10 ? 55 : blanks);
 
       if (r > RANK_1)
           ss << '/';
@@ -425,7 +431,7 @@ const string Position::fen() const {
   //En passant square
   //std::cout << "<" << from_sq(ep_move()) << "," << to_sq(ep_move()) << ">" << std::endl;
 
-  ss << (ep_move() == MOVE_NONE ? " - " : " " + UCI::move(ep_move())) + " "
+  ss << (ep_move() == MOVE_NONE ? " -" : " " + UCI::move(ep_move())) + " "
      << st->rule50 << " " << 1 + (gamePly - (sideToMove == BLACK)) / 2;
 
   return ss.str();
@@ -585,6 +591,7 @@ Key Position::en_passant_key(Move push, Bitboard checkers) const {
 bool Position::legal(Move m) const {
 
   assert(is_ok(m));
+  if (pending()) return false;
 
   //std::cout << "<checking move legality: " << UCI::move(m) << ">";
   //std::cout << std::endl;
@@ -634,6 +641,7 @@ bool Position::legal(Move m) const {
 
   // If the king is under attack and this move doesn't attack it, illegal
   Square enemyKsq = square<KING>(~us);
+  if (to == enemyKsq && !pieces(~us, PRINCE)) return false;
   if (attackers_to(enemyKsq, us))
   {
       if (to != enemyKsq)
@@ -685,7 +693,7 @@ bool Position::legal(Move m) const {
   if (piece_on(to) == make_piece(~us, QUEEN))
   {
      //std::cout << "<do move: queen captured>" << std::endl;
-     if (pieces(~us, PRINCESS))
+     if (princess_rights(~us) && pieces(~us, PRINCESS))
      {
          //std::cout << "<do move: there is a princess>" << std::endl;
          Square newQueen = square<PRINCESS>(~us);
@@ -709,7 +717,8 @@ bool Position::legal(Move m) const {
   //std::cout << "<last test>";
   //If after a move, both kings are in check it's not legal.
   Square ourKsq = square<KING>(us) == from ? to : square<KING>(us);
-  Bitboard checkSquares = attacks_bb(pt, square<KING>(~us), pieces());
+  Bitboard checkSquares = pt == PAWN ? pawn_attacks_bb(~us, enemyKsq)
+                                     : attacks_bb(pt, enemyKsq, pieces());
 
   // if promotion, add more check squares
   if (type_of(m) == PROMOTION)
@@ -729,24 +738,6 @@ bool Position::legal(Move m) const {
       if (theirCheckers)
           return false;
   }
-
-  if (promote_princess(m))
-  {
-      //std::cout << "<move requested to promote princess>";
-      //std::cout << "<queen_captured: " << queen_captured() << ">" << std::endl;
-      if (!queen_captured())
-      {
-          //std::cout << "<illegal move: queen not captured on last move>" << std::endl;
-          return false;
-      }
-
-      if (!princess_rights(us))
-      {
-          //std::cout << "<illegal move: requests promotion, but no rights.>" << std::endl;
-          return false;
-      }
-  }
-  //else std::cout << "<move does not request princess promotion>" << std::endl;
 
   // non-royal pieces
   // A non-king move is legal if and only if it is not pinned or it
@@ -769,7 +760,7 @@ bool Position::pseudo_legal(const Move m) const {
   Square to = to_sq(m);
   Piece pc = moved_piece(m);
 
-  if (promote_princess(m) && !queen_captured())
+  if (pending() || promote_princess(m))
       return false;
 
   // Use a slower but simpler function for uncommon cases
@@ -848,7 +839,9 @@ bool Position::gives_check(Move m) const {
       return false;
 
   // Is there a direct check?
-  if (attacks_bb(type_of(piece_on(from)), square<KING>(~sideToMove), pieces()) & to)
+  Square king = square<KING>(~sideToMove);
+  PieceType pt = type_of(piece_on(from));
+  if ((pt == PAWN ? pawn_attacks_bb(~sideToMove, king) : attacks_bb(pt, king, pieces())) & to)
       return true;
 
   // Is there a discovered check?
@@ -910,7 +903,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   // ones which are going to be recalculated from scratch anyway and then switch
   // our state pointer to point to the new (ready to be updated) state.
   std::memcpy(&newSt, st, offsetof(StateInfo, key));
-  newSt.princessSquare= SQ_NONE;
+  assert(!pending());
   newSt.previous = st;
   st = &newSt;
 
@@ -927,36 +920,8 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   Piece pc = piece_on(from);
   Piece captured = type_of(m) == ENPASSANT ? make_piece(them, PAWN) : piece_on(to);
 
-  //std::cout << "LEGAL MOVES: ";
-  //for (const auto& m2 : MoveList<LEGAL>(*this))
-      //std::cout << "<" << from_sq(m2) << "," << to_sq(m2) << ">";
-  //std::cout << std::endl;
-
-  //std::cout << "<move: " << from_sq(m) << "," << to_sq(m) << ">" << *this;
-  //std::cout << "<FEN: " << fen() << ">" << std::endl;
-  //std::cout << *this;
-
-  //test code
-  //if (st->previous->capturedPiece == make_piece(us, QUEEN)) //opponent killed a queen
-  //if (queen_captured())
-      //m |= Move(1 << 20); //add request to promote princess
-      //m = Move(m | (1 << 20));
-
   assert(color_of(pc) == us);
   assert(captured == NO_PIECE || color_of(captured) == (type_of(m) != CASTLING ? them : us));
-
-  if (!pieces(~us, PRINCE))
-  {
-      //assert(type_of(captured) != KING);
-
-      if (type_of(captured) == KING)
-      {
-          std::cout << "<ASSERT FAILED>" << *this
-                    << "<move: " << UCI::move(m) << ">" << std::endl;
-          std::cout << "<previous move: " << std::hex << st->previous->key << ">";
-          somethingBAD = true;
-      }
-  }
 
   if (type_of(m) == CASTLING)
   {
@@ -1012,7 +977,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
           // Update hash keys
           k ^= Zobrist::psq[oldPrince][princeSquare] ^ Zobrist::psq[newking][princeSquare];
-          st->materialKey ^=  Zobrist::psq[oldPrince][1]
+          st->materialKey ^=  Zobrist::psq[newking][1]
                             ^ Zobrist::psq[oldPrince][0];
 
           // Update material
@@ -1041,58 +1006,6 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
       // Reset rule 50 counter
       st->rule50 = 0;
-  }
-
-  //else if (type_of(captured) == QUEEN)
-  //if (type_of((st-1)->capturedPiece) == QUEEN) //opponent killed a queen
-  //if ((st-1)->capturedPiece == make_piece(us, QUEEN)) //opponent killed a queen
-  //if (st->previous->capturedPiece == make_piece(us, QUEEN)) //opponent killed a queen
-  //std::cout << "<previous queen captured? " << previous_queen_captured() << ">" << std::endl;
-  //if (promote_princess(m))
-  if (previous_queen_captured())
-  {
-      //If we have rights to promote the Princess
-      //std::cout << "<move requests to promote princess>" << std::endl;
-      //std::cout << "<queen captured: " << queen_captured() << ">" << std::endl;
-      if (promote_princess(m) && st->princessRights[us])
-      {
-          //std::cout << "<princess promotion possible>" << *this << std::endl;
-          if (pieces(us, PRINCESS))
-          {
-              Piece newQueen = make_piece(us, QUEEN);
-              Piece oldPrincess = make_piece(us, PRINCESS);
-              Square princess = square<PRINCESS>(us);
-
-              // If it doesn't attack the king, or they have a prince,
-              // it's OK to promote
-              if ((!(attacks_bb<QUEEN>(princess, pieces()) & square<KING>(~us))) ||
-                   (pieces(~us, PRINCE)))
-              {
-                  st->princessSquare = princess;
-                  //std::cout << "<promoting princess at: " << st->princessSquare << ">" << std::endl;
-                  //std::cout << *this;
-
-                  remove_piece(princess);
-                  put_piece(newQueen, princess);
-
-                  // Update hash keys
-                  k ^= Zobrist::psq[oldPrincess][princess];
-                  k ^= Zobrist::psq[newQueen][princess];
-                  st->materialKey ^= Zobrist::psq[oldPrincess][1];
-                  st->materialKey ^= Zobrist::psq[oldPrincess][0];
-
-                  // Update material
-                  st->nonPawnMaterial[us] -= PieceValue[MG][PRINCESS];
-                  st->nonPawnMaterial[us] += PieceValue[MG][QUEEN];
-
-                  //std::cout << "<after promotion: " << *this;
-              }
-          } //we have a princess
-      } //we have rights to promote a princess
-
-      //Regardless of whether we promoted or not, we no longer have the choice
-      //std::cout << "< removing promotion rights for: " << us << ">" << std::endl;
-      st->princessRights[us] = false;
   }
 
   // Update hash key
@@ -1162,6 +1075,13 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   // Set capture piece
   st->capturedPiece = captured;
+  if (type_of(captured) == PRINCESS && st->princessRights[them])
+  {
+      st->princessRights[them] = false;
+      k ^= Zobrist::rights[them];
+  }
+  st->pending = type_of(captured) == QUEEN && st->princessRights[them] && pieces(them, PRINCESS);
+  if (st->pending) k ^= Zobrist::pending;
 
   // Calculate checkers bitboard (if move gives check)
   // Extra careful here, as a PRINCE promotes to a KING and reverts
@@ -1204,6 +1124,40 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   return somethingBAD;
 }
 
+
+void Position::copy_root(const Position& source, StateInfo& state, Thread* thread) {
+  StateInfo saved = *source.st;
+  set(source.fen(), &state, thread);
+  state = saved;
+}
+
+StateInfo* Position::resolve_choice(bool accept, StateInfo& resolved) {
+  assert(pending() && princess_rights(sideToMove) && pieces(sideToMove, PRINCESS));
+  StateInfo* original = st;
+  resolved = *st; // Same ply: share the predecessor, never link through the choice.
+  st = &resolved;
+  st->pending = false;
+  st->princessRights[sideToMove] = false;
+  if (accept)
+  {
+      Square s = square<PRINCESS>(sideToMove);
+      remove_piece(s);
+      put_piece(make_piece(sideToMove, QUEEN), s);
+  }
+  set_state(st);
+  assert(pos_is_ok());
+  return original;
+}
+
+void Position::undo_choice(StateInfo* original, Square crowned) {
+  if (crowned != SQ_NONE)
+  {
+      remove_piece(crowned);
+      put_piece(make_piece(sideToMove, PRINCESS), crowned);
+  }
+  st = original;
+  assert(pos_is_ok());
+}
 
 /// Position::undo_move() unmakes a move. When it returns, the position should
 /// be restored to exactly the same state as before the move was made.
@@ -1273,43 +1227,6 @@ void Position::undo_move(Move m) {
       }
   }
 
-  // Demote princess if necessary
-  //if (type_of(st->capturedPiece) == QUEEN)
-  //{
-     //std::cout << "<a queen was captured>" << std::endl;
-     //std::cout << "<" << st->princessPromote << ">" << std::endl;
-     if (st->princessSquare != SQ_NONE)
-     {
-         //Looks like a princess was promoted here, demote her
-         Square princessSquare = st->princessSquare;
-
-         //std::cout << "<princess promoted here, demote her: " << princessSquare << ">" << *this;
-
-         assert((type_of(piece_on(princessSquare)) == QUEEN) ||
-                (type_of(piece_on(princessSquare)) == PRINCESS));
-
-         if (type_of(piece_on(princessSquare)) == QUEEN)
-         {
-             //std::cout << "<demoting queen at: " << st->princessPromote << ">" << std::endl;
-             //std::cout << *this;
-
-             remove_piece(princessSquare);  // remove the queen
-             put_piece(make_piece(us, PRINCESS), princessSquare);
-         }
-
-         //assume if princess was demoted, then we had rights, reinstate them
-         //std::cout << "<reinstating princess rights for: " << us << ">" << std::endl;
-         st->princessRights[us] = true;
-     }
-  //}
-
-
-  // Reset princess promote square
-  //if (st->princessPromote != SQ_NONE)
-  st->princessSquare = SQ_NONE;
-
-  //if (st->princessPromote != SQ_NONE)
-      //std::cout << "<position after undomove>" << *this;
   // Finally point our state pointer back to the previous state
   st = st->previous;
   --gamePly;
@@ -1557,6 +1474,8 @@ bool Position::pos_is_ok() const {
   assert(sideToMove == WHITE || sideToMove == BLACK);
   assert(piece_on(square<KING>(WHITE)) == W_KING);
   assert(piece_on(square<KING>(BLACK)) == B_KING);
+  assert(!pending() || (st->capturedPiece == make_piece(sideToMove, QUEEN)
+         && princess_rights(sideToMove) && pieces(sideToMove, PRINCESS)));
 
   //if (ep_move() != MOVE_NONE)
           //assert((relative_rank(sideToMove, to_sq(ep_square())) == RANK_6) ||
