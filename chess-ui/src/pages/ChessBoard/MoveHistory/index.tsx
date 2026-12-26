@@ -92,6 +92,7 @@ function TableRow({ history, move, number, current, onSelect }: MoveProps) {
 }
 
 function CompactMove({ history, move, number, current, onSelect }: MoveProps) {
+  const {online}=useMessages();
   const ref = useScrollToMove<HTMLLIElement>(current);
   const coordinates = `${formatMove(move.from)}–${formatMove(move.to)}`;
   const content = (
@@ -99,6 +100,7 @@ function CompactMove({ history, move, number, current, onSelect }: MoveProps) {
       <MovePiece role={move.piece.role} color={move.color} />
       {coordinates}
       {move.captured && <MovePiece role={move.captured.role} color={move.captured.color} />}
+      {move.decision && <small>{online.decision[move.decision]}</small>}
     </>
   );
   return (

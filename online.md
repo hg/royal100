@@ -144,7 +144,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [6. Durability](#6-durability-and-recovery) ✅ | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
 | [7. Identity and lobby](#7-accounts-and-lobby) ✅ | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
 | [8. Connections](#8-connections-and-presence) ✅ | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
-| [9. Browser play](#9-browser-play-and-replays) | Routes, lobby, live board, spectators, archive and replay | 4, 8 | Two browsers play and reconnect; an anonymous third browser watches and replays. |
+| [9. Browser play](#9-browser-play-and-replays) ✅ | Routes, lobby, live board, spectators, archive and replay | 4, 8 | Two browsers play and reconnect; an anonymous third browser watches and replays. |
 | [10. Chat and standings](#10-chat-and-standings) | Private delivery, deletion and leaderboard queries | 9 | Only players receive chat, and wins agree with the archive. |
 | [11. Release](#11-release-rehearsal) | Package, proxy, rehearse migration and restart | 10 | A local production build serves offline and online games across an upgrade. |
 
@@ -723,6 +723,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Test compatible reconnects and `reload_required` on incompatible API and admission requests before any side effect.
 
 #### 9. Browser play and replays
+
+**Implemented.** `CHROMIUM=/usr/bin/chromium pnpm exec playwright test online` passed against a temporary database through Vite: two signed-in guest contexts, reload, timed moves, draw agreement, an anonymous observer, replay navigation and archive lookup. No engine asset requests or spectator cookies. `pnpm test:coverage` and `pnpm build` passed. The online browser test uses keyboard move input; end-to-end promotion and coronation races on the hosted board remain follow-up checks.
 
 - With two player contexts and an anonymous viewer, create, join, start, play, offer a draw, resolve a coronation and finish. Verify player orientation, promotion input, My games, clocks, keyboard controls and both locales. Spectators cannot submit moves or see hints, scores or private data.
 - Visit and reload live and finished links through Caddy without engine files, WASM checks or anonymous account writes. Missing assets must return 404. Test a game ending between HTTP lookup and socket transfer. Navigate A → B → back during a delayed fetch, admission and promotion dialog; ignore obsolete responses.

@@ -12,6 +12,7 @@ import { HotkeyContextProvider } from "./utils/hotkeys";
 import { transitionView } from "./utils/viewTransition";
 import { useLocale, useMessages } from "./i18n";
 import { LanguageSelector } from "./components/LanguageSelector";
+import { Online } from "./online";
 
 function WasmUnsupported() {
   const messages = useMessages();
@@ -44,6 +45,7 @@ interface AppState {
 }
 
 function GameScreens() {
+  const [path,setPath]=useState(location.pathname);
   const [{ setupConfig, session }, setAppState] = useState<AppState>({
     setupConfig: defaultConfig,
   });
@@ -66,12 +68,32 @@ function GameScreens() {
   }
 
   const returnToSetup = useCallback(() => {
+    setPath(location.pathname);
     transitionView("screen", () => {
       setAppState((current) => current.session === session
         ? { setupConfig: current.setupConfig }
         : current);
     });
   }, [session]);
+
+  useLayoutEffect(()=>{
+    function navigate(){
+      if(session) dispatchEvent(new Event("offline-exit"));
+      else setPath(location.pathname);
+    }
+    function click(event:MouseEvent){
+      const link=event.target instanceof Element?event.target.closest("a"):null;
+      if(event.defaultPrevented||event.button||event.altKey||event.metaKey||event.shiftKey||event.ctrlKey||
+        !link||link.target||link.origin!==location.origin||!/^\/(?:online|game\/[\w-]+)?$/.test(link.pathname))return;
+      event.preventDefault();
+      history.pushState(null,"",link.href);
+      navigate();
+    }
+    window.addEventListener("popstate",navigate);
+    document.addEventListener("click",click);
+    return ()=>{window.removeEventListener("popstate",navigate);document.removeEventListener("click",click)};
+  },[session]);
+  if(!session&&(path==="/online"||path.startsWith("/game/")))return <Online id={path==="/online"?null:path.slice(6)}/>;
 
   return session ? (
     <Offline {...session} onReturnToSetup={returnToSetup} />

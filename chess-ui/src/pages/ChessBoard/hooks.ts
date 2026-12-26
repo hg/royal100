@@ -94,6 +94,7 @@ export function useGame(
         if (!session.signal.aborted) console.error(error);
       }
       leaving = false;
+      if (location.pathname!=="/") history.pushState(null,"","/");
       await game.cancelExit();
     };
 
@@ -113,6 +114,7 @@ export function useGame(
       }
     });
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("offline-exit", leaveGame);
     setGame(game);
 
     // Avoid starting a worker for the session immediately disposed by Strict Mode.
@@ -130,6 +132,7 @@ export function useGame(
     return () => {
       session.abort();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("offline-exit", leaveGame);
       exitGame.current = onReturnToSetup;
       unsubscribe();
       detach();

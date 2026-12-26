@@ -6,7 +6,10 @@ import type { Game } from "../../game/game";
 import { playMoveSound, playSelectSound } from "./sounds";
 import { boardDimensions } from "../../utils/consts";
 
-export function attachBoard(element: HTMLElement, game: Game, onError: (error: unknown) => void) {
+export type BoardView = Pick<Game,"fen"|"subscribe"|"move"|"moves"|"isPlaying"|"hint"|"moveChoices"|
+  "currentMove"|"destinations"|"bottomColor"|"turnColor"|"check"|"canMove">;
+
+export function attachBoard(element: HTMLElement, game: BoardView, onError: (error: unknown) => void) {
   let attached = true;
   const ground = Chessground(element, {
     fen: game.fen?.pieces ?? "10/10/10/10/10/10/10/10/10/10",
