@@ -140,7 +140,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [2. Search](#2-computer-search) ✅ | Private roots, choice search, principal variations and search output | 1 | A pending root returns a legal choice and finds the forced reply when one exists. |
 | [3. Offline turns](#3-offline-turns) ✅ | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
 | [4. Saves](#4-offline-saves) ✅ | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
-| [5. Match](#5-match-controller) | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
+| [5. Match](#5-match-controller) ✅ | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
 | [6. Durability](#6-durability-and-recovery) | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
 | [7. Identity and lobby](#7-accounts-and-lobby) | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
 | [8. Connections](#8-connections-and-presence) | Admission, subscriptions, presence, replacement and revocation | 7 | One reserved connection can reach every seated game without creating false presence. |
@@ -671,6 +671,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Separately check the [timeout repair](chess-ui/test/data/coronation-timeout.royal100), [false stalemate](chess-ui/test/game.test.ts) and ordinary results. Only the broken timeout reopens play. Check both players’ balances and prompts across saves, resignation, timeout and undo before and after a choice.
 
 #### 5. Match controller
+
+**Complete.** `make -C engine -j8 worker` followed by `go test ./...` in `server/` passed. `internal/match` exercises receipt ordering, draws, resignation, timeouts, both coronation answers, native worker interchange and mismatched builds. Native tests expect the default `local` build ID.
 
 - Finish scripted games by mate, stalemate, half-move draw, agreement, resignation and timeout. Check exact balances, increments, active side, revisions, offer lifetime and recorded frames after each transition. Test late promotion, unanswered coronation, a nonterminal choice and a terminal answer.
 - Interleave two games on both native workers, moving each pending choice to the other worker. Compare with single-worker results. Reject an incompatible handshake and a reply from a retired worker generation.
