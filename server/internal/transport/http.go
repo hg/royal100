@@ -26,6 +26,7 @@ type Server struct {
 func New(s *service.Service, origin string) *Server {
 	h := &Server{S: s, Origin: origin, slots: map[string]*slot{}, tickets: map[string]*ticket{}, attempts: map[string][]int64{}}
 	s.Publish = h.publish
+	s.PublishPresence = h.publishPresence
 	s.Revoke = h.revoke
 	s.Notify = h.notify
 	s.Rotate = func() { h.each(func(c *client) { c.send(object{"type": "window", "window": s.Window}) }) }

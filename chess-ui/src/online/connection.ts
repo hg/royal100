@@ -213,8 +213,16 @@ export class Connection {
       case "outcome":this.resolve(m.outcome);return;
       case "game":{
         if(!this.synced||m.game.id!==this.view.gameId)return;
-        const rev=this.state.game?.revision??0;
-        if(m.game.revision<=rev)return;
+        const game=this.state.game;
+        const rev=game?.revision??0;
+        if(m.game.revision<rev)return;
+        if(m.game.revision===rev){
+          // Board presence can change without a move or a new clock sample.
+          const {opponentPresent}=m.game;
+          if(game&&opponentPresent!==undefined&&opponentPresent!==game.opponentPresent)
+            this.set({game:{...game,opponentPresent}});
+          return;
+        }
         if(m.game.revision!==rev+1){this.refresh();return}
         const started=this.state.game?.status!=="playing";
         this.set({game:m.game,sample:performance.now(),chat:m.game.status==="playing"?this.state.chat:[]});

@@ -34,6 +34,7 @@ export const ru: Messages = {
     create:"Создать партию",join:"Присоединиться",watch:"Смотреть",openGame:"К доске",yourMove:"Ваш ход",
     games:"Открытые партии",mine:"Мои партии",empty:"Нет партий.",away:"Создатель отошёл",
     opponent:"Псевдоним соперника (необязательно)",anyone:"Любой",position:"Начальная позиция",standard:"Обычная",
+    opponentOnline:"Соперник онлайн",opponentOffline:"Соперник не в сети",
     correspondence:"Шахматы по переписке",notice:"Партия может длиться месяцами. Между ходами соперника могут пройти дни.",
     status:{open:"Открыта",waiting:"Ожидание начала",playing:"Идёт игра",review:"На проверке",finished:"Завершена",void:"Аннулирована · ошибка проверки",canceled:"Отменена"},
     archive:"Архив",search:"Поиск",more:"Ещё партии",replay:"Просмотр",start:"Начальная позиция",

@@ -73,6 +73,8 @@
   & strong {font:600 1.04rem var(--font-notation)}
 }
 .active {background:var(--selected);color:var(--accent)}
+.present {color:var(--success)}
+.absent {color:var(--muted)}
 .controls {display:grid;gap:.75rem}
 .boardArea {--board-height:max(18rem,calc(100dvh - 8rem))}
 .controls input[type="range"] {width:100%}

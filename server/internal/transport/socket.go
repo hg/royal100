@@ -157,9 +157,27 @@ func (c *client) snapshot(h *Server) {
 	lobby["games"] = games
 	msg := object{"type": "snapshot", "view": c.view, "socket": c.id, "window": h.S.Window, "session": c.user.Generation, "lobby": lobby}
 	if g, ok := h.S.Games[c.view.Game]; ok {
-		msg["game"] = board(g, h.S.Aliases, h.S.Now(), c.user.Account)
+		msg["game"] = h.liveBoard(g, c.user.Account)
 	}
 	c.send(msg)
+}
+func (h *Server) liveBoard(g match.State, account string) object {
+	msg := board(g, h.S.Aliases, h.S.Now(), account)
+	if g.Status == "playing" && g.Seated(account) {
+		opponent := g.Creator
+		if account == g.Creator {
+			opponent = g.Guest
+		}
+		msg["opponentPresent"] = h.S.Present(g.ID, opponent)
+	}
+	return msg
+}
+func (h *Server) publishPresence(g match.State, account string) {
+	h.each(func(c *client) {
+		if c.view.Game == g.ID && c.user.Account != account && g.Seated(c.user.Account) {
+			c.send(object{"type": "game", "view": c.view, "game": h.liveBoard(g, c.user.Account)})
+		}
+	})
 }
 func (h *Server) publish(prev, g match.State) {
 	lobbies := map[string][]byte{}
@@ -177,7 +195,7 @@ func (h *Server) publish(prev, g match.State) {
 			if g.Status != "playing" {
 				c.chat = delivery{}
 			}
-			c.send(object{"type": "game", "view": c.view, "game": board(g, h.S.Aliases, h.S.Now(), a)})
+			c.send(object{"type": "game", "view": c.view, "game": h.liveBoard(g, a)})
 		}
 		if lobbies[a] == nil {
 			lobbies[a] = append(store.JSON(h.personal(a, seated[a]))[1:], '}')

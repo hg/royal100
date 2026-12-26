@@ -42,8 +42,8 @@ type Service struct {
 	DB      *store.DB
 	Workers rules.Client
 	Now     func() int64
-	// Owned exclusively by the writer. Publish runs after commit, before the
-	// next job. It may enqueue immutable messages, never write to a socket.
+	// Owned exclusively by the writer. Publish callbacks run after commit,
+	// before the next job. They may enqueue messages, never write to a socket.
 	Games            map[string]match.State
 	Views            map[string]Membership
 	starting         map[string]bool
@@ -51,6 +51,7 @@ type Service struct {
 	Aliases          map[string]string
 	hashing          chan struct{}
 	Publish          func(match.State, match.State)
+	PublishPresence  func(game match.State, account string)
 	Notify           func(string, Outcome)
 	Rotate           func()
 	Window, previous string

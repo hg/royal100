@@ -160,6 +160,16 @@ func (s *Service) Switch(t *store.Tx, remove []string, instance string, target M
 	})
 	for id := range affected {
 		g := s.Games[id]
+		if g.Status == "playing" && s.PublishPresence != nil {
+			for _, account := range []string{g.Creator, g.Guest} {
+				before := s.Present(id, account)
+				t.After(func() {
+					if s.Present(id, account) != before {
+						s.PublishPresence(g, account)
+					}
+				})
+			}
+		}
 		if !g.Pending() || s.expire(t, g) {
 			continue
 		}

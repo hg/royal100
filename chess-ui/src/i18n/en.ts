@@ -30,6 +30,7 @@ export const en = {
     create:"Create game",join:"Join",watch:"Watch",openGame:"Open board",yourMove:"Your turn",
     games:"Public games",mine:"My games",empty:"No games to show.",away:"Creator away",
     opponent:"Opponent alias (optional)",anyone:"Anyone",position:"Starting position",standard:"Standard",
+    opponentOnline:"Opponent online",opponentOffline:"Opponent offline",
     correspondence:"Correspondence chess",notice:"This game can last months. Your opponent may be away for days between moves.",
     status:{open:"Open",waiting:"Waiting to start",playing:"Playing",review:"Under review",finished:"Finished",void:"Void · validation failed",canceled:"Canceled"},
     archive:"Archive",search:"Search",more:"More games",replay:"Replay",start:"Starting position",

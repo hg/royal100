@@ -13,6 +13,7 @@ export interface Listing {
 export interface Game extends Listing {
   board?:RulesState;
   offer?:{id:string;side:"white"|"black"};
+  opponentPresent?:boolean;
 }
 export interface Lobby {games:Listing[];mine:Listing[];create:Outcome;join:Outcome}
 export interface Command {

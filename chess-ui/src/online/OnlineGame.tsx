@@ -148,6 +148,10 @@ export function OnlineGame({state,client,game:g}:Props&{game:Game}){
           <h2 aria-live="polite">{title}</h2>
           <Description g={g}/>
           {g.white?<Clocks g={replay?{...frame,status:g.status}:g} sample={state.sample}/>:<p>{g.creator} · {g.guest||g.settings.opponent||o.anyone}</p>}
+          {live&&g.opponentPresent!==undefined&&
+            <p role="status" className={g.opponentPresent?css.present:css.absent}>
+              {g.opponentPresent?o.opponentOnline:o.opponentOffline}
+            </p>}
           <Seat client={client} state={state} g={g}/>
           {live&&<>
             {mover&&g.pending&&<div className={css.actions}>
