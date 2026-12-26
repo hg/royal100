@@ -43,17 +43,21 @@ export function useGame(
     let lastSave: Promise<boolean> | undefined;
     let failed = false;
     let leaving = false;
-    let previousMoveCount: number | undefined;
+    let revision: number | undefined;
+    let writeNumber=0;
     let previousState = game.state;
 
     function checkpoint() {
+      const number=++writeNumber;
       lastSave = writeSave(game.serialize()).then(
         () => {
+          if (number!==writeNumber) return true;
           failed = false;
           if (!session.signal.aborted) setSaveFailed(false);
           return true;
         },
         (error) => {
+          if (number!==writeNumber) return false;
           console.error(error);
           failed = true;
           if (!session.signal.aborted) setSaveFailed(true);
@@ -79,7 +83,8 @@ export function useGame(
       if (leaving) return;
       leaving = true;
       try {
-        const saved = await saveClocks();
+        game.beginExit();
+        const saved = lastSave && game.isReady ? await checkpoint() : await lastSave;
         if (session.signal.aborted) return;
         if (saved !== false || await confirmDialog(getMessages().save.leaveUnsaved, undefined, session.signal)) {
           onReturnToSetup();
@@ -89,18 +94,18 @@ export function useGame(
         if (!session.signal.aborted) console.error(error);
       }
       leaving = false;
+      await game.cancelExit();
     };
 
     const unsubscribe = game.subscribe(() => {
       refresh();
       const stateChanged = game.state !== previousState;
-      if (game.isReady) {
-        const moveCount = game.moves.length;
+      if (game.isReady && !leaving) {
         // A restore sets the baseline; only later play or a result change forks the save.
-        if (previousMoveCount === undefined ? !state : moveCount !== previousMoveCount || stateChanged) {
+        if (revision === undefined ? !state : game.checkpointRevision !== revision || stateChanged) {
           void checkpoint();
         }
-        previousMoveCount = moveCount;
+        revision = game.checkpointRevision;
       }
       if (stateChanged) {
         previousState = game.state;

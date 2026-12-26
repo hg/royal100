@@ -7,7 +7,8 @@ import { isHumanSide } from "./types.ts";
 import type { GameConfig, Move } from "./types.ts";
 
 export function hasPendingCoronation(config: GameConfig, fen: Fen, captured?: Piece): boolean {
-  return captured?.role === pieces.queen && fen.princess[fen.color] &&
+  return captured?.role === pieces.queen && captured.color === fen.color && fen.princess[fen.color] &&
+    fen.pieces.includes(fen.color==="white"?"S":"s") &&
     !isHumanSide(config, fen.color);
 }
 

@@ -4,6 +4,7 @@ import { parseFen } from "../utils/chess.ts";
 import { pieces } from "../utils/consts.ts";
 import { DrawReason, OpponentType, StateType, UndoMove, WinReason } from "./types.ts";
 import type { GameConfig, GameState, Move } from "./types.ts";
+import type { Checkpoint } from "./rules.ts";
 
 export type SerializedClocks = {
   [key in Color]: {
@@ -14,6 +15,9 @@ export type SerializedClocks = {
 
 export interface SerializedState {
   version: number;
+  runningSide?: Color | null;
+  replayCheckpoint?: Checkpoint;
+  legacy?: { version: 1; moves: Move[] };
   state: GameState;
   moves: Move[];
   undo: UndoMove;
@@ -24,17 +28,59 @@ export interface SerializedState {
 export function parseState(json: string): SerializedState | undefined {
   try {
     const state: unknown = JSON.parse(json);
-    if (isRecord(state) && isRecord(state.config) && state.config.opponent === "ComputerVsComputer") {
+    if (isRecord(state) && state.version === 1 && isRecord(state.config) && state.config.opponent === "ComputerVsComputer") {
       state.config.opponent = OpponentType.Auto;
     }
-    return isSave(state) ? state : undefined;
+    if (!isSave(state)) return;
+    if (state.version === 2) return validCheckpoint(state) ? state : undefined;
+    return repairRights(state);
   } catch {
     return undefined;
   }
 }
 
+function repairRights(state: SerializedState) {
+  function clear(fen: string) {
+    return fen.replace(/^(\S+)(\s+[wb]\s+\S+\s+)([Ss]+)/,(_,board,space,rights:string)=>
+      board+space+([...rights].filter(c=>board.includes(c)).join("")||"-"));
+  }
+  const raw = structuredClone(state.moves);
+  if (state.config.fen) state.config.fen=clear(state.config.fen);
+  for (const move of state.moves) {
+    move.fen=clear(move.fen);
+    if (move.coronationPosition) {
+      const p=parseFen(move.fen);
+      if (!p.princess[p.color]) delete move.coronationPosition;
+      else move.coronationPosition=clear(move.coronationPosition);
+    }
+  }
+  if (JSON.stringify(raw)!==JSON.stringify(state.moves)) state.legacy={version:1,moves:raw};
+  return state;
+}
+
+function validCheckpoint(s: SerializedState) {
+  const cp=s.replayCheckpoint;
+  if (!cp || !Number.isSafeInteger(cp.basePly) || cp.basePly<0 || cp.basePly>s.moves.length ||
+      !isFen(cp.position?.fen) || !Array.isArray(cp.actions) ||
+      !cp.actions.every(a=>typeof a==="string" && /^(accept|decline|[a-j](10|[1-9])[a-j](10|[1-9])[qrbn]?)$/.test(a))) return false;
+  if (s.runningSide!==null && (!isColor(s.runningSide) || !s.config.totalTime || s.state.state!=="Playing" ||
+      s.runningSide!==parseFen(s.moves.at(-1)?.fen ?? s.config.fen ?? cp.position.fen).color)) return false;
+  if (s.legacy && (s.legacy.version!==1 || !Array.isArray(s.legacy.moves) || !s.legacy.moves.every(isMove))) return false;
+  return s.moves.every((m,i)=>{
+    if (!m.action || !/^[a-j](10|[1-9])[a-j](10|[1-9])[qrbn]?$/.test(m.action) ||
+        m.action.replaceAll("10",":").slice(0,4)!==m.from+m.to) return false;
+    const before = s.moves[i-1]?.fen ?? s.config.fen;
+    const eligible = m.captured?.role === pieces.queen && before && parseFen(before).princess[opposite(m.color)];
+    if (!m.decision) return !eligible && !m.capture ||
+      (m.sourceVersion===1 && !!s.legacy?.moves[i+1] && i+2<=cp.basePly && !!m.coronationPosition);
+    return eligible && !!m.capture && isFen(m.capture.fen) && typeof m.capture.check==="boolean" &&
+      !!m.coronationPosition && (m.decision==="pending" ? i===s.moves.length-1 && m.capture.fen===m.fen :
+        m.decision==="accepted" || m.decision==="declined");
+  });
+}
+
 function isSave(value: unknown): value is SerializedState {
-  if (!isRecord(value) || value.version !== 1 || !isResult(value.state) ||
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2) || !isResult(value.state) ||
       !isUndo(value.undo) || !Array.isArray(value.moves) || !value.moves.every(isMove) ||
       !isRecord(value.clocks) || !isClock(value.clocks.white) || !isClock(value.clocks.black)) {
     return false;
@@ -108,7 +154,7 @@ export function recoverCoronationTimeout(
 ): SerializedState | undefined {
   const { state, config, clocks, moves } = save;
   if (
-    config.opponent !== OpponentType.Computer ||
+    save.version !== 1 || config.opponent !== OpponentType.Computer ||
     state.state !== StateType.Win ||
     state.reason !== WinReason.Timeout ||
     state.side !== config.myColor
@@ -138,7 +184,7 @@ export function recoverCoronationTimeout(
 
   const fen = moves[rejectedMove].fen;
   const position = parseFen(fen);
-  if (position.color !== computer || !position.princess[computer]) {
+  if (position.color !== computer || !position.princess[computer] || !position.pieces.includes(computer==="white"?"S":"s")) {
     return;
   }
 

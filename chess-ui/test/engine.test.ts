@@ -58,9 +58,11 @@ test("dispatch uses the remainder of one search budget, never movetime 0", async
   const engine = new Engine(clocks(),async()=>worker,undefined,()=>now);
   t.after(()=>engine.quit());
   await engine.newGame({moveTime:1});
-  assert.equal((await engine.search(true,1000))?.choice,"accept");
+  const choice=await engine.search(true,1000);
+  assert.ok(choice && "choice" in choice && choice.choice==="accept");
   now+=50;
-  assert.equal((await engine.search(false,1000))?.to,"j9");
+  const move=await engine.search(false,1000);
+  assert.ok(move && "to" in move && move.to==="j9");
   for (now of [999.5,1000,1200]) assert.equal(await engine.search(false,1000),undefined);
   assert.equal(worker.commands.filter(c=>c.startsWith("go")).length,2);
 });

@@ -192,6 +192,13 @@ for (const reason of [WinReason.Timeout, WinReason.Resign]) {
     let terminated = false;
     const worker: EngineTransport = {
       postMessage(command) {
+        if (command.startsWith("rules ")) {
+          const req=JSON.parse(command.slice(6));
+          const states=[req.position?.fen,...(req.actions??[]).map((a:string)=>a==="e2e3"?afterWhite:afterBlack)]
+            .map((fen,i)=>({fen,turn:fen?.includes(" b ")?"black":"white",checkers:[],legal:["e3e4"],
+              halfMoves:0,pending:null,result:null,record:i?{action:req.actions[i-1]}:null}));
+          receive?.("rules: "+JSON.stringify({id:req.id,states,installed:true}));
+        }
         if (command === "isready") receive?.("readyok");
         if (command === "fen") receive?.(`fen: ${afterBlack}`);
         if (command === "valid_moves") receive?.("valid_moves: e3e4");
@@ -229,7 +236,7 @@ for (const reason of [WinReason.Timeout, WinReason.Resign]) {
     assert.equal(game.canUndo(0), true);
     await game.undoMove(0);
     assert.equal(game.currentMove, 0);
-    assert.equal(game.fen?.to, afterWhite);
+    assert.equal(game.fen?.to, "55/4pp4/55/9k/55/55/55/4P5/5P4/K9 b - - - 0 1");
     assert.equal(game.moves.length, 2);
     assert.deepEqual(game.state, result);
   });

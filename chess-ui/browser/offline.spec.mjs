@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import fixtures from "../test/data/coronation-rules.json" with {type:"json"};
+import {readFileSync} from "node:fs";
 
 test.beforeEach(async ({page}) => {
   await page.goto("/");
@@ -13,6 +14,61 @@ test.beforeEach(async ({page}) => {
     });
     window.config = {...defaultConfig,depth:2,opponent:"Human"};
   });
+});
+
+for(const [name,base] of [["reconverging-history",3],["suppressed-coronation",2],["stale-coronation-right",2],["coronation-timeout",54]]) {
+  test(`migrate and reload ${name}`,async ({page})=>{
+    const file=readFileSync(`test/data/${name}.royal100`,"utf8");
+    const result=await page.evaluate(async text=>{
+      const {parseState,recoverCoronationTimeout}=await import("/src/game/state.ts");
+      const original=parseState(text);
+      const game=create();
+      const saved=recoverCoronationTimeout(original)??original;
+      if (saved.config.depth>3) saved.config.depth=2;
+      await game.restoreGame(saved);
+      const checkpoint=game.serialize();
+      game.dispose();
+      const next=create();
+      await next.restoreGame(checkpoint);
+      const copy=next.serialize();
+      if (copy.moves.length===4) await next.undoMove(2);
+      const undo=next.serialize();
+      next.dispose();
+      return {checkpoint,copy,undo};
+    },file);
+    expect(result.copy.moves).toEqual(result.checkpoint.moves);
+    expect(result.copy.version).toBe(2);
+    if (name!=="coronation-timeout") expect(result.copy.replayCheckpoint.basePly).toBe(base);
+    else expect(result.copy.moves[54].decision).toMatch(/accepted|declined/);
+    if (name==="suppressed-coronation") expect(result.copy.moves[0].decision).toBeUndefined();
+    if (name==="reconverging-history") expect(result.undo.replayCheckpoint).toMatchObject({basePly:1,actions:["b10c8"]});
+  });
+}
+
+test("a checkpoint during the choice preserves the capture and its clock",async ({page})=>{
+  const result=await page.evaluate(async fen=>{
+    const {Game}=await import("/src/game/game.ts");
+    const {Engine,offlineWorker}=await import("/src/game/engine.ts");
+    let checkpoint;
+    const game=new Game({createEngine:c=>new Engine(c,offlineWorker),confirmPrincessPromotion:async()=>{
+      checkpoint=game.serialize();
+      return true;
+    }});
+    await game.newGame({...config,fen});
+    await game.move("j2","j8");
+    game.dispose();
+    const next=create(false);
+    await next.restoreGame(checkpoint);
+    const after=next.serialize();
+    next.dispose();
+    return {checkpoint,after};
+  },fixtures[4].startFen);
+  expect(result.checkpoint.runningSide).toBe("black");
+  expect(result.checkpoint.moves[0].decision).toBe("pending");
+  expect(result.after.moves[0].decision).toBe("declined");
+  expect(result.after.state.reason).toBe("Mate");
+  expect(result.after.runningSide).toBeNull();
+  expect(result.after.clocks.white.remaining).toBe(result.checkpoint.clocks.white.remaining);
 });
 
 test("the game publishes capture, decision, terminal result and forced reply",async ({page})=>{

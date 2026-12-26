@@ -6,13 +6,14 @@ import { secToMs } from "../utils/time.ts";
 import { Clock } from "./clock.ts";
 import { Unavailable } from "./engine.ts";
 import * as rules from "./rules.ts";
+import { rebuild, restore } from "./checkpoint.ts";
 import { fens } from "../utils/consts.ts";
 import type { Clocks } from "./clock.ts";
 import { ScoreType } from "./engineTypes.ts";
 import type { BestMove, Destinations, Fen, GameEngine, Score } from "./engineTypes.ts";
 import { inspectPosition, loadGamePosition, prepareMove, recordedPosition } from "./position.ts";
 import type { Position, PositionView, PromotionDecisions } from "./position.ts";
-import type { SerializedState } from "./state.ts";
+import {parseState, type SerializedState} from "./state.ts";
 import { DrawReason, isHumanSide, OpponentType, StateType, UndoMove, WinReason } from "./types.ts";
 import type { GameConfig, GameState, Move } from "./types.ts";
 
@@ -27,6 +28,7 @@ interface GameOptions extends PromotionDecisions {
 
 export class Game {
   private branch?: rules.Branch;
+  private legacy?: SerializedState["legacy"];
   private pausedSide?: Color;
   private unavailable = false;
   private promoting = false;
@@ -243,6 +245,21 @@ export class Game {
       if (this.isPlaying) {
         assert(this.config);
         const history = this.history.slice(0, index);
+        if (this.branch) {
+          const branch = await rebuild(this.engine.rules!,this.config.fen || fens.start,history);
+          signal.throwIfAborted();
+          this.clocks[this.turnColor].stop();
+          this.history = history;
+          this.branch = branch;
+          this.position = rules.view(rules.current(branch));
+          this.undidMove = this.turnColor;
+          this.selectedMove = undefined;
+          this.clearChoices();
+          if (this.clocks.used) this.clocks[this.turnColor].continue();
+          this.checkpoint();
+          await this.playTurns(signal);
+          return;
+        }
         const view = recordedPosition(history[index - 1]);
         const position = await inspectPosition(this.engine, this.config, history, view, signal);
         signal.throwIfAborted();
@@ -573,6 +590,11 @@ export class Game {
       const clock = this.clocks[this.turnColor];
       if (clock.isActive && !clock.remainingMs) return this.onTimeout(this.turnColor);
       this.unavailable = false;
+      if (this.pausedSide) {
+        const side=this.pausedSide;
+        this.pausedSide=undefined;
+        this.clocks[side].continue();
+      }
       this.checkpoint();
       await this.playTurns(signal);
     });
@@ -585,10 +607,12 @@ export class Game {
 
   async restoreGame(save: SerializedState) {
     assert(!this.isPlaying);
-    if (save.version !== 1) {
+    if (save.version !== 1 && save.version !== 2) {
       throw new Error("invalid state version " + save.version);
     }
-    await this.run((signal) => this.start(save.config, signal, save));
+    const decoded = parseState(JSON.stringify(save));
+    if (!decoded) throw new Error("Invalid save");
+    await this.run((signal) => this.start(decoded.config, signal, decoded));
   }
 
   private engineOptions(config: GameConfig) {
@@ -603,10 +627,13 @@ export class Game {
     await this.engine.newGame(this.engineOptions(config));
     signal.throwIfAborted();
 
-    this.branch = this.engine.rules && !save ? await rules.initial(this.engine.rules, config.fen || fens.start) : undefined;
+    const restored = this.engine.rules && save ? await restore(this.engine.rules,save) : undefined;
+    this.branch = this.engine.rules ? restored?.branch ?? await rules.initial(this.engine.rules, config.fen || fens.start) : undefined;
+    this.legacy = save?.legacy ?? (save?.version===1 ? {version:1,moves:save.moves} : undefined);
+    if (this.branch) config={...config,fen:restored?.start ?? rules.current(this.branch).fen};
     const { history, position, state } = this.branch ? {
-      history:[],position:rules.view(rules.current(this.branch)),
-      state:rules.outcome(rules.current(this.branch)) ?? {state:StateType.Playing},
+      history:restored?.history ?? [],position:rules.view(rules.current(this.branch)),
+      state:restored?.state ?? rules.outcome(rules.current(this.branch)) ?? {state:StateType.Playing},
     } : await loadGamePosition(this.engine, config, save, signal);
     signal.throwIfAborted();
 
@@ -631,17 +658,22 @@ export class Game {
       return;
     }
     this.result = { ...state };
-    this.notifyChange();
-    if ((save || this.isAuto) && this.isPlaying && this.clocks.used) {
+    if ((save?.version===2 ? save.runningSide : save || this.isAuto) && this.isPlaying && this.clocks.used) {
       this.clocks[position.fen.color].continue();
     }
+    this.notifyChange();
     await this.playComputerTurns(signal);
   }
 
   serialize(): SerializedState {
     assert(this.config);
     return {
-      version: 1,
+      version: this.branch ? 2 : 1,
+      ...(this.branch && {
+        runningSide:this.isPlaying ? this.pausedSide ?? (this.clocks[this.turnColor].isActive ? this.turnColor : null) : null,
+        replayCheckpoint:structuredClone(this.branch.checkpoint),
+        legacy:this.legacy,
+      }),
       state: { ...this.result },
       undo: this.undo,
       clocks: {
@@ -649,8 +681,30 @@ export class Game {
         black: { remaining: this.clocks.black.remainingMs, total: this.clocks.black.totalMs },
       },
       config: { ...this.config },
-      moves: [...this.history],
+      moves: structuredClone(this.history),
     };
+  }
+
+  beginExit() {
+    this.leaving = true;
+    this.operation?.abort();
+    this.operation = undefined;
+    this.validating = false;
+    if (this.isPlaying && !this.unavailable && this.clocks[this.turnColor].isActive) {
+      this.pausedSide=this.turnColor;
+      this.clocks[this.turnColor].stop();
+    }
+    this.engine.quit();
+    this.notifyChange();
+  }
+
+  async cancelExit() {
+    this.leaving=false;
+    if (this.isPlaying && !this.unavailable) {
+      this.unavailable=true;
+      await this.retryEngine();
+    }
+    this.notifyChange();
   }
 
   stop() {

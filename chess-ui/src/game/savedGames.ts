@@ -1,4 +1,4 @@
-import type { SerializedState } from "./state.ts";
+import { parseState, type SerializedState } from "./state.ts";
 
 export interface SavedGame {
   id: string;
@@ -79,7 +79,9 @@ export async function readSavedGame(id: string): Promise<SerializedState> {
   const db = await openDatabase();
   const state = await requestResult(db.transaction(snapshots).objectStore(snapshots).get(id));
   if (!state) throw new Error("The saved game no longer exists");
-  return state;
+  const decoded = parseState(JSON.stringify(state));
+  if (!decoded) throw new Error("Invalid saved game");
+  return decoded;
 }
 
 export async function deleteSavedGame(id: string) {
@@ -121,6 +123,7 @@ export function createSavedGameWriter(fileName?: string) {
   let updating = false;
   let pending = Promise.resolve();
   return (state: SerializedState): Promise<SavedGame> => {
+    state = structuredClone(state);
     const updatedAt = Date.now();
     const write = pending.then(async () => {
       if (!id) {

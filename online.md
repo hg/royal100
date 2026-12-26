@@ -139,7 +139,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | [1. Rules](#1-board-rules) ✅ | Action types, position transitions, native worker and WASM adapter | — | Both builds agree on legal actions, undo and results for shared fixtures. |
 | [2. Search](#2-computer-search) ✅ | Private roots, choice search, principal variations and search output | 1 | A pending root returns a legal choice and finds the forced reply when one exists. |
 | [3. Offline turns](#3-offline-turns) ✅ | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
-| [4. Saves](#4-offline-saves) | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
+| [4. Saves](#4-offline-saves) ✅ | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
 | [5. Match](#5-match-controller) | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
 | [6. Durability](#6-durability-and-recovery) | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
 | [7. Identity and lobby](#7-accounts-and-lobby) | Accounts, sessions, seats, limits, start and expiry | 6 | Concurrent requests cannot duplicate an identity, seat or start. |
@@ -655,6 +655,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Repeat the [threaded benchmark](#threaded-webassembly-search-benchmark) with release settings and the real browser adapter.
 
 #### 4. Offline saves
+
+**Complete.** `pnpm test:coverage`, `pnpm build` and the Chromium Playwright suite passed. `browser/offline.spec.mjs` runs all four legacy save fixtures through migration and reload with the real threaded worker, tests undo after reconverging history and restores an unanswered capture before declining. The checkpoint's `position` is the base board. Exit waits for the strict IndexedDB writer. Browser process termination remains best effort; delayed IndexedDB commit races have not been exhaustively simulated.
 
 - Reload a checkpoint taken during ordinary move validation. Expect the original position and history, no increment and the mover’s clock resuming from the submission balance. Repeat after successful validation and verify the new board, one increment and the correct running clock.
 - Reload after validation exhaustion and after a failed manual retry. The last confirmed board and charged balances must survive without a phantom move, increment or serialized warning. Reopen a finished timeout without starting a worker search.
