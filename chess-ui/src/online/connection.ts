@@ -42,8 +42,10 @@ export class Connection {
 
   mount(){
     this.disposed=false;
-    this.channel=new BroadcastChannel("royal100-session");
-    this.channel.onmessage=()=>this.refresh(true);
+    if (typeof BroadcastChannel !== "undefined") {
+      this.channel=new BroadcastChannel("royal100-session");
+      this.channel.onmessage=()=>this.refresh(true);
+    }
     const visible=()=>{if(document.visibilityState==="visible"&&this.state.status!=="replaced")this.refresh()};
     document.addEventListener("visibilitychange",visible);
     return ()=>{

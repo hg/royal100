@@ -3,7 +3,7 @@ import {vectors} from "./rules.mjs";
 import {searches} from "./search.mjs";
 
 test("native and threaded WASM agree on transitions and undo",async ({page})=>{
-  await page.goto("/");
+  await page.goto("/?play=offline");
   if (!await page.evaluate(()=>typeof Royal100==="function"))
     await page.addScriptTag({url:"/engine/royal100.js"});
   await page.evaluate(async ()=>{

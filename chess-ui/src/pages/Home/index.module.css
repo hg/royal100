@@ -1,0 +1,245 @@
+.wrap {
+  inline-size: min(100% - 2rem, 66rem);
+  margin-inline: auto;
+  padding-block: clamp(1rem, 3vw, 2.25rem) 3rem;
+}
+
+.header, .heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.header {
+  margin-block-end: 1.35rem;
+
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: .4em;
+    font-size: clamp(1.45rem, 4vw, 2.35rem);
+    letter-spacing: -.035em;
+  }
+
+  svg {
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+}
+
+.feature {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(2.5rem, 6vw, 4.5rem) 44% clamp(2.5rem, 6vw, 4.5rem) 6%;
+  background: linear-gradient(115deg, #51212b, #762f3a);
+  color: #fff2da;
+  box-shadow: .25rem .3rem 0 #2d211b26;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border: 3px double #c99b74;
+    z-index: -2;
+  }
+
+  h2 {
+    font-size: clamp(2.55rem, 6.2vw, 4.6rem);
+    letter-spacing: -.045em;
+    line-height: 1.04;
+  }
+
+  p {
+    font-size: clamp(1rem, 1.8vw, 1.16rem);
+    margin-block: 1rem 1.8rem;
+    max-inline-size: 38ch;
+    text-wrap: pretty;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .6rem;
+    padding: .85rem 1.25rem;
+    font-weight: 650;
+    text-decoration: none;
+    color: inherit;
+    border: 1px solid #d8ad8c;
+    outline-color: #fff2da;
+
+    &:first-child {
+      color: #51212b;
+      background: #ffe6b8;
+      border-color: #ffe6b8;
+    }
+
+    &:hover {
+      color: #51212b;
+      background: #fffaf0;
+    }
+  }
+}
+
+.board {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  right: 3.5%;
+  width: 36%;
+  aspect-ratio: 1;
+  display: grid;
+  grid-template: repeat(10, 1fr) / repeat(10, 1fr);
+  transform: translateY(-50%) rotate(9deg);
+  background: conic-gradient(#b7825c 25%, #f3d7aa 0 50%, #b7825c 0 75%, #f3d7aa 0) 0 0 / 20% 20%;
+  box-shadow: 0 0 0 3px #48281e, 0 0 0 4px #dbb37f, 0 0 0 11px #392219, 0 1rem 2.5rem 1rem #23090c99;
+
+  span {
+    background: center / 95% no-repeat;
+    filter: drop-shadow(0 2px 1px #331d1544);
+  }
+}
+
+.heading {
+  margin-block: 2.25rem 1rem;
+
+  h2 {
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    letter-spacing: -.025em;
+  }
+}
+
+.heading a, .action, .time {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .925rem;
+}
+
+.heading a, .action {
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--accent);
+}
+
+.empty, .games {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-block-start: 4px double var(--accent);
+}
+
+.empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--muted);
+
+  strong {
+    display: block;
+    color: var(--text);
+    font: bold 1.25rem var(--font-display);
+    margin-block-end: .4rem;
+  }
+}
+
+.games {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+
+  li + li {
+    border-top: 1px solid var(--border);
+  }
+}
+
+.game {
+  display: grid;
+  grid-template-columns: 2fr 1.6fr 1fr 7rem;
+  gap: .5rem 1rem;
+  align-items: center;
+  text-decoration: none;
+  color: inherit;
+  padding: 1.25rem;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    background: var(--control);
+  }
+
+  small, .time {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  svg {
+    flex: none;
+  }
+}
+
+.action { justify-self: end; }
+
+.label {
+  color: var(--success);
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+@media (width < 52rem) {
+  .feature {
+    padding-inline: 5% 40%;
+    a { padding-inline: 1rem; }
+  }
+
+  .board {
+    width: 44%;
+    right: -10%;
+  }
+
+  .game {
+    grid-template-columns: 1fr auto;
+    padding: 1rem;
+  }
+
+  .action {
+    grid-area: 1 / 2;
+  }
+
+  .label, .action { justify-self: end; }
+}
+
+@media (width < 42rem) {
+  .wrap { inline-size: calc(100% - 1.5rem); }
+  .header { margin-block-end: .75rem; justify-content: center; }
+  .feature {
+    padding: 2rem 1.5rem 9rem;
+    text-align: center;
+
+    h2 { font-size: clamp(2rem, 9vw, 3.5rem); }
+    p { margin: .8rem auto 1.25rem; }
+    nav { justify-content: center; gap: .5rem; }
+    a { padding: .8rem; flex: 1 1 max-content; }
+  }
+
+  .board {
+    top: calc(100% - 6rem);
+    width: min(84%, 25rem);
+    right: 50%;
+    transform: translateX(50%) rotate(-6deg);
+  }
+
+  .heading { margin-block: 1.5rem .75rem; }
+  .game { grid-template-columns: 1fr; }
+  .action, .label { justify-self: start; grid-area: auto; }
+}
+
+@media (width < 27rem) {
+  .feature nav { flex-direction: column; }
+}

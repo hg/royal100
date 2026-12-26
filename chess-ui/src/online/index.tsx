@@ -5,20 +5,22 @@ import {useMessages} from "../i18n";
 import {Connection} from "./connection";
 import {api,type Leader,type Listing,type Settings,type Outcome} from "./protocol";
 import {OnlineGame} from "./OnlineGame";
+import {Home} from "../pages/Home";
 import css from "./index.module.css";
 
 export type Props={client:Connection;state:ReturnType<Connection["get"]>};
-export function Online({id}:{id:string|null}){
+export function Online({id,home}:{id:string|null;home:boolean}){
   const [client]=useState(()=>new Connection());
   const state=useSyncExternalStore(client.subscribe,client.get);
   useLayoutEffect(()=>client.mount(),[client]);
   useLayoutEffect(()=>client.open(id),[client,id]);
   const {online:o,appName}=useMessages();
+  if(home)return <Home state={state}/>;
   const error=o.errors[state.error as keyof typeof o.errors]||o.error;
   return <main className={css.screen}>
     <header className={css.header}>
       <a href="/" className={css.brand}><FaChessKnight/>{appName}</a>
-      <nav><a href="/online">{o.lobby}</a><a href="/">{o.offline}</a><LanguageSelector/></nav>
+      <nav><a href="/online">{o.lobby}</a><a href="/?play=offline">{o.offline}</a><LanguageSelector/></nav>
     </header>
     <div className={css.status} role="status">
       {state.session?.alias&&<strong>{state.session.alias}</strong>} {o[state.status]}

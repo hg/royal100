@@ -1,7 +1,8 @@
 import {test,expect} from "@playwright/test";
 
 test("ticket confirmation and replacement keep one reserved membership",async({page})=>{
-  await page.goto("/");
+  // Drive the protocol directly without the home page's lobby subscription.
+  await page.goto("/?play=offline");
   const data=await page.evaluate(async()=>{
     const {api,nonce}=await import("/src/online/protocol.ts");
     const conflict=await fetch("/api/session");

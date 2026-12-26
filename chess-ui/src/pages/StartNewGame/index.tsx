@@ -61,7 +61,7 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
 }
 
 export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Props) {
-  const { appName, setup, online } = useMessages();
+  const { appName, home, online } = useMessages();
   const desktop=location.host==="localhost:16810";
 
   return (
@@ -70,8 +70,11 @@ export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Pro
         <FaChessKnight aria-hidden="true" />
         <h1>{appName}</h1>
       </header>
-      <a className={styles.online} href={desktop?"https://royalchess100.com/online":"/online"}
-        target={desktop?"_blank":undefined} rel="noopener">{online.title} →</a>
+      <nav className={styles.online}>
+        {!desktop && <a href="/">← {home.title}</a>}
+        <a href={desktop?"https://royalchess100.com/online":"/online"}
+          target={desktop?"_blank":undefined} rel="noopener">{online.title} →</a>
+      </nav>
 
       <section className={styles.sheet} aria-labelledby="setup-title">
         <header className={styles.sheetHeader}>

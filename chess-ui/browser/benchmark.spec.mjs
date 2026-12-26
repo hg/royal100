@@ -7,7 +7,7 @@ test("two-thread release search benchmark",async ({page})=>{
   test.skip(!process.env.BENCH);
   test.setTimeout(90000);
   const {moves}=JSON.parse(readFileSync("test/data/coronation-timeout.royal100"));
-  await page.goto("/");
+  await page.goto("/?play=offline");
   const positions=[[fens.start], [moves[19].fen], [moves[53].fen,"j1c1"], [fixtures[4].startFen,"j2j8"]];
   const runs=await page.evaluate(async positions=>{
     const {Engine,offlineWorker}=await import("/src/game/engine.ts");

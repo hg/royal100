@@ -168,7 +168,7 @@ Keep tests local. Extend the [deployment workflow](.github/workflows/deploy.yml)
 
 ### Browser entry points
 
-In [App.tsx](chess-ui/src/App.tsx), route `/` to setup, `/online` to the lobby and `/game/<id>` to a public game. Handle direct visits and history navigation. Cancel requests and subscriptions on departure. Offline sessions still require an explicit start or save load.
+In [App.tsx](chess-ui/src/App.tsx), the hosted `/` offers online and offline play and previews active games over the lobby subscription. `/?play=offline` opens local setup and saves, `/online` opens the lobby and `/game/<id>` opens a public game. The desktop launcher opens setup directly. Handle direct visits and history navigation. Cancel requests and subscriptions on departure. Offline sessions still require an explicit start or save load.
 
 Fetch `GET /api/games/<id>`. Subscribe to live games over WSS. Use HTTPS alone for finished replays, including games that end during connection. Show void status or an unavailable message for missing or expired games.
 

@@ -3,7 +3,7 @@ import fixtures from "../test/data/coronation-rules.json" with {type:"json"};
 import {readFileSync} from "node:fs";
 
 test.beforeEach(async ({page}) => {
-  await page.goto("/");
+  await page.goto("/?play=offline");
   await page.evaluate(async () => {
     const {Game,defaultConfig} = await import("/src/game/game.ts");
     const {Engine,offlineWorker} = await import("/src/game/engine.ts");

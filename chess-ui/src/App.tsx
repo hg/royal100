@@ -44,8 +44,15 @@ interface AppState {
   session?: GameSession;
 }
 
+function currentScreen() {
+  if (location.pathname !== "/") return location.pathname;
+  // The embedded launcher only serves local games.
+  return location.host === "localhost:16810" || new URLSearchParams(location.search).get("play") === "offline"
+    ? "offline" : "/";
+}
+
 function GameScreens() {
-  const [path,setPath]=useState(location.pathname);
+  const [path,setPath]=useState(currentScreen);
   const [{ setupConfig, session }, setAppState] = useState<AppState>({
     setupConfig: defaultConfig,
   });
@@ -68,7 +75,7 @@ function GameScreens() {
   }
 
   const returnToSetup = useCallback(() => {
-    setPath(location.pathname);
+    setPath(currentScreen());
     transitionView("screen", () => {
       setAppState((current) => current.session === session
         ? { setupConfig: current.setupConfig }
@@ -79,7 +86,7 @@ function GameScreens() {
   useLayoutEffect(()=>{
     function navigate(){
       if(session) dispatchEvent(new Event("offline-exit"));
-      else setPath(location.pathname);
+      else setPath(currentScreen());
     }
     function click(event:MouseEvent){
       const link=event.target instanceof Element?event.target.closest("a"):null;
@@ -87,13 +94,16 @@ function GameScreens() {
         !link||link.target||link.origin!==location.origin||!/^\/(?:online|game\/[\w-]+)?$/.test(link.pathname))return;
       event.preventDefault();
       history.pushState(null,"",link.href);
+      window.scrollTo(0, 0);
       navigate();
     }
     window.addEventListener("popstate",navigate);
     document.addEventListener("click",click);
     return ()=>{window.removeEventListener("popstate",navigate);document.removeEventListener("click",click)};
   },[session]);
-  if(!session&&(path==="/online"||path.startsWith("/game/")))return <Online id={path==="/online"?null:path.slice(6)}/>;
+  if (!session && (path === "/" || path === "/online" || path.startsWith("/game/"))) {
+    return <Online home={path === "/"} id={path.startsWith("/game/") ? path.slice(6) : null} />;
+  }
 
   return session ? (
     <Offline {...session} onReturnToSetup={returnToSetup} />
