@@ -132,7 +132,8 @@ namespace {
 
   // PassedRank[Rank] contains a bonus according to the rank of a passed pawn
   constexpr Score PassedRank[RANK_NB] = {
-    S(0, 0), S(10, 28), S(17, 33), S(15, 41), S(62, 72), S(168, 177), S(276, 260)
+    S(0, 0), S(10, 28), S(17, 33), S(15, 41), S(62, 72), S(168, 177), S(276, 260),
+    S(384, 360), S(492, 460), S(0, 0)
   };
 
   // Assorted bonuses and penalties
@@ -794,18 +795,77 @@ namespace {
   }
 
 
+  // How much board lies on the king's side of a rook's line? If the king
+  // is on the line (in check), it can still escape to either side.
+  int room_on_axis(int king, int slider, int length) {
+    if (king == slider)
+        return std::max(slider, length - 1 - slider);
+    return king < slider ? slider : length - 1 - slider;
+  }
+
+
+  // Sparse mating endings need a plan that can be seen before mate is
+  // within search depth. Scores here are from White's point of view.
+  Value bare_king_endgame(const Position& pos) {
+    Color weak = pos.count<ALL_PIECES>(WHITE) == 1 ? WHITE : BLACK;
+    Color strong = ~weak;
+    if (pos.count<ALL_PIECES>(weak) != 1)
+        return VALUE_NONE;
+
+    int strongCount = pos.count<ALL_PIECES>(strong);
+    if (strongCount > 3)
+        return VALUE_NONE;
+
+    Square defendingKing = pos.square<KING>(weak);
+    Square attackingKing = pos.square<KING>(strong);
+    int fileEdge = edge_distance(file_of(defendingKing));
+    int rankEdge = edge_distance(rank_of(defendingKing));
+    int kingDistance = distance(attackingKing, defendingKing);
+    int score;
+
+    Bitboard sliders = pos.pieces(strong, ROOK, QUEEN);
+    if (strongCount == 2 && sliders)
+    {
+        Square slider = lsb(sliders);
+        int width = room_on_axis(file_of(defendingKing), file_of(slider), FILE_NB);
+        int height = room_on_axis(rank_of(defendingKing), rank_of(slider), RANK_NB);
+        // Cut off a rank or file, drive the king to the edge, and bring up
+        // our king to cover the escape squares for mate.
+        score = PieceValue[EG][pos.piece_on(slider)]
+              + 100 * (10 - std::min(width, height))
+              + 80 * (4 - std::min(fileEdge, rankEdge))
+              - 30 * (distance<File>(attackingKing, defendingKing)
+                     + distance<Rank>(attackingKing, defendingKing));
+    }
+    else if (strongCount == 3 && pos.count<KNIGHT>(strong) == 2)
+    {
+        Bitboard knights = pos.pieces(strong, KNIGHT);
+        Square first = pop_lsb(&knights);
+        Square second = lsb(knights);
+        Bitboard covered = attacks_bb<KNIGHT>(first) | attacks_bb<KNIGHT>(second)
+                         | attacks_bb<KING>(attackingKing);
+        // Two knights can threaten mate in the corner, but confinement
+        // alone doesn't make this a winning ending.
+        score = 400 - 28 * (fileEdge + rankEdge) - 20 * kingDistance
+              - 12 * (distance(first, defendingKing) + distance(second, defendingKing))
+              + 15 * popcount(covered & attacks_bb<KING>(defendingKing));
+        score = std::max(score, 1);
+    }
+    else if (strongCount == 1 || (strongCount == 2 && pos.pieces(strong, KNIGHT, BISHOP)))
+        return VALUE_DRAW;
+    else
+        return VALUE_NONE;
+
+    return Value(strong == WHITE ? score : -score);
+  }
+
+
   // Evaluation::value() is the main function of the class. It computes the various
   // parts of the evaluation and returns the value of the position from the point
   // of view of the side to move.
 
   template<Tracing T>
   Value Evaluation<T>::value() {
-
-    // removed this assert because qsearch is removed.
-    //assert(!pos.checkers());
-
-    // Probe the material hash table
-    //me = Material::probe(pos);
 
     // Initialize score by reading the incrementally updated scores included in
     // the position object (material + piece square tables) and the material
@@ -857,10 +917,12 @@ namespace {
     // Side to move point of view
     v = (pos.side_to_move() == WHITE ? v : -v) + Tempo;
 
-    // Damp down the evaluation linearly when shuffling
-    v = v * (100 - pos.rule50_count()) / 100;
-
     return v;
+  }
+
+  Value damp_shuffling(const Position& pos, Value value) {
+    // Apply the 50-move taper to lazy and specialized evaluations as well.
+    return value * std::max(100 - pos.rule50_count(), 0) / 100;
   }
 
 } // namespace
@@ -870,7 +932,11 @@ namespace {
 /// evaluation of the position from the point of view of the side to move.
 
 Value Eval::evaluate(const Position& pos) {
-  return Evaluation<NO_TRACE>(pos).value();
+  Value endgame = bare_king_endgame(pos);
+  if (endgame != VALUE_NONE)
+      return damp_shuffling(pos, pos.side_to_move() == WHITE ? endgame : -endgame);
+
+  return damp_shuffling(pos, Evaluation<NO_TRACE>(pos).value());
 }
 
 
@@ -885,7 +951,12 @@ std::string Eval::trace(const Position& pos) {
 
   std::memset(scores, 0, sizeof(scores));
 
-  Value v = Evaluation<TRACE>(pos).value();
+  Value endgame = bare_king_endgame(pos);
+  if (endgame != VALUE_NONE)
+      return "Bare king endgame evaluation: " + std::to_string(to_cp(damp_shuffling(pos, endgame)))
+           + " (white side)\n";
+
+  Value v = damp_shuffling(pos, Evaluation<TRACE>(pos).value());
 
   v = pos.side_to_move() == WHITE ? v : -v; // Trace scores are from white's point of view
 

@@ -1069,9 +1069,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       st->epMove = MOVE_NONE;
   st->key = k ^ st->epKey;
 
-  // Calculate the repetition info. It is the ply distance from the previous
-  // occurrence of the same position, negative in the 3-fold case, or zero
-  // if the position was not repeated.
+  // Record the ply distance from the closest previous occurrence.
   st->repetition = 0;
   int end = std::min(st->rule50, st->pliesFromNull);
   if (end >= 4)
@@ -1082,7 +1080,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           stp = stp->previous->previous;
           if (stp->key == st->key)
           {
-              st->repetition = stp->repetition ? -i : i;
+              st->repetition = i;
               break;
           }
       }
@@ -1353,9 +1351,9 @@ bool Position::see_ge(Move m, Value threshold) const {
 
 bool Position::is_draw(int ply) const {
 
-  // Return a draw score if a position repeats once earlier but strictly
-  // after the root, or repeats twice before or at the root.
-  return st->repetition && st->repetition < ply;
+  // Repetition isn't a game result. Break cycles within the search line,
+  // but search positions from the game history normally.
+  return st->repetition && st->repetition <= ply;
 }
 
 /*

@@ -40,6 +40,45 @@ export async function searches(run) {
   const ordinary = await go({startFen:fens.start},"depth 2 searchmoves a2a3 b1c3",[...cycle,...cycle]);
   assert.match(ordinary.at(-1),/^bestmove (a2a3|b1c3)/);
   assert.ok(ordinary.some(line=>line.includes("multipv 2")));
+
+  await run("setoption name Threads value 1\nsetoption name MultiPV value 1\nisready");
+  const rookEnding = "55/55/55/55/55/55/5K4/55/3k4r1/55 w - - - 1 106";
+  const kingShuffle = ["f4g4", "d2c2", "g4f4", "c2d2"];
+  const repeated = await go({ startFen: rookEnding }, "depth 1 searchmoves f4g4",
+                            [...kingShuffle, ...kingShuffle]);
+  assert.match(repeated.at(-2), /score cp -[1-9]\d+/);
+
+  // Replay the rook ending from the reported draw at the same search depth.
+  const moves = [];
+  let result;
+  for (let ply = 0; ply <= 80; ply++) {
+    const position = moves.length ? `${rookEnding} moves ${moves.join(" ")}` : rookEnding;
+    result = await run(`position fen ${position}\ngo depth 10`);
+    const move = result.at(-1).match(/^bestmove (\S+)/)?.[1];
+    assert.ok(move, result.at(-1));
+    if (move === "(none)") break;
+    moves.push(move);
+  }
+  assert.equal(result.at(-1), "bestmove (none)");
+  assert.match(result.at(-2), /depth 0 score mate 0/);
+  assert.equal(moves.length % 2, 0, "Black should deliver mate");
+
+  // The score for Black should worsen as White's passed pawn nears rank ten.
+  const pawnScores = [];
+  for (const ranks of ["55/55/P9", "55/P9/55", "P9/55/55"]) {
+    const startFen = `9k/${ranks}/55/55/55/55/K9/55 b - - - 0 1`;
+    const pawn = await go({ startFen }, "depth 1 searchmoves j10i10", []);
+    const score = pawn.at(-2).match(/score cp (-?\d+)/);
+    assert.ok(score, pawn.at(-2));
+    pawnScores.push(Number(score[1]));
+  }
+  assert.ok(pawnScores[0] > pawnScores[1] && pawnScores[1] > pawnScores[2], pawnScores.join(", "));
+
+  // The engine must still take a two-knight mate when one is available.
+  const knightMate = "9k/7K2/7N2/6N3/55/55/55/55/55/55 w - - - 99 1";
+  const mate = await go({ startFen: knightMate }, "depth 1", []);
+  assert.match(mate.at(-2), /score mate 1/);
+  assert.equal(mate.at(-1), "bestmove g7i8");
 }
 
 if (import.meta.main) {
