@@ -7,7 +7,7 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:4190",
     launchOptions: { executablePath: process.env.CHROMIUM },
   },
-  webServer: [{
+  webServer: process.env.REHEARSE ? [] : [{
     command: "node browser/server.mjs",
     url: "http://127.0.0.1:14190/ready",
     gracefulShutdown: {signal:"SIGTERM",timeout:5000},

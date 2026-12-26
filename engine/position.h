@@ -52,6 +52,7 @@ struct StateInfo {
   Key        epKey;
   Bitboard   checkersBB;
   Piece      capturedPiece;
+  bool       attacksEnemyKing;
   StateInfo* previous;
   Bitboard   blockersForKing[COLOR_NB];
   Bitboard   pinners[COLOR_NB];

@@ -506,8 +506,9 @@ NATIVE_OBJS = $(addprefix .native/$(BUILD_ID)/,$(OBJS))
 	@mkdir -p $(@D)
 	g++ $(NATIVE_FLAGS) $(NATIVE_OPT) -MMD -MP -c $< -o $@
 NATIVE_OPT ?= -O3 -DNDEBUG
+NATIVE_EXE ?= royal100
 worker: $(NATIVE_OBJS)
-	g++ -pthread $(NATIVE_OPT) $^ -o royal100
+	g++ -pthread $(NATIVE_OPT) $^ -o "$(NATIVE_EXE)"
 rules-test: worker
 	node ../chess-ui/browser/rules.mjs
 rules-asan:

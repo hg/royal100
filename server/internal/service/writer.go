@@ -66,6 +66,7 @@ type Service struct {
 	cursor           int
 	Failed           atomic.Bool
 	BusyCount        atomic.Uint64
+	MaxDeadlineDelay atomic.Int64
 	pending          map[string][]match.Receipt
 	jobs             chan job
 	active           map[string]bool
@@ -108,6 +109,10 @@ func (s *Service) Write(class int, f func(*store.Tx)) error {
 	}
 	for {
 		s.mu.Lock()
+		if s.ctx.Err() != nil {
+			s.mu.Unlock()
+			return Closed
+		}
 		n := len(s.queues[0]) + len(s.queues[1]) + len(s.queues[2])
 		if n < 32 && (class == Durable && n-len(s.queues[Play]) < 28 || class == Play && n-len(s.queues[Durable]) < 24 || class == Shared && len(s.queues[Shared]) < 20 && n-len(s.queues[Durable]) < 24 && n-len(s.queues[Play]) < 28) {
 			s.queues[class] = append(s.queues[class], w)
@@ -116,12 +121,9 @@ func (s *Service) Write(class int, f func(*store.Tx)) error {
 			case s.wake <- struct{}{}:
 			default:
 			}
-			select {
-			case err := <-w.done:
-				return err
-			case <-s.ctx.Done():
-				return Closed
-			}
+			// A callback may still be writing the caller's result during
+			// shutdown. Only the owner can complete or reject an enqueued job.
+			return <-w.done
 		}
 		space := s.space
 		s.mu.Unlock()
@@ -135,6 +137,11 @@ func (s *Service) Write(class int, f func(*store.Tx)) error {
 			return Closed
 		}
 	}
+}
+func (s *Service) QueueDepth() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queues[0]) + len(s.queues[1]) + len(s.queues[2])
 }
 func (s *Service) pop() (work, bool) {
 	s.mu.Lock()
@@ -153,6 +160,16 @@ func (s *Service) pop() (work, bool) {
 	return work{}, false
 }
 func (s *Service) loop() {
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i, q := range s.queues {
+			for _, w := range q {
+				w.done <- Closed
+			}
+			s.queues[i] = nil
+		}
+	}()
 	for {
 		select {
 		case <-s.ctx.Done():

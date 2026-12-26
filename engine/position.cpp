@@ -293,6 +293,8 @@ void Position::set_castling_right(Color c, Square rfrom) {
 
 void Position::set_check_info(StateInfo* si) const {
 
+  // All candidates at this node share the compulsory capture test.
+  si->attacksEnemyKing = bool(attackers_to(square<KING>(~sideToMove), sideToMove));
   si->blockersForKing[WHITE] = slider_blockers(pieces(BLACK), square<KING>(WHITE), si->pinners[BLACK]);
   si->blockersForKing[BLACK] = slider_blockers(pieces(WHITE), square<KING>(BLACK), si->pinners[WHITE]);
 
@@ -642,32 +644,11 @@ bool Position::legal(Move m) const {
   // If the king is under attack and this move doesn't attack it, illegal
   Square enemyKsq = square<KING>(~us);
   if (to == enemyKsq && !pieces(~us, PRINCE)) return false;
-  if (attackers_to(enemyKsq, us))
-  {
-      if (to != enemyKsq)
-          return false;
-  }
+  if (st->attacksEnemyKing && to != enemyKsq)
+      return false;
 
-  // If the moving piece is a king, check whether the destination square is
-  // attacked by the opponent.
-  // Careful: the piece may cause princess promotion.
+  // Test the resulting king square once, excluding a captured attacker.
   if (!pieces(us, PRINCE))
-  {
-      if (type_of(piece_on(from)) == KING)
-      {
-          if (attackers_to(to, pieces() ^ from, pieces(~us)))
-          {
-              //std::cout << "<illegal: king move into check?>" << std::endl;
-              return false;
-          }
-      }
-  }
-
-  // Generally, if we move and king is in check, it's not legal
-  // This shouldn't be done here, but with blockers, but it's hard with royals.
-  // Not sure this works if the to square is a capture of a checking piece?
-  //std::cout << "<legal2>" << std::endl;
-  if ((!pieces(us, PRINCE)))// && ((pt == PRINCE) || (pt == PRINCESS)))
   {
       Square ourKing = (type_of(piece_on(from)) == KING) ? to : square<KING>(us);
       Bitboard occupied = (pieces() & ~square_bb(from)) | square_bb(to);
@@ -714,29 +695,20 @@ bool Position::legal(Move m) const {
   }
 
 
-  //std::cout << "<last test>";
-  //If after a move, both kings are in check it's not legal.
-  Square ourKsq = square<KING>(us) == from ? to : square<KING>(us);
-  Bitboard checkSquares = pt == PAWN ? pawn_attacks_bb(~us, enemyKsq)
-                                     : attacks_bb(pt, enemyKsq, pieces());
-
-  // if promotion, add more check squares
-  if (type_of(m) == PROMOTION)
-      checkSquares |= attacks_bb(promotion_type(m), square<KING>(~us), pieces());
-
-  // Does this move check the other king?
-  if (checkSquares & to)
+  // Without a prince we have already ruled out an attack on our king.
+  if (pieces(us, PRINCE))
   {
-      //Is our KING also in check after the move?
-      Bitboard occupied = (pieces() & ~square_bb(from)) | square_bb(to);
-
-      //If the move type is ENPASSANT, also remove the check square
-      if (type_of(m) == ENPASSANT)
-          occupied &= ~square_bb(to_sq(ep_move()));
-
-      Bitboard theirCheckers = attackers_to(ourKsq, occupied, pieces(~us) & ~square_bb(to));
-      if (theirCheckers)
-          return false;
+      Bitboard checkSquares = pt == PAWN ? pawn_attacks_bb(~us, enemyKsq)
+                                         : attacks_bb(pt, enemyKsq, pieces());
+      if (type_of(m) == PROMOTION)
+          checkSquares |= attacks_bb(promotion_type(m), enemyKsq, pieces());
+      if (checkSquares & to)
+      {
+          Square ourKsq = pt == KING ? to : square<KING>(us);
+          Bitboard occupied = (pieces() & ~square_bb(from)) | square_bb(to);
+          if (attackers_to(ourKsq, occupied, pieces(~us) & ~square_bb(to)))
+              return false;
+      }
   }
 
   // non-royal pieces

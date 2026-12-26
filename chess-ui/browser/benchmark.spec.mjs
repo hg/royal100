@@ -12,13 +12,17 @@ test("two-thread release search benchmark",async ({page})=>{
   const runs=await page.evaluate(async positions=>{
     const {Engine,offlineWorker}=await import("/src/game/engine.ts");
     const samples=positions.map(()=>[]);
-    let last;
+    let totals;
     const engine=new Engine({used:false},async()=>{
       const worker=await offlineWorker();
       const listen=worker.addMessageListener;
       worker.addMessageListener=receive=>listen(line=>{
-        const m=/info depth (\d+).* nodes (\d+).* nps (\d+)/.exec(line);
-        if (m) last=[+m[1],+m[3]/1e6];
+        const m=/info string completed (\d+) nodes (\d+) ms (\d+)/.exec(line);
+        if (m) {
+          totals.depth??=+m[1];
+          totals.nodes+=+m[2];
+          totals.ms+=+m[3];
+        }
         receive(line);
       });
       return worker;
@@ -28,15 +32,16 @@ test("two-thread release search benchmark",async ({page})=>{
       const input={position:{fen:fen.replace(/\s+/g," ")},actions:capture?[capture]:[]};
       const states=await engine.replay(input,()=>true);
       if(!states) throw Error(fen);
-      const deadline=performance.now()+1000;
+       totals={nodes:0,ms:0};
+       const deadline=performance.now()+1000;
       const answer=await engine.search(!!states.at(-1).pending,deadline);
-      const sample=last;
       if(answer.choice) {
         input.actions.push(answer.choice);
         const resolved=await engine.replay(input,()=>true);
         if (!resolved.at(-1).result) await engine.search(false,deadline);
       }
-      if(round) samples[i].push(sample);
+       if(!totals.ms)throw Error("Missing search exit statistics");
+       if(round) samples[i].push([totals.depth,totals.nodes/totals.ms/1000]);
     }
     engine.quit();
     return samples;

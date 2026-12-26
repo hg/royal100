@@ -51,7 +51,7 @@ export async function api<T>(path:string, signal?:AbortSignal, body?:unknown):Pr
   });
   const data=await res.json();
   if(!res.ok) {
-    const e=new Failure(data.code);
+    const e=new Failure(res.status===503&&data.code==="unavailable"?"offline":data.code);
     e.retry=Number(res.headers.get("Retry-After"))*1000;
     e.takeover=!!data.canTakeOver;
     throw e;

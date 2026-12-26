@@ -2,16 +2,111 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"royal100/internal/match"
 	"royal100/internal/rules"
 	"royal100/internal/store"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 type scripted struct{}
+
+type failing struct{ calls atomic.Int32 }
+
+func (f *failing) Call(ctx context.Context, r rules.Request) (rules.Reply, error) {
+	if r.Action == "" {
+		return scripted{}.Call(ctx, r)
+	}
+	f.calls.Add(1)
+	return rules.Reply{}, errors.New("injected worker failure")
+}
+
+func TestReviewAtDeadline(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		path := t.TempDir() + "/review.db"
+		var receipt match.Command
+		t.Run("fail", func(t *testing.T) {
+			s := openTest(t, path, func() int64 { return 104e6 })
+			store.Must(seed(s, 100e6))
+			worker := new(failing)
+			s.Workers = worker
+			done := make(chan match.State, 1)
+			s.Publish = func(_, g match.State) {
+				if g.Status == "review" {
+					done <- g
+				}
+			}
+			store.Must(s.Start())
+			receipt = match.Command{ID: match.ID{Window: s.Window, Nonce: "n"}, GameID: "G", Kind: "move", BoardRevision: 1, From: "a2", To: "a3"}
+			store.Must(s.Write(Play, func(tx *store.Tx) {
+				tx.Exec("INSERT INTO chat VALUES('G',1,'B','text',0)")
+				if o := s.Receive(tx, "A", "old", receipt); o.Code != "received" {
+					t.Error(o)
+				}
+			}))
+			select {
+			case g := <-done:
+				if g.ReviewUntil != 1004e6 || worker.calls.Load() != 3 {
+					t.Fatal(g, worker.calls.Load())
+				}
+			case <-time.After(time.Second):
+				t.Fatal("no review")
+			}
+		})
+		s := openTest(t, path, func() int64 {
+			if late {
+				return 1004e6
+			}
+			return 1004e6 - 1
+		})
+		store.Must(s.Start())
+		var outcome Outcome
+		var messages int
+		store.Must(s.Write(Durable, func(tx *store.Tx) {
+			outcome = s.Receive(tx, "A", "next", receipt)
+			messages = tx.Count("SELECT count(*) FROM chat")
+		}))
+		if late {
+			if outcome.Code != "game_over" || messages != 0 {
+				t.Fatal(outcome, messages)
+			}
+		} else if outcome.Code != "ok" || messages != 1 {
+			t.Fatal(outcome, messages)
+		}
+	}
+}
+
+func TestRecoveryShiftsOnlyOriginalClock(t *testing.T) {
+	path := t.TempDir() + "/clock.db"
+	t.Run("restart", func(t *testing.T) {
+		s := openTest(t, path, func() int64 { return 101e6 })
+		store.Must(seed(s, 105e6))
+		store.Must(s.Start())
+	})
+	s := openTest(t, path, func() int64 { return 102e6 })
+	applied := make(chan match.State, 1)
+	s.Publish = func(_, g match.State) { applied <- g }
+	store.Must(s.Start())
+	store.Must(s.Write(Play, func(tx *store.Tx) {
+		g := s.Games["G"]
+		if g.Deadline != 701e6 || g.StartedAt != 101e6 || g.StartThrough != 0 {
+			t.Error(g)
+		}
+		s.Receive(tx, "A", "new", match.Command{ID: match.ID{Window: s.Window, Nonce: "n"}, GameID: "G", Kind: "move", BoardRevision: 1, From: "a2", To: "a3"})
+	}))
+	select {
+	case g := <-applied:
+		if g.Remaining[0] != 609e6 || g.Deadline != 702e6 || g.StartThrough != 1 {
+			t.Fatal(g)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("move stalled")
+	}
+}
 
 func (scripted) Call(_ context.Context, r rules.Request) (rules.Reply, error) {
 	b := rules.State{Position: r.Position, Turn: "white", Legal: []string{"a2a3"}}

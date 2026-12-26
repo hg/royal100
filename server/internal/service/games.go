@@ -48,6 +48,15 @@ func (s *Service) save(t *store.Tx, g match.State) {
 	}
 	ended := !g.Live() && !g.Pending()
 	if ended {
+		deadline := prev.Deadline
+		if prev.Status == "review" {
+			deadline = prev.ReviewUntil
+		}
+		if deadline > 0 && (g.Status == "void" || g.Status == "canceled" || g.Result != nil && g.Result.Reason == "Timeout") {
+			t.After(func() {
+				s.MaxDeadlineDelay.Store(max(s.MaxDeadlineDelay.Load(), s.Now()-deadline))
+			})
+		}
 		if g.Status == "finished" {
 			var winner any
 			if g.Result.Side != "" {

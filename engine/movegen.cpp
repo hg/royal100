@@ -452,6 +452,13 @@ bool hasLegalMove(const Position& pos) {
           Square to = lsb(targets);
           if (pos.legal(make_move(to - pawn_push(us), to))) return true;
       }
+      // In sparse positions a slider often has a whole rank of moves.
+      // Probe one destination before materializing the full candidate list.
+      if (Bitboard sliders = pos.pieces(us, ROOK, QUEEN)) {
+          Square from = lsb(sliders);
+          Bitboard moves = attacks_bb<ROOK>(from, pos.pieces()) & ~pos.pieces(us);
+          if (moves && pos.legal(make_move(from, lsb(moves)))) return true;
+      }
   }
   ExtMove candidates[MAX_MOVES];
   auto end = pos.checkers() ? generate<EVASIONS>(pos, candidates)

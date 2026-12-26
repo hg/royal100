@@ -1,5 +1,5 @@
 (common) {
-	encode gzip
+	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 		X-Content-Type-Options nosniff
@@ -9,10 +9,4 @@
 	}
 }
 
-chess.8086.cf {
-	import common
-	root * /var/www/chess.8086.cf
-	file_server {
-		precompressed br gzip
-	}
-}
+import deploy/chess.conf

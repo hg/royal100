@@ -157,7 +157,10 @@ func (s *Service) Activate(a Session, input Auth, digest, network string) (Sessi
 		code = ""
 	})
 	if err != nil {
-		return a, err.Error()
+		if err == Busy {
+			return a, "busy"
+		}
+		return a, "unavailable"
 	}
 	return result, code
 }

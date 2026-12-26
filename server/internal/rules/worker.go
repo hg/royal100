@@ -62,9 +62,10 @@ type Client interface {
 }
 
 type process struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout *bufio.Scanner
+	generation uint64
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdout     *bufio.Scanner
 }
 
 func (p *process) close() {
@@ -89,6 +90,7 @@ type Pool struct {
 	mu           sync.RWMutex
 	closed       bool
 	counter      atomic.Uint64
+	generations  atomic.Uint64
 	Replacements atomic.Uint64
 }
 
@@ -118,7 +120,7 @@ func (s *Pool) start(p *process) error {
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	*p = process{cmd, in, bufio.NewScanner(out)}
+	*p = process{s.generations.Add(1), cmd, in, bufio.NewScanner(out)}
 	var hello struct {
 		Protocol int
 		BuildID  string
@@ -181,9 +183,10 @@ func (s *Pool) Call(ctx context.Context, r Request) (Reply, error) {
 	valid := b.Fen != "" && (b.Turn == "white" || b.Turn == "black") && b.Checkers != nil && b.Legal != nil &&
 		(b.Result != nil) == (len(b.Legal) == 0) && (r.Action == "" || b.Record != nil && b.Record.Action == r.Action)
 	if !stop() || err != nil || reply.ID != id || !(reply.Code == "illegal_action" && op == "apply" || reply.Code == "" && valid) {
+		generation := p.generation
 		p.close()
 		s.Replacements.Add(1)
-		return Reply{}, fmt.Errorf("invalid worker reply %s: %v (%v)", id, err, ctx.Err())
+		return Reply{}, fmt.Errorf("build=%s worker=%d invalid reply %s: %v (%v)", s.build, generation, id, err, ctx.Err())
 	}
 	return reply, nil
 }

@@ -1,0 +1,34 @@
+[Unit]
+Description=Royal Chess 100 online games
+After=network-online.target chrony.service
+Wants=network-online.target chrony.service
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=royal100
+Group=royal100
+StateDirectory=royal100
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/royal100
+UMask=0077
+ExecStart=/opt/royal100/bin/royal100 -listen 127.0.0.1:8081 -origin https://royalchess100.com -database /var/lib/royal100/royal100.db -worker /opt/royal100/bin/rules
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=30s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

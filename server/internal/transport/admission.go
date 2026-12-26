@@ -180,7 +180,7 @@ func (h *Server) admit(w http.ResponseWriter, r *http.Request) {
 		tx.After(func() { status, body = h.reserve(a, network(r), input) })
 	})
 	if err != nil {
-		fail(w, 503, err.Error())
+		fail(w, 503, "unavailable")
 		return
 	}
 	if status == 429 || status == 503 {
@@ -211,7 +211,7 @@ func (h *Server) upgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { h.S.Write(service.Durable, func(tx *store.Tx) { h.drop(ticket) }) }()
-	u := websocket.Upgrader{Subprotocols: []string{"royal100"}, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == h.Origin }}
+	u := websocket.Upgrader{Subprotocols: []string{"royal100"}, CheckOrigin: h.sameOrigin}
 	conn, err := u.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -256,7 +256,7 @@ func (h *Server) upgrade(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil || code != "" {
 		if err != nil {
-			code = err.Error()
+			code = "unavailable"
 		}
 		conn.WriteJSON(object{"type": "error", "code": code})
 		return

@@ -188,6 +188,14 @@ void MainThread::search() {
   // Wait until all threads have finished
   Threads.wait_for_search_finished();
 
+  // A stopped iteration can print a partial PV, even from a helper. Report
+  // the main thread's completed depth and final aggregate counters separately.
+  if (Limits.movetime) {
+      auto elapsed = std::max<TimePoint>(Time.elapsed(), 1);
+      sync_cout << "info string completed " << completedDepth << " nodes "
+                << Threads.nodes_searched() << " ms " << elapsed << sync_endl;
+  }
+
   // When playing in 'nodes as time' mode, subtract the searched nodes from
   // the available ones before exiting.
   if (Limits.npmsec)

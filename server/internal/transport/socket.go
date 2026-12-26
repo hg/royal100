@@ -13,6 +13,8 @@ import (
 )
 
 type packet struct {
+	// Public lobby bytes are shared by every socket for a revision.
+	prefix     []byte
 	body       []byte
 	generation int64
 	private    bool
@@ -40,7 +42,7 @@ func (c *client) queue(p packet) {
 	if c.stopped.Load() {
 		return
 	}
-	if c.bytes.Add(int64(len(p.body))) > 1<<20 {
+	if c.bytes.Add(int64(len(p.prefix)+len(p.body))) > 1<<20 {
 		c.stop("overflow")
 		return
 	}
@@ -118,23 +120,42 @@ func (h *Server) rebalance(a string, preferred *client) {
 		}
 	}
 }
-func (h *Server) lobby(a string) object {
+func (h *Server) listings() ([]object, map[string][]object) {
 	games := make([]object, 0, len(h.S.Games))
-	mine := []object{}
+	seated := map[string][]object{}
+	present := map[string]bool{}
+	for _, m := range h.S.Views {
+		if m.Account != "" && h.S.Games[m.Game].Creator == m.Account {
+			present[m.Game] = true
+		}
+	}
 	now := h.S.Now()
 	for _, g := range h.S.Games {
 		o := summary(g, h.S.Aliases, now)
-		o["present"] = h.S.Present(g.ID, g.Creator)
+		o["present"] = present[g.ID]
 		games = append(games, o)
-		if g.Seated(a) {
-			mine = append(mine, o)
-		}
 	}
 	sort.Slice(games, func(i, j int) bool { return games[i]["id"].(string) < games[j]["id"].(string) })
-	return object{"games": games, "mine": mine, "create": h.S.Availability(a, true), "join": h.S.Availability(a, false)}
+	for _, o := range games {
+		g := h.S.Games[o["id"].(string)]
+		seated[g.Creator] = append(seated[g.Creator], o)
+		if g.Guest != "" {
+			seated[g.Guest] = append(seated[g.Guest], o)
+		}
+	}
+	return games, seated
+}
+func (h *Server) personal(a string, mine []object) object {
+	if mine == nil {
+		mine = []object{}
+	}
+	return object{"mine": mine, "create": h.S.Availability(a, true), "join": h.S.Availability(a, false)}
 }
 func (c *client) snapshot(h *Server) {
-	msg := object{"type": "snapshot", "view": c.view, "socket": c.id, "window": h.S.Window, "session": c.user.Generation, "lobby": h.lobby(c.user.Account)}
+	games, seated := h.listings()
+	lobby := h.personal(c.user.Account, seated[c.user.Account])
+	lobby["games"] = games
+	msg := object{"type": "snapshot", "view": c.view, "socket": c.id, "window": h.S.Window, "session": c.user.Generation, "lobby": lobby}
 	if g, ok := h.S.Games[c.view.Game]; ok {
 		msg["game"] = board(g, h.S.Aliases, h.S.Now(), c.user.Account)
 	}
@@ -142,7 +163,15 @@ func (c *client) snapshot(h *Server) {
 }
 func (h *Server) publish(prev, g match.State) {
 	lobbies := map[string][]byte{}
+	var prefix []byte
+	var seated map[string][]object
 	h.each(func(c *client) {
+		if prefix == nil {
+			var games []object
+			games, seated = h.listings()
+			prefix = append([]byte(`{"type":"lobby","lobby":{"games":`), store.JSON(games)...)
+			prefix = append(prefix, ',')
+		}
 		a := c.user.Account
 		if c.view.Game == g.ID {
 			if g.Status != "playing" {
@@ -151,9 +180,9 @@ func (h *Server) publish(prev, g match.State) {
 			c.send(object{"type": "game", "view": c.view, "game": board(g, h.S.Aliases, h.S.Now(), a)})
 		}
 		if lobbies[a] == nil {
-			lobbies[a] = store.JSON(object{"type": "lobby", "lobby": h.lobby(a)})
+			lobbies[a] = append(store.JSON(h.personal(a, seated[a]))[1:], '}')
 		}
-		c.queue(packet{body: lobbies[a]})
+		c.queue(packet{prefix: prefix, body: lobbies[a]})
 	})
 	if !g.Live() && !g.Pending() {
 		h.rebalance(g.Creator, nil)
@@ -213,7 +242,7 @@ func (h *Server) write(c *client) {
 			if p.body == nil {
 				return
 			}
-			c.bytes.Add(-int64(len(p.body)))
+			c.bytes.Add(-int64(len(p.prefix) + len(p.body)))
 			if p.private {
 				allowed := false
 				if h.S.Write(service.Durable, func(tx *store.Tx) {
@@ -223,7 +252,16 @@ func (h *Server) write(c *client) {
 				}
 			}
 			c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if c.conn.WriteMessage(websocket.TextMessage, p.body) != nil {
+			w, err := c.conn.NextWriter(websocket.TextMessage)
+			if err != nil {
+				return
+			}
+			if len(p.prefix) > 0 {
+				if _, err = w.Write(p.prefix); err != nil {
+					return
+				}
+			}
+			if _, err = w.Write(p.body); err != nil || w.Close() != nil {
 				return
 			}
 		}
@@ -319,6 +357,10 @@ func (h *Server) message(c *client, data []byte) {
 		})
 	})
 	if err != nil {
+		if err != service.Busy {
+			c.stop("unavailable")
+			return
+		}
 		if m.Type == "view" {
 			c.stop("busy")
 		} else if m.Type == "command" {

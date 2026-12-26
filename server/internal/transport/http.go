@@ -31,6 +31,15 @@ func New(s *service.Service, origin string) *Server {
 	s.Rotate = func() { h.each(func(c *client) { c.send(object{"type": "window", "window": s.Window}) }) }
 	return h
 }
+
+// The two existing HTTPS sites have independent host-only cookies and saves.
+func (h *Server) sameOrigin(r *http.Request) bool {
+	expected := h.Origin
+	if expected == "https://royalchess100.com" && r.Host == "www.royalchess100.com" {
+		expected = "https://www.royalchess100.com"
+	}
+	return r.Header.Get("Origin") == expected && expected != ""
+}
 func (h *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/session", h.session)
@@ -47,7 +56,7 @@ func (h *Server) Handler() http.Handler {
 			fail(w, 409, "reload_required")
 			return
 		}
-		if (r.Method != "GET" || r.URL.Path == "/ws") && r.Header.Get("Origin") != h.Origin {
+		if (r.Method != "GET" || r.URL.Path == "/ws") && !h.sameOrigin(r) {
 			fail(w, 403, "origin")
 			return
 		}
@@ -183,7 +192,7 @@ func (h *Server) session(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if err != nil {
-		fail(w, 503, err.Error())
+		fail(w, 503, "unavailable")
 		return
 	}
 	if code == "" && op == "activate" {

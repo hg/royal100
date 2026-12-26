@@ -71,6 +71,48 @@ test("a checkpoint during the choice preserves the capture and its clock",async 
   expect(result.after.clocks.white.remaining).toBe(result.checkpoint.clocks.white.remaining);
 });
 
+test("leaving a pending crown waits for the strict IndexedDB transaction",async({page})=>{
+  await page.locator('input[name="opponent"]').nth(1).locator("..").click();
+  await page.locator("details summary").first().click();
+  await page.locator("#fen").fill(fixtures[4].startFen);
+  await page.getByRole("button",{name:"Start game",exact:true}).click();
+  await expect(page.locator("cg-board piece")).toHaveCount(6);
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(snapshot,...args){
+      const result=put.call(this,snapshot,...args);
+      if(this.name==="snapshots"&&snapshot.moves[0]?.decision==="pending"&&!window.held){
+        window.held=true;
+        // Keep the real read/write transaction alive, including the summary.
+        const hold=()=>{if(!window.release)this.get(args[0]).onsuccess=hold};
+        hold();
+      }
+      return result;
+    };
+  });
+  const board=page.locator("cg-board");
+  const box=await board.boundingBox();
+  for(const y of [8.5,2.5])await board.click({position:{x:box.width*.95,y:box.height*y/10}});
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.waitForFunction(()=>window.held);
+  await page.evaluate(()=>dispatchEvent(new Event("offline-exit")));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(board).toBeVisible();
+  await page.evaluate(()=>{window.release=true});
+  await expect(page.locator("#fen")).toBeAttached();
+  await page.reload();
+  const saved=await page.evaluate(async()=>{
+    const {listSavedGames,readSavedGame}=await import("/src/game/savedGames.ts");
+    const [summary]=await listSavedGames();
+    return {summary,snapshot:await readSavedGame(summary.id)};
+  });
+  expect(saved.summary.moveCount).toBe(1);
+  expect(saved.snapshot.moves[0].decision).toBe("pending");
+  expect(saved.summary.clocks).toEqual(saved.snapshot.clocks);
+  await page.getByRole("button",{name:"Continue"}).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("the game publishes capture, decision, terminal result and forced reply",async ({page})=>{
   for (const [index,accept,opponent] of [[4,false,"Human"],[4,true,"Computer"],[5,true,"Human"]]) {
     const result = await page.evaluate(async ({fen,accept,opponent})=>{

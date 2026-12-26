@@ -17,6 +17,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Package service and native rules worker
+        run: bash deploy/package.sh "$GITHUB_SHA"
+
       - name: Build WebAssembly engine
         run: |
           docker run --rm --volume "$PWD/engine:/src" --workdir /src \
@@ -36,13 +44,21 @@ jobs:
           pnpm build
           zstd -rk16 build
 
-      - name: Deploy browser app
+      - name: Deploy and verify release
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
         run: |
+          set -euo pipefail
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          rsync --archive --itemize-changes --compress --delete-delay --delay-updates --checksum \
-            -e "ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-            chess-ui/build/ chess@royalchess100.com:/var/www/chess/
+          export RSYNC_RSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          host=chess@royalchess100.com
+          sync_args=(--archive --itemize-changes --compress --delete-delay --delay-updates --checksum)
+          rsync "${sync_args[@]}" --no-owner --no-group --chmod=D755,F755 dist/bin/ "$host:/opt/royal100/bin/"
+          $RSYNC_RSH "$host" "sudo -n /usr/bin/systemctl restart royal100 &&
+            curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8081/ready" |
+            tee /dev/stderr | jq -e --arg sha "$GITHUB_SHA" '.buildId == $sha and .schema == 1'
+          rsync "${sync_args[@]}" chess-ui/build/ "$host:/var/www/chess/"
+          curl -fsS https://royalchess100.com/online -o /dev/null
+          curl -fsS -H 'X-Royal100-Version: 1' https://royalchess100.com/api/session | jq -e '.alias == ""'
