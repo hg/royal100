@@ -47,6 +47,10 @@ export interface Move {
   piece: Piece;
   fen: string;
   coronationPosition?: string;
+  action?: string;
+  decision?: "pending" | "accepted" | "declined";
+  capture?: { fen: string; check: boolean };
+  sourceVersion?: 1;
 }
 
 export const StateType = {

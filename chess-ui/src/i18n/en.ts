@@ -86,6 +86,8 @@ export const en = {
   },
 
   board: {
+    unavailable: "Engine unavailable",
+    retry: "Retry engine",
     preparing: "Preparing game…",
     turn: { white: "White to move", black: "Black to move" },
     paused: "Game paused",

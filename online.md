@@ -138,7 +138,7 @@ The site runs on one Linux machine. The links in **Stage** lead to local accepta
 | --- | --- | --- | --- |
 | [1. Rules](#1-board-rules) ✅ | Action types, position transitions, native worker and WASM adapter | — | Both builds agree on legal actions, undo and results for shared fixtures. |
 | [2. Search](#2-computer-search) ✅ | Private roots, choice search, principal variations and search output | 1 | A pending root returns a legal choice and finds the forced reply when one exists. |
-| [3. Offline turns](#3-offline-turns) | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
+| [3. Offline turns](#3-offline-turns) ✅ | Worker lifecycle, bounded validation, clock transitions, human and computer turns | 2 | Timely actions survive slow validation; a broken engine releases the caller and settles the clock. |
 | [4. Saves](#4-offline-saves) | Replay verification, migration, version-2 checkpoints, exit and undo | 3 | Legacy and new games survive reload, rollback and worker replacement. |
 | [5. Match](#5-match-controller) | Native worker client, deterministic match transitions and scripted players | 1 | Two players finish a timed game without HTTP, SQLite or a browser. |
 | [6. Durability](#6-durability-and-recovery) | SQLite migrations, writer, receipts, deadlines, review and startup recovery | 5 | The same match survives a process kill at each commit boundary. |
@@ -642,6 +642,8 @@ Keep automated checks local as specified above. Use the current `pnpm test`, `pn
 - Test a PV at its capacity with a synthetic pending root followed by alternating moves and choices. Verify the final action, length and bounds under AddressSanitizer. Interrupt each branch while copying a line; no sibling reply may leak into the fallback.
 
 #### 3. Offline turns
+
+**Complete for in-memory play.** `pnpm test` (77 passed), `pnpm build`, and `CHROMIUM=/usr/bin/chromium pnpm exec playwright test` passed, including a blocked synchronous worker and explicit recovery. The release benchmark (`BENCH=1`, same Playwright command with `benchmark`) measured median depth / Mnps of 17 / 1.81, 15 / 1.79, 16.5 / 3.32 and 20 / 3.51 in table order. The last two positions exceed the throughput investigation threshold despite reaching greater depth. Both now search an explicit pending choice. Profile before release; the benchmark samples the last reported iteration. Restore and undo switch in stage 4.
 
 - Exercise human, computer and automatic games through `Game`. Check both terminal choices, a nonterminal answer and a forced king capture. A terminal answer must never dispatch a reply search.
 - Replace the [late-validation timeout expectation](chess-ui/test/game.test.ts#L868-L886). Submit a legal move with 100 ms left, delay validation 150 ms and fire the stale timer. With a 10-second increment expect the move committed, 10,100 ms left and the opponent’s clock starting only when the board is ready. Repeat for a computer move, a fallback and a promotion completed before flag fall. A promotion still awaiting a piece at the deadline loses on the original board. Test submission exactly at expiry and rejection after expiry; neither earns an increment.

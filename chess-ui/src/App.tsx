@@ -34,6 +34,10 @@ interface GameSession {
   state?: SerializedState;
 }
 
+function Offline(props: GameSession & { onReturnToSetup: () => void }) {
+  return useWasmCheck() ? <ChessBoard {...props} /> : <WasmUnsupported />;
+}
+
 interface AppState {
   setupConfig: GameConfig;
   session?: GameSession;
@@ -69,12 +73,8 @@ function GameScreens() {
     });
   }, [session]);
 
-  if (!useWasmCheck()) {
-    return <WasmUnsupported />;
-  }
-
   return session ? (
-    <ChessBoard {...session} onReturnToSetup={returnToSetup} />
+    <Offline {...session} onReturnToSetup={returnToSetup} />
   ) : (
     <StartNewGame
       config={setupConfig}

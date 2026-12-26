@@ -865,7 +865,7 @@ test("successful moves increment only the mover and switch the active clock", as
   assert.equal(game.clocks.black.isActive, false);
 });
 
-test("a move that completes after the clock reaches zero loses even before the next display tick", async (t) => {
+test("a timely move keeps its submission balance across slow validation", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setInterval"] });
   const { game, engine } = setup({ now: Date.now });
   t.after(() => game.dispose());
@@ -879,10 +879,11 @@ test("a move that completes after the clock reaches zero loses even before the n
   const moving = game.move("e2", "e3");
   t.mock.timers.tick(150);
   answer.resolve(parseFen(afterWhite));
-  assert.equal(await moving, false);
-  assert.deepEqual(game.state, { state: StateType.Win, side: "black", reason: WinReason.Timeout });
-  assert.equal(game.clocks.white.totalMs, 5000);
-  assert.equal(game.moves.length, 0);
+  assert.equal(await moving, true);
+  assert.equal(game.clocks.white.remainingMs, 10100);
+  assert.equal(game.clocks.black.remainingMs, 5000);
+  assert.equal(game.clocks.black.isActive, true);
+  assert.equal(game.moves.length, 1);
 });
 
 test("computer timeout cancels its pending search and preserves the committed human move", async (t) => {

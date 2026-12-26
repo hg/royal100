@@ -61,6 +61,11 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
       </header>
 
       {saveFailed && <p className="notice error" role="alert">{save.writeFailed}</p>}
+      {game?.phase === "engineUnavailable" && <section className="notice error" role="alert">
+        {board.unavailable}{" "}
+        <button onClick={game.retryEngine}>{board.retry}</button>{" "}
+        <button onClick={leaveGame}>{board.leaveGame}</button>
+      </section>}
 
       <div className={`${styles.layout} ${showSidebar ? "" : styles.zen}`}>
         <section className={styles.boardWrap} aria-label={board.label}>

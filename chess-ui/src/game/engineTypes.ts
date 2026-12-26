@@ -40,6 +40,31 @@ export interface BestChoice {
   reply?: BestMove;
 }
 
+export interface RulesPosition {
+  fen: string;
+  pending?: { before: string; capture: string } | null;
+}
+
+export interface RulesState extends RulesPosition {
+  turn: Color;
+  halfMoves: number;
+  checkers: string[];
+  legal: string[];
+  result: null | { state: "Win"; side: Color; reason: "Mate" }
+    | { state: "Draw"; reason: "Stalemate" | "FiftyMoves" };
+  record: null | { action: string; moving?: string; captured?: string; promotion?: string };
+}
+
+export interface Replay {
+  position: RulesPosition;
+  actions: string[];
+}
+
+export interface RulesEngine {
+  replay(input: Replay, verify: (states: RulesState[]) => boolean): Promise<RulesState[] | undefined>;
+  search(choice: boolean, deadline?: number): Promise<BestChoice | BestMove | undefined>;
+}
+
 export const ScoreType = {
   Chances: "chances",
   Mate: "mate",
@@ -58,6 +83,7 @@ export interface EngineOptions {
 }
 
 export interface GameEngine {
+  readonly rules?: RulesEngine;
   newGame(options: EngineOptions): Promise<void>;
   calculateMove(position: string): Promise<BestMove | undefined>;
   checkers(position: string): Promise<Key[]>;

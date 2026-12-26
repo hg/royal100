@@ -2,6 +2,7 @@ import { assert } from "../utils/assert.ts";
 import {
   checkScore,
   parseBestMove,
+  parseBestChoice,
   parseCheckersResponse,
   parseFen,
   parseFenResponse,
@@ -9,7 +10,7 @@ import {
 } from "../utils/chess.ts";
 import { secToMs } from "../utils/time.ts";
 import type { Clocks } from "./clock.ts";
-import type { BestMove, EngineOptions, GameEngine, Score } from "./engineTypes.ts";
+import type { BestChoice, BestMove, EngineOptions, GameEngine, Score, Replay, RulesState } from "./engineTypes.ts";
 
 export { fenToString, fixBoardFen } from "../utils/chess.ts";
 export type { Destinations, Fen, GameEngine, Promotions, ValidMoves } from "./engineTypes.ts";
@@ -21,6 +22,19 @@ export interface EngineTransport {
   terminate(): void;
 }
 
+export async function offlineWorker(): Promise<EngineTransport> {
+  const worker = new Worker("/engine/offline.js");
+  let receive: ((line: string) => void) | undefined;
+  worker.onmessage = ({data}) => receive?.(data);
+  worker.onerror = worker.onmessageerror = () => receive?.("error worker");
+  return {
+    addMessageListener(listener) { receive = listener; },
+    removeMessageListener() { receive = undefined; },
+    postMessage(command) { worker.postMessage(command); },
+    terminate() { worker.terminate(); },
+  };
+}
+
 interface Connection {
   worker: EngineTransport;
   onMessage: (data: string) => void;
@@ -30,6 +44,8 @@ interface Connection {
 interface SearchRequest {
   stopRequested: boolean;
   worker?: EngineTransport;
+  stopTimer?: ReturnType<typeof setTimeout>;
+  expire?: () => void;
 }
 
 interface EngineSession {
@@ -42,8 +58,25 @@ interface EngineSession {
 
 type ReadReply<T> = (line: string) => T | undefined;
 
-const commandTimeout = 5000;
 class EngineTimeout extends Error {}
+export class Unavailable extends Error {}
+
+function decodeStates(value: unknown, input: Replay): RulesState[] {
+  if (!Array.isArray(value) || value.length !== input.actions.length + 1) throw new Error("Invalid replay");
+  for (const [i, s] of value.entries()) {
+    if (!s || typeof s.fen !== "string" || s.fen.split(" ").length !== 7 ||
+        !["white","black"].includes(s.turn) || parseFen(s.fen).color !== s.turn ||
+        !Number.isSafeInteger(s.halfMoves) || !Array.isArray(s.checkers) ||
+        !Array.isArray(s.legal) || (i && s.record?.action !== input.actions[i-1]) ||
+        (s.pending !== null && (typeof s.pending?.before !== "string" ||
+          typeof s.pending?.capture !== "string" || s.legal.join() !== "accept,decline")) ||
+        (s.result !== null && (!["Mate","Stalemate","FiftyMoves"].includes(s.result?.reason) || s.legal.length)) ||
+        (!s.result && !s.legal.length) ||
+        (!s.pending && !s.legal.every((m: string) => /^[a-j](10|[1-9])[a-j](10|[1-9])[qnbr]?$/.test(m))))
+      throw new Error("Malformed rules response");
+  }
+  return value;
+}
 
 function waitUnlessAborted<T>(
   pending: PromiseLike<T>,
@@ -74,13 +107,13 @@ function readBestMove(line: string): BestMove | null | undefined {
   return /^bestmove (?:\(none\)|none|0000)(?:\s|$)/.test(line) ? null : parseBestMove(line);
 }
 
-function searchCommand(options: EngineOptions, clocks: Clocks): string {
+function searchCommand(options: EngineOptions, clocks: Clocks, remaining?: number): string {
   const args: string[] = [];
   if (options.depth) {
     args.push("depth", String(options.depth));
   }
-  if (options.moveTime) {
-    args.push("movetime", String(Math.ceil(secToMs(options.moveTime))));
+  if (remaining || options.moveTime) {
+    args.push("movetime", String(remaining ?? Math.ceil(secToMs(options.moveTime!))));
   }
   if (clocks.used) {
     const increment = String(Math.round(secToMs(options.increment ?? 0)));
@@ -94,6 +127,10 @@ function searchCommand(options: EngineOptions, clocks: Clocks): string {
 }
 
 export class Engine implements GameEngine {
+  readonly rules = this;
+  private sequence = 0;
+  private readonly now: () => number;
+  private readonly limit: number;
   private readonly clocks: Clocks;
   private readonly createWorker: () => PromiseLike<EngineTransport>;
   private readonly threads?: number;
@@ -103,11 +140,15 @@ export class Engine implements GameEngine {
   constructor(
     clocks: Clocks,
     createWorker: () => PromiseLike<EngineTransport>,
-    threads?: number
+    threads?: number,
+    now = () => performance.now(),
+    attemptMs = 5000,
   ) {
     this.clocks = clocks;
     this.createWorker = createWorker;
     this.threads = threads;
+    this.now = now;
+    this.limit = attemptMs;
   }
 
   subscribeScore(listener: (score: Score) => void): () => void {
@@ -124,7 +165,57 @@ export class Engine implements GameEngine {
       searches: new Set(),
     };
     this.session = session;
-    await this.enqueue(session, () => this.connect(session));
+    await this.bounded(session, async () => {});
+  }
+
+  async replay(input: Replay, verify: (states: RulesState[]) => boolean) {
+    const session = this.session;
+    assert(session);
+    return this.bounded(session, async (until) => {
+      const id = String(++this.sequence);
+      const reply = await this.rpc(session, {id, op:"replay", ...input}, until);
+      if (reply.code === "illegal_action" || reply.code === "invalid_position") return;
+      const states = decodeStates(reply.states, input);
+      if (!verify(states)) return;
+      const ack = await this.rpc(session, {id:String(++this.sequence),op:"install",verified:id}, until);
+      if (ack.installed !== true) throw new Error("Invalid install response");
+      return states;
+    });
+  }
+
+  private rpc(session: EngineSession, body: { id: string; op: string; [key: string]: unknown }, until: number) {
+    return this.send(session, ["rules "+JSON.stringify(body)], line => {
+      if (!line.startsWith("rules: ")) return;
+      const reply = JSON.parse(line.slice(7));
+      if (reply.id !== body.id) throw new Error("Unexpected request ID");
+      return reply as Record<string, unknown>;
+    }, this.timeLeft(until));
+  }
+
+  async search(choice: boolean, deadline?: number) {
+    const session = this.session;
+    assert(session);
+    const search: SearchRequest = { stopRequested: false };
+    session.searches.add(search);
+    try {
+      return await this.enqueue(session, async () => {
+        const remaining = deadline === undefined ? undefined : Math.floor(deadline - this.now());
+        if (remaining !== undefined && remaining < 1) return;
+        const go = searchCommand(session.options, this.clocks, remaining);
+        return this.send<BestChoice | BestMove>(session, [go], line => {
+          if (!line.startsWith("best")) return;
+          const result = choice ? parseBestChoice(line) : parseBestMove(line);
+          if (!result) throw new Error("Unexpected search result");
+          return result;
+        }, 0, search);
+      });
+    } catch (e) {
+      this.disconnect(session);
+      session.controller.signal.throwIfAborted();
+      throw new Unavailable("Search failed", {cause:e});
+    } finally {
+      session.searches.delete(search);
+    }
   }
 
   async calculateMove(position: string): Promise<BestMove | undefined> {
@@ -161,8 +252,10 @@ export class Engine implements GameEngine {
       search.stopRequested = true;
       if (search.worker) {
         try {
+          search.stopTimer = setTimeout(() => search.expire?.(), this.limit);
           this.postCommand(search.worker, "stop");
         } catch (error) {
+          clearTimeout(search.stopTimer);
           search.stopRequested = false;
           throw error;
         }
@@ -210,30 +303,56 @@ export class Engine implements GameEngine {
     const session = this.session;
     assert(session);
     const setPosition = `position fen ${position.replaceAll(":", "10")}`;
-    const timeout = search ? 0 : commandTimeout;
+    const run = (until: number) => this.send(session,
+      [setPosition, typeof command === "string" ? command : command(session.options)],
+      readReply, search ? 0 : this.timeLeft(until), search);
+    if (!search) return this.bounded(session, run, true);
     return this.enqueue(session, async () => {
-      while (true) {
-        if (!session.connection) {
-          await this.connect(session);
-        }
-        const request = typeof command === "string" ? command : command(session.options);
-        try {
-          return await this.send(session, [setPosition, request], readReply, timeout, search);
-        } catch (error) {
-          if (!(error instanceof EngineTimeout)) {
-            throw error;
-          }
-          this.disconnect(session);
-        }
-      }
+      if (!session.connection) await this.connect(session, this.now()+this.limit);
+      return run(0);
     });
   }
 
-  private async connect(session: EngineSession) {
+  private timeLeft(until: number) {
+    const remaining = until - this.now();
+    if (remaining <= 0) throw new EngineTimeout();
+    return remaining;
+  }
+
+  private bounded<T>(session: EngineSession, operation: (until: number) => Promise<T>, legacy = false) {
+    const deadline = this.now()+2*this.limit;
+    const waiting = new AbortController();
+    const timer = setTimeout(() => waiting.abort(new Unavailable("Queue timed out")), 2*this.limit);
+    const result = this.enqueue(session, async () => {
+      clearTimeout(timer);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        waiting.signal.throwIfAborted();
+        const until = Math.min(deadline, this.now()+this.limit);
+        try {
+          this.timeLeft(until);
+          if (!session.connection) await this.connect(session, until);
+          const value = await operation(until);
+          this.timeLeft(until);
+          return value;
+        } catch (error) {
+          this.disconnect(session);
+          session.controller.signal.throwIfAborted();
+          if (legacy && !(error instanceof EngineTimeout)) throw error;
+          if (attempt || this.now() >= deadline) throw new Unavailable("Engine unavailable", {cause:error});
+        }
+      }
+      throw new Unavailable();
+    });
+    return waitUnlessAborted(result, waiting.signal).finally(() => clearTimeout(timer));
+  }
+
+  private async connect(session: EngineSession, until: number) {
     const { signal } = session.controller;
-    while (true) {
+    const pending = new AbortController();
+    const timer = setTimeout(() => pending.abort(new EngineTimeout()), this.timeLeft(until));
+    try {
       signal.throwIfAborted();
-      const worker = await waitUnlessAborted(this.createWorker(), signal, (lateWorker) => lateWorker.terminate());
+      const worker = await waitUnlessAborted(this.createWorker(), AbortSignal.any([signal,pending.signal]), (lateWorker) => lateWorker.terminate());
       // Abort may also land after the wait resolves but before this continuation.
       if (signal.aborted) {
         worker.terminate();
@@ -250,15 +369,15 @@ export class Engine implements GameEngine {
           this.postCommand(worker, `setoption name Threads value ${this.threads}`);
         }
         await this.send(session, ["ucinewgame", "isready"], (line) =>
-          line === "readyok" ? true : undefined, commandTimeout
+          line === "readyok" ? true : undefined, this.timeLeft(until)
         );
         return;
       } catch (error) {
         this.disconnect(session);
-        if (!(error instanceof EngineTimeout)) {
-          throw error;
-        }
+        throw error;
       }
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -276,7 +395,6 @@ export class Engine implements GameEngine {
       if (session.connection !== connection) {
         return;
       }
-      console.log("response:", line);
       const score = checkScore(line);
       if (score) {
         this.scoreEvents.dispatchEvent(new CustomEvent("score", { detail: score }));
@@ -287,7 +405,7 @@ export class Engine implements GameEngine {
   }
 
   private postCommand(worker: EngineTransport, command: string) {
-    console.log("request:", command);
+    if (!command.startsWith("rules ")) console.log("request:", command);
     worker.postMessage(command);
   }
 
@@ -309,6 +427,7 @@ export class Engine implements GameEngine {
         connection.receive = undefined;
         signal.removeEventListener("abort", onAbort);
         if (search) {
+          clearTimeout(search.stopTimer);
           session.searches.delete(search);
         }
       };
@@ -318,11 +437,14 @@ export class Engine implements GameEngine {
       };
       const onAbort = () => fail(signal.reason);
       connection.receive = (line) => {
-        const value = readReply(line);
-        if (value !== undefined) {
-          cleanup();
-          resolve(value);
-        }
+        try {
+          if (line.startsWith("error ")) throw new Error(line);
+          const value = readReply(line);
+          if (value !== undefined) {
+            cleanup();
+            resolve(value);
+          }
+        } catch (e) { fail(e); }
       };
       signal.addEventListener("abort", onAbort, { once: true });
       if (timeoutMs) {
@@ -338,7 +460,9 @@ export class Engine implements GameEngine {
         // A synchronous bestmove may already have completed the search.
         if (search && session.searches.has(search)) {
           search.worker = connection.worker;
+          search.expire = () => fail(new EngineTimeout());
           if (search.stopRequested) {
+            search.stopTimer = setTimeout(search.expire, this.limit);
             this.postCommand(connection.worker, "stop");
           }
         }

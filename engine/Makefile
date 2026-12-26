@@ -252,7 +252,7 @@ ifeq ($(COMP),emscripten)
 	# Recursive search keeps move lists on the stack; Emscripten defaults to 64 KiB.
 	EMFLAGS += -s DEFAULT_PTHREAD_STACK_SIZE=2097152
 	EMFLAGS += -s EXIT_RUNTIME=0 -s EXPORTED_RUNTIME_METHODS=ccall --pre-js pre.js
-	EMFLAGS += -s INCOMING_MODULE_JS_API=print,postRun
+	EMFLAGS += -s INCOMING_MODULE_JS_API=print,postRun,locateFile,mainScriptUrlOrBlob
 	EMFLAGS += -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=71303168 -s MAXIMUM_MEMORY=2147483648
 	EMFLAGS += -s FILESYSTEM=0 --closure 1
 	EMFLAGS += -s STRICT=1 -s ASSERTIONS=0

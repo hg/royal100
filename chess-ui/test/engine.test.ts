@@ -48,6 +48,43 @@ function clocks(used = false) {
   return { used, white: new Clock(), black: new Clock() };
 }
 
+test("dispatch uses the remainder of one search budget, never movetime 0", async t => {
+  let now = 0;
+  const worker = new Worker(command => {
+    if (command==="isready") return "readyok";
+    if (command==="go movetime 1000") { now+=600; return "bestchoice accept reply a9j9"; }
+    if (command==="go movetime 350") return "bestmove a9j9";
+  });
+  const engine = new Engine(clocks(),async()=>worker,undefined,()=>now);
+  t.after(()=>engine.quit());
+  await engine.newGame({moveTime:1});
+  assert.equal((await engine.search(true,1000))?.choice,"accept");
+  now+=50;
+  assert.equal((await engine.search(false,1000))?.to,"j9");
+  for (now of [999.5,1000,1200]) assert.equal(await engine.search(false,1000),undefined);
+  assert.equal(worker.commands.filter(c=>c.startsWith("go")).length,2);
+});
+
+test("validation expires across worker generations, even before a delayed watchdog task",async t=>{
+  let now = 0;
+  const workers: Worker[]=[];
+  const engine = new Engine(clocks(),async()=>{
+    const worker = new Worker(command=>{
+      if (command==="isready") return "readyok";
+      if (!command.startsWith("rules ")) return;
+      now+=5000;
+      return "rules: "+JSON.stringify({id:JSON.parse(command.slice(6)).id,code:"illegal_action"});
+    });
+    workers.push(worker);
+    return worker;
+  },undefined,()=>now);
+  t.after(()=>engine.quit());
+  await engine.newGame({});
+  await assert.rejects(engine.replay({position:{fen:fens.start},actions:[]},()=>true),/unavailable/);
+  assert.equal(workers.length,2);
+  assert.ok(workers.every(w=>w.terminated));
+});
+
 test("sends engine options, normalizes rank ten and parses synchronous position responses", async (t) => {
   const log = t.mock.method(console, "log", () => {});
   const worker = new Worker((command) => ({

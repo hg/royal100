@@ -14,6 +14,7 @@ export class Clock {
   private total = 0;
   private interval?: ReturnType<typeof setInterval>;
   private lastMs?: number;
+  private generation = 0;
 
   constructor(onExpire?: () => void, now = () => performance.now()) {
     this.onExpire = onExpire;
@@ -81,18 +82,29 @@ export class Clock {
       return;
     }
     this.lastMs = this.now();
-    this.interval = setInterval(this.updateClock, updateInterval);
+    const generation = ++this.generation;
+    this.interval = setInterval(() => {
+      if (generation === this.generation) this.updateClock();
+    }, Math.min(updateInterval, Math.max(1, Math.ceil(this.msec))));
   }
 
-  stop() {
+  stop(now = this.now()) {
     if (this.isActive) {
-      const remaining = this.remainingMs;
+      const remaining = this.remainingAt(now);
       this.clearTimer();
       this.setInternal(remaining);
     }
   }
 
+  resume(deadline: number) {
+    const now = this.now();
+    this.setInternal(deadline - now);
+    this.continue();
+    if (this.isActive) this.lastMs = now;
+  }
+
   private clearTimer() {
+    this.generation++;
     clearInterval(this.interval);
     this.interval = undefined;
     this.lastMs = undefined;

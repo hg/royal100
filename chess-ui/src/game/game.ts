@@ -4,6 +4,9 @@ import { assert } from "../utils/assert.ts";
 import { depth, drawMinMoves } from "../utils/consts.ts";
 import { secToMs } from "../utils/time.ts";
 import { Clock } from "./clock.ts";
+import { Unavailable } from "./engine.ts";
+import * as rules from "./rules.ts";
+import { fens } from "../utils/consts.ts";
 import type { Clocks } from "./clock.ts";
 import { ScoreType } from "./engineTypes.ts";
 import type { BestMove, Destinations, Fen, GameEngine, Score } from "./engineTypes.ts";
@@ -23,6 +26,29 @@ interface GameOptions extends PromotionDecisions {
 }
 
 export class Game {
+  private branch?: rules.Branch;
+  private pausedSide?: Color;
+  private unavailable = false;
+  private promoting = false;
+  private validating = false;
+  private leaving = false;
+  checkpointRevision = 0;
+  get phase() {
+    if (this.leaving) return "leaving";
+    if (!this.isPlaying) return "finished";
+    if (this.unavailable) return "engineUnavailable";
+    if (this.validating) return "validating";
+    if (this.promoting) return "choosingPromotion";
+    if (this.thinking) return "searching";
+    return this.branch && rules.current(this.branch).pending ? "awaitingCoronation" : "ready";
+  }
+
+  private now() { return this.options.now?.() ?? performance.now(); }
+
+  private checkpoint() {
+    ++this.checkpointRevision;
+    this.notifyChange();
+  }
   private readonly options: GameOptions;
   private config?: GameConfig;
   private readonly engine: GameEngine;
@@ -76,7 +102,7 @@ export class Game {
   // A game action reads and updates one position, even if it has to wait for
   // several engine replies or a promotion decision before it can commit.
   private async run<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
-    if (this.disposed || this.operation) {
+    if (this.disposed || this.operation || this.leaving) {
       return;
     }
     const operation = new AbortController();
@@ -87,10 +113,16 @@ export class Game {
       return await action(operation.signal);
     } catch (error) {
       if (!operation.signal.aborted) {
+        if (error instanceof Unavailable && this.isPlaying) {
+          this.engine.quit();
+          this.unavailable = true;
+          this.checkpoint();
+          return;
+        }
         throw error;
       }
     } finally {
-      this.operation = undefined;
+      if (this.operation === operation) this.operation = undefined;
       this.notifyChange();
     }
   }
@@ -150,7 +182,7 @@ export class Game {
   }
 
   get canMove(): boolean {
-    return this.isMyTurn && !this.operation;
+    return this.isMyTurn && !this.operation && this.phase === "ready";
   }
 
   get destinations(): Destinations | undefined {
@@ -177,7 +209,7 @@ export class Game {
   }
 
   get canOfferDraw(): boolean {
-    return this.isPlaying && !this.operation &&
+    return this.isPlaying && !this.operation && this.phase === "ready" &&
       this.config?.opponent === OpponentType.Computer &&
       this.history.length >= drawMinMoves && this.score !== undefined;
   }
@@ -188,7 +220,7 @@ export class Game {
 
   canUndo = (index: number): boolean => {
     const move = this.history[index];
-    if (!move || this.operation) {
+    if (!move || this.operation || this.unavailable || this.leaving) {
       return false;
     }
     if (!this.isPlaying) {
@@ -276,6 +308,77 @@ export class Game {
   private async applyMove(move: BestMove, signal: AbortSignal): Promise<boolean> {
     const config = this.config;
     assert(this.position && config);
+    const choices = this.position.validMoves?.promotions[move.from+move.to];
+    if (this.isMyTurn && choices?.length) {
+      this.promoting = true;
+      this.notifyChange();
+      try {
+        move = {...move, promotion:await this.options.choosePromotion(this.turnColor,choices,signal)};
+        signal.throwIfAborted();
+      } finally { this.promoting = false; }
+    }
+    if (this.branch) return this.submit(rules.token(move),false,signal);
+    return this.validate(signal, () => this.applyLegacyMove(move,signal));
+  }
+
+  private async validate(signal: AbortSignal, play: () => Promise<boolean>) {
+    const side = this.turnColor;
+    const clock = this.clocks[side];
+    const receipt = this.now();
+    const running = clock.isActive;
+    clock.stop(receipt);
+    const deadline = receipt + clock.remainingMs;
+    if (running && deadline <= receipt) {
+      this.onTimeout(side);
+      return false;
+    }
+    this.validating = true;
+    this.pausedSide = running ? side : undefined;
+    this.checkpoint();
+    let committed = false;
+    try {
+      signal.throwIfAborted();
+      committed = await play();
+      return committed;
+    } finally {
+      if (!signal.aborted) {
+        this.validating = false;
+        this.pausedSide = undefined;
+        if (!committed && running && this.isPlaying) clock.resume(deadline);
+        this.checkpoint();
+      }
+    }
+  }
+
+  private submit(action: string, choice: boolean, signal: AbortSignal) {
+    return this.validate(signal, async () => {
+      const branch = await rules.advance(this.engine.rules!,this.branch!,action,this.history.length);
+      signal.throwIfAborted();
+      if (!branch) return false;
+      const next = rules.current(branch);
+      const mover = this.turnColor;
+      this.branch = branch;
+      this.position = rules.view(next);
+      if (choice) {
+        const i = this.history.length-1;
+        this.history[i] = rules.answered(this.history[i],next);
+      } else {
+        this.history.push(rules.record(next));
+        this.selectedMove = undefined;
+        this.clearChoices();
+        if (this.undidMove === mover) this.undidMove = undefined;
+        if (this.clocks.used) this.clocks[mover].add(secToMs(this.config!.plyIncrement));
+      }
+      const result = rules.outcome(next);
+      if (result) this.finish(result);
+      else if (this.clocks.used) this.clocks[next.turn].continue();
+      return true;
+    });
+  }
+
+  private async applyLegacyMove(move: BestMove, signal: AbortSignal): Promise<boolean> {
+    const config = this.config;
+    assert(this.position && config);
     const prepared = await prepareMove(
       this.engine,
       { position: this.position, config, lastMove: this.history.at(-1) },
@@ -323,6 +426,8 @@ export class Game {
   }
 
   private finish(state: GameState) {
+    this.unavailable = this.validating = false;
+    this.pausedSide = undefined;
     this.result = state;
     this.clocks.white.stop();
     this.clocks.black.stop();
@@ -368,8 +473,9 @@ export class Game {
     try {
       this.notifyChange();
       signal.throwIfAborted();
-      const move = await this.engine.calculateMove(position.command);
+      const move = this.branch ? await this.engine.rules!.search(false) : await this.engine.calculateMove(position.command);
       signal.throwIfAborted();
+      if (move && "choice" in move) throw new Unavailable();
       return move;
     } finally {
       this.thinking = false;
@@ -407,6 +513,7 @@ export class Game {
   }
 
   private async playComputerTurns(signal: AbortSignal) {
+    if (this.branch) return this.playTurns(signal);
     while (!signal.aborted && this.isPlaying && !this.isMyTurn && this.position) {
       const move = await this.calculateMove(signal);
       signal.throwIfAborted();
@@ -419,6 +526,57 @@ export class Game {
       }
     }
   }
+
+  private async playTurns(signal: AbortSignal) {
+    const engine = this.engine.rules!;
+    while (this.isPlaying && !signal.aborted) {
+      const pending = rules.current(this.branch!).pending;
+      if (this.isMyTurn) {
+        if (!pending) return;
+        const yes = await this.options.confirmPrincessPromotion(signal);
+        signal.throwIfAborted();
+        if (!await this.submit(yes?"accept":"decline",true,signal)) throw new Unavailable();
+        continue;
+      }
+      this.thinking = true;
+      try {
+        this.notifyChange();
+        const time = this.config!.plyTime;
+        const deadline = time ? this.now()+secToMs(time) : undefined;
+        let answer = await engine.search(!!pending,deadline);
+        signal.throwIfAborted();
+        if (pending) {
+          if (!answer || !("choice" in answer)) throw new Unavailable();
+          const suggestion = answer.reply;
+          if (!await this.submit(answer.choice,true,signal)) throw new Unavailable();
+          if (!this.isPlaying) return;
+          answer = this.clocks.used && !deadline ? undefined : await engine.search(false,deadline);
+          signal.throwIfAborted();
+          answer ??= rules.fallback(rules.current(this.branch!),suggestion);
+        }
+        if (!answer || "choice" in answer || !await this.applyMove(answer,signal)) throw new Unavailable();
+      } finally { this.thinking = false; }
+    }
+  }
+
+  retryEngine = async () => {
+    if (!this.unavailable || !this.isPlaying || !this.branch) return;
+    await this.run(async signal => {
+      const config = this.config!;
+      await this.engine.newGame(this.engineOptions(config));
+      signal.throwIfAborted();
+      const branch = this.branch!;
+      const states = await this.engine.rules!.replay(branch.checkpoint,
+        list => branch.states.every((state,i)=>rules.same(state,list[i])));
+      signal.throwIfAborted();
+      if (!states) throw new Unavailable();
+      const clock = this.clocks[this.turnColor];
+      if (clock.isActive && !clock.remainingMs) return this.onTimeout(this.turnColor);
+      this.unavailable = false;
+      this.checkpoint();
+      await this.playTurns(signal);
+    });
+  };
 
   async newGame(config: GameConfig) {
     assert(!this.isPlaying);
@@ -433,15 +591,23 @@ export class Game {
     await this.run((signal) => this.start(save.config, signal, save));
   }
 
-  private async start(config: GameConfig, signal: AbortSignal, save?: SerializedState) {
-    await this.engine.newGame({
+  private engineOptions(config: GameConfig) {
+    return {
       depth: config.depth > depth.max ? undefined : config.depth,
       moveTime: config.plyTime,
       increment: config.plyIncrement,
-    });
+    };
+  }
+
+  private async start(config: GameConfig, signal: AbortSignal, save?: SerializedState) {
+    await this.engine.newGame(this.engineOptions(config));
     signal.throwIfAborted();
 
-    const { history, position, state } = await loadGamePosition(this.engine, config, save, signal);
+    this.branch = this.engine.rules && !save ? await rules.initial(this.engine.rules, config.fen || fens.start) : undefined;
+    const { history, position, state } = this.branch ? {
+      history:[],position:rules.view(rules.current(this.branch)),
+      state:rules.outcome(rules.current(this.branch)) ?? {state:StateType.Playing},
+    } : await loadGamePosition(this.engine, config, save, signal);
     signal.throwIfAborted();
 
     this.config = { ...config };

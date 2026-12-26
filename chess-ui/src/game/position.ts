@@ -54,7 +54,7 @@ export async function prepareMove(
 
   const captured = capturedPiece(before, board, moving, from, to);
   const choices = position.validMoves?.promotions[from + to];
-  const promotion = isHumanSide(config, moving.color) && choices?.length
+  const promotion = !move.promotion && isHumanSide(config, moving.color) && choices?.length
     ? await decisions.choosePromotion(moving.color, choices, signal)
     : move.promotion;
   signal.throwIfAborted();

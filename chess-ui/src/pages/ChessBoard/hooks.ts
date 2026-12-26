@@ -7,7 +7,7 @@ import { getMessages } from "../../i18n";
 import { createSavedGameWriter } from "../../game/savedGames";
 import { SerializedState } from "../../game/state";
 import { onGameStateChanged } from "./endgame";
-import { Engine } from "../../game/engine";
+import { Engine, offlineWorker } from "../../game/engine";
 import { choosePromotion, confirmPrincessPromotion } from "./promotionDialog";
 import { numCpus } from "../../utils/system";
 import { attachBoard } from "./board";
@@ -30,7 +30,7 @@ export function useGame(
     }
 
     const game = new Game({
-      createEngine: (clocks) => new Engine(clocks, () => Royal100(), numCpus()),
+      createEngine: (clocks) => new Engine(clocks, offlineWorker, numCpus()),
       choosePromotion,
       confirmPrincessPromotion,
     });

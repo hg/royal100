@@ -90,6 +90,8 @@ export const ru: Messages = {
   },
 
   board: {
+    unavailable: "Движок недоступен",
+    retry: "Перезапустить движок",
     preparing: "Подготовка партии…",
     turn: { white: "Ход белых", black: "Ход чёрных" },
     paused: "Партия приостановлена",
