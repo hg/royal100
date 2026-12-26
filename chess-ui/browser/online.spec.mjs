@@ -62,6 +62,15 @@ test("two players reconnect while an anonymous viewer watches and replays",async
     await expect(black.getByRole("log")).toContainText(text);
     await expect(black.locator('[role="log"] b')).toHaveCount(0);
     await expect(viewer.getByRole("log")).toHaveCount(0);
+    await chat.fill("First line");
+    await chat.press("Shift+Enter");
+    await chat.pressSequentially("Second line");
+    await expect(chat).toHaveValue("First line\nSecond line");
+    await white.getByRole("button",{name:"Send"}).click();
+    const log=black.getByRole("log");
+    await expect(log.locator("p")).toHaveCount(2);
+    await expect(log.locator("strong")).toHaveCount(1);
+    expect(await log.locator("bdi").last().textContent()).toBe("First line\nSecond line");
     await black.getByRole("button",{name:"Mute opponent"}).click();
     await expect(black.getByRole("log")).toBeEmpty();
     const move=async (p,action)=>{

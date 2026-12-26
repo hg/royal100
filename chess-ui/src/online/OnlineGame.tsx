@@ -1,5 +1,6 @@
 import {useLayoutEffect,useMemo,useRef,useState} from "react";
 import type {Key} from "chessgroundx/types";
+import {FiSend,FiVolume2,FiVolumeX} from "react-icons/fi";
 import {useMessages} from "../i18n";
 import {useHotkey} from "../utils/hotkeys";
 import {confirmDialog} from "../utils/dialogs";
@@ -53,32 +54,43 @@ function Chat({state,client}:Props){
   const lines=muted?state.chat.filter(m=>m.sender===state.session?.alias):state.chat;
   const latest=lines.at(-1)?.seq;
   useLayoutEffect(()=>{
-    if(log.current)log.current.scrollTop=log.current.scrollHeight;
+    if(log.current)log.current.scrollTop=0;
   },[latest]);
   const count=[...text].length;
   const disabled=state.status!=="live"||!text.trim()||count>500;
-  return <section className={css.panel} aria-label={o.chat}>
-    <div className={css.actions}>
+  const muteLabel=muted?o.unmute:o.mute;
+  const MuteIcon=muted?FiVolumeX:FiVolume2;
+  return <section className={`${css.panel} ${css.chat}`} aria-label={o.chat}>
+    <header>
       <h2>{o.chat}</h2>
-      <button type="button" onClick={()=>{
+      <button type="button" className="icon-button" aria-label={muteLabel} title={muteLabel} onClick={()=>{
         sessionStorage.setItem(key,muted?"0":"1");
         setMuted(!muted);
-      }}>{muted?o.unmute:o.mute}</button>
-    </div>
+      }}><MuteIcon aria-hidden="true"/></button>
+    </header>
     {state.chat[0]?.seq>1&&<button disabled={state.status!=="live"}
       onClick={()=>client.chat("chatPage",{before:state.chat[0].seq})}>{o.older}</button>}
-    <div className={css.log} role="log" ref={log}>
-      {lines.map(m=><p key={m.seq}><strong>{m.sender}</strong> <bdi>{m.text}</bdi></p>)}
+    <div className={css.log} role="log" tabIndex={0} ref={log}>
+      {lines.length>0&&<div>{lines.map((m,i)=><p key={m.seq}>
+        {lines[i-1]?.sender!==m.sender&&<strong>{m.sender}: </strong>}
+        <bdi>{m.text}</bdi>
+      </p>)}</div>}
     </div>
-    <form className={css.actions} onSubmit={e=>{
+    <form className={css.composer} onSubmit={e=>{
       e.preventDefault();
       if(disabled)return;
       client.chat("chatSend",{text});setText("");
     }}>
-      <input aria-label={o.message} placeholder={o.message} value={text}
-        onChange={e=>setText(e.target.value)} autoComplete="off"/>
+      <textarea aria-label={o.message} placeholder={o.message} rows={2} value={text}
+        onChange={e=>setText(e.target.value)} autoComplete="off" onKeyDown={e=>{
+          if(e.key!=="Enter"||e.shiftKey||e.nativeEvent.isComposing)return;
+          e.preventDefault();
+          if(!e.repeat)e.currentTarget.form?.requestSubmit();
+        }}/>
+      <button type="submit" disabled={disabled} aria-label={o.send} title={o.send}>
+        <FiSend aria-hidden="true"/>
+      </button>
       <small>{count}/500</small>
-      <button disabled={disabled}>{o.send}</button>
     </form>
   </section>;
 }
