@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "state": { "state": "Playing" },
+  "undo": "Full",
+  "clocks": {
+    "white": { "remaining": 0, "total": 0 },
+    "black": { "remaining": 0, "total": 0 }
+  },
+  "config": {
+    "myColor": "white",
+    "depth": 3,
+    "totalTime": 0,
+    "plyIncrement": 0,
+    "opponent": "Computer",
+    "undo": "Full",
+    "showAnalysis": true,
+    "fen": "9k/55/1sq7/55/55/55/55/55/1R8/K9 w - s - 0 1"
+  },
+  "moves": [
+    {
+      "from": "b2", "to": "b8", "color": "white",
+      "piece": { "role": "r-piece", "color": "white" },
+      "captured": { "role": "s-piece", "color": "black" },
+      "fen": "9k/55/1Rq7/55/55/55/55/55/55/K9 b - s - 0 1",
+      "check": false, "mate": false
+    },
+    {
+      "from": "j:", "to": "j9", "color": "black",
+      "piece": { "role": "k-piece", "color": "black" },
+      "fen": "55/9k/1Rq7/55/55/55/55/55/55/K9 w - s - 1 2",
+      "check": false, "mate": false
+    },
+    {
+      "from": "b8", "to": "c8", "color": "white",
+      "piece": { "role": "r-piece", "color": "white" },
+      "captured": { "role": "q-piece", "color": "black" },
+      "fen": "55/9k/2R7/55/55/55/55/55/55/K9 b - s - 0 2",
+      "coronationPosition": "55/9k/1Rq7/55/55/55/55/55/55/K9 w - s - 1 2 moves b8c8",
+      "check": false, "mate": false
+    }
+  ]
+}

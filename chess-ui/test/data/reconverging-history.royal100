@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "state": { "state": "Playing" },
+  "undo": "Full",
+  "clocks": {
+    "white": { "remaining": 0, "total": 0 },
+    "black": { "remaining": 0, "total": 0 }
+  },
+  "config": {
+    "myColor": "white",
+    "depth": 3,
+    "totalTime": 0,
+    "plyIncrement": 0,
+    "opponent": "Human",
+    "undo": "Full",
+    "showAnalysis": true,
+    "fen": "1n8/55/55/9k/55/55/55/55/55/KN8 w - - - 0 1"
+  },
+  "moves": [
+    {
+      "from": "b1", "to": "c3", "color": "white",
+      "piece": { "role": "n-piece", "color": "white" },
+      "fen": "1n8/55/55/9k/55/55/55/N9/55/K9 b - - - 1 1",
+      "check": false, "mate": false
+    },
+    {
+      "from": "b:", "to": "c8", "color": "black",
+      "piece": { "role": "n-piece", "color": "black" },
+      "fen": "55/55/2n7/9k/55/55/55/N9/55/K9 w - - - 2 2",
+      "check": false, "mate": false
+    },
+    {
+      "from": "c3", "to": "b1", "color": "white",
+      "piece": { "role": "n-piece", "color": "white" },
+      "fen": "55/55/2n7/9k/55/55/55/55/55/KN8 b - - - 3 2",
+      "check": false, "mate": false
+    },
+    {
+      "from": "c8", "to": "b:", "color": "black",
+      "piece": { "role": "n-piece", "color": "black" },
+      "fen": "1n8/55/55/9k/55/55/55/55/55/KN8 w - - - 4 3",
+      "check": false, "mate": false
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+[
+  {
+    "name": "A possible crown attacks the unprotected king",
+    "startFen": "9k/55/sq8/55/55/55/55/55/1R8/K9 w - s - 0 1",
+    "capture": "b2b8",
+    "legal": false
+  },
+  {
+    "name": "A spent right cannot prohibit the capture",
+    "startFen": "9k/55/sq8/55/55/55/55/55/1R8/K9 w - - - 0 1",
+    "capture": "b2b8",
+    "legal": true,
+    "captureFen": "9k/55/sR8/55/55/55/55/55/55/K9 b - - - 0 1",
+    "pending": false
+  },
+  {
+    "name": "A prince permits the capture; crowning forces a king capture",
+    "startFen": "9k/55/sq8/55/55/55/55/55/1R8/K8T w - s - 0 1",
+    "capture": "b2b8",
+    "legal": true,
+    "captureFen": "9k/55/sR8/55/55/55/55/55/55/K8T b - s - 0 1",
+    "pending": true,
+    "accept": {
+      "fen": "9k/55/qR8/55/55/55/55/55/55/K8T b - - - 0 1",
+      "legalMoves": ["a8a1"],
+      "result": null
+    },
+    "decline": {
+      "fen": "9k/55/sR8/55/55/55/55/55/55/K8T b - - - 0 1",
+      "legalMoves": ["a8a6", "a8c6", "a8a7", "a8b7", "a8b8", "a8c8", "a8a9", "a8b9", "a8a10", "a8c10", "j10i9", "j10j9", "j10i10"],
+      "result": null
+    }
+  },
+  {
+    "name": "Replacing a blocker during the reply cannot undo the crown",
+    "startFen": "9k/55/sq8/55/55/55/R6r2/55/1R8/K9 w - s - 0 1",
+    "capture": "b2b8",
+    "legal": true,
+    "captureFen": "9k/55/sR8/55/55/55/R6r2/55/55/K9 b - s - 0 1",
+    "pending": true,
+    "accept": {
+      "fen": "9k/55/qR8/55/55/55/R6r2/55/55/K9 b - - - 0 1",
+      "result": null,
+      "reply": "h4a4",
+      "afterReplyFen": "9k/55/qR8/55/55/55/r9/55/55/K9 w - - - 0 2"
+    }
+  },
+  {
+    "name": "Declining loses by mate immediately; crowning allows one block",
+    "startFen": "9k/s9/9q/55/55/55/55/55/9R/3K4R1 w - s - 0 1",
+    "capture": "j2j8",
+    "legal": true,
+    "captureFen": "9k/s9/9R/55/55/55/55/55/55/3K4R1 b - s - 0 1",
+    "pending": true,
+    "accept": {
+      "fen": "9k/q9/9R/55/55/55/55/55/55/3K4R1 b - - - 0 1",
+      "legalMoves": ["a9j9"],
+      "result": null
+    },
+    "decline": {
+      "fen": "9k/s9/9R/55/55/55/55/55/55/3K4R1 b - - - 0 1",
+      "legalMoves": [],
+      "result": { "state": "Win", "side": "white", "reason": "Mate" }
+    }
+  },
+  {
+    "name": "Both root choices end in mate without a reply",
+    "startFen": "9k/55/9q/55/s9/55/55/55/9R/3K4R1 w - s - 0 1",
+    "capture": "j2j8",
+    "legal": true,
+    "captureFen": "9k/55/9R/55/s9/55/55/55/55/3K4R1 b - s - 0 1",
+    "pending": true,
+    "accept": {
+      "fen": "9k/55/9R/55/q9/55/55/55/55/3K4R1 b - - - 0 1",
+      "legalMoves": [],
+      "result": { "state": "Win", "side": "white", "reason": "Mate" }
+    },
+    "decline": {
+      "fen": "9k/55/9R/55/s9/55/55/55/55/3K4R1 b - - - 0 1",
+      "legalMoves": [],
+      "result": { "state": "Win", "side": "white", "reason": "Mate" }
+    }
+  }
+]
