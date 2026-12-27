@@ -2,59 +2,83 @@
 #include "movegen.h"
 #include <algorithm>
 #include <cctype>
-#include <sstream>
+#include <charconv>
+#include <cstdint>
+#include <string_view>
+#include <system_error>
 
 namespace Rules {
 using std::string;
 
 // Position::set assumes a trusted, single-space separated FEN. In particular
 // its K/Q rook scans are unbounded when the named rook is missing.
-bool valid_fen(const string& fen) {
+bool valid_fen(std::string_view fen) {
     if (fen.size() > 160) return false;
-    string board, turn, castle, rights, ep, half, full;
-    std::istringstream in(fen);
-    if (!(in >> board >> turn >> castle >> rights >> ep >> half >> full)
-        || fen != board+" "+turn+" "+castle+" "+rights+" "+ep+" "+half+" "+full
-        || (turn != "w" && turn != "b")) return false;
-    for (auto& n : {half, full})
-        if (n.size() > 8 || n.find_first_not_of("0123456789") != string::npos) return false;
-    if (full.find_first_not_of('0') == string::npos) return false;
-    string ranks[10];
-    int rank = 9, counts[128] = {}, totals[2] = {};
+    std::string_view fields[7];
+    size_t pos = 0;
+    for (int i = 0; i < 7; ++i) {
+        if (i) {
+            if (pos >= fen.size() || fen[pos] != ' ') return false;
+            ++pos;
+        }
+        const size_t start = pos;
+        while (pos < fen.size() && fen[pos] != ' ') ++pos;
+        fields[i] = fen.substr(start, pos - start);
+        if (fields[i].empty()) return false;
+    }
+    if (pos != fen.size()) return false;
+    const auto board = fields[0], turn = fields[1], castle = fields[2],
+               rights = fields[3], ep = fields[4], half = fields[5], full = fields[6];
+    if (turn != "w" && turn != "b") return false;
+    auto parse_count = [](std::string_view n, bool nonzero) {
+        if (n.size() > 8) return false;
+        uint32_t value;
+        const char* first = n.data();
+        const char* last = first + n.size();
+        const auto [end, ec] = std::from_chars(first, last, value);
+        return ec == std::errc{} && end == last && (!nonzero || value != 0);
+    };
+    if (!parse_count(half, false) || !parse_count(full, true)) return false;
+    char ranks[10][10] = {};
+    int rank = 9, rowLen = 0, counts[128] = {}, totals[2] = {};
     for (unsigned char c : board) {
-        auto& row = ranks[rank];
         if (c == '/') {
-            if (row.size() != 10 || !rank) return false;
+            if (rowLen != 10 || !rank) return false;
             --rank;
-        } else if (c >= '1' && c <= '9') row.append(c-'0', '.');
-        else {
-            if (string("PNBRSQTKpnbrsqtk").find(c) == string::npos
+            rowLen = 0;
+        } else if (c >= '1' && c <= '9') {
+            int n = c-'0';
+            if (rowLen + n > 10) return false;
+            std::fill_n(ranks[rank] + rowLen, n, '.');
+            rowLen += n;
+        } else {
+            if (std::string_view("PNBRSQTKpnbrsqtk").find(c) == std::string_view::npos
                 || ++totals[!!std::islower(c)] > 20) return false;
             ++counts[c];
             if (std::toupper(c) == 'P' && (rank == 0 || rank == 9)) return false;
-            row += c;
+            if (rowLen == 10) return false;
+            ranks[rank][rowLen++] = c;
         }
-        if (row.size() > 10) return false;
     }
-    if (rank || ranks[0].size() != 10) return false;
+    if (rank || rowLen != 10) return false;
     if (rights != "-" && rights != "S" && rights != "s" && rights != "Ss") return false;
     for (int d : {0, 'a'-'A'}) {
         if (counts['K'+d] != 1 || counts['T'+d] > 1 || counts['S'+d] > 1
-            || counts['P'+d] > 10 || (rights.find('S'+d) != string::npos && !counts['S'+d]))
+            || counts['P'+d] > 10 || (rights.find(char('S'+d)) != std::string_view::npos && !counts['S'+d]))
             return false;
         int promotions = 0;
         for (int c : {'N','R','B','Q'})
             promotions += std::max(0, counts[c+d] - (c == 'Q' ? 1 : 2));
         if (promotions + counts['P'+d] > 10) return false;
-        auto& row = ranks[d ? 9 : 0];
-        auto king = row.find('K'+d);
+        std::string_view row(ranks[d ? 9 : 0], 10);
+        auto king = row.find(char('K'+d));
         bool seen[2] = {};
         if (castle != "-") for (unsigned char c : castle) {
-            if (string("ABCDEFGHIJKQabcdefghijkq").find(c) == string::npos) return false;
+            if (std::string_view("ABCDEFGHIJKQabcdefghijkq").find(c) == std::string_view::npos) return false;
             if (!!std::islower(c) != !!d) continue;
             int tag = c-d;
-            size_t rook = tag == 'K' ? row.rfind('R'+d) : tag == 'Q' ? row.find('R'+d) : tag-'A';
-            if (king >= 10 || rook >= 10 || row[rook] != 'R'+d
+            size_t rook = tag == 'K' ? row.rfind(char('R'+d)) : tag == 'Q' ? row.find(char('R'+d)) : tag-'A';
+            if (king >= 10 || rook >= 10 || row[rook] != char('R'+d)
                 || (tag == 'K' && rook < king) || (tag == 'Q' && rook > king)
                 || seen[rook > king]) return false;
             seen[rook > king] = true;

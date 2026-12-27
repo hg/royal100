@@ -1,7 +1,11 @@
+#include <algorithm>
+#include <array>
 #include <cassert>
+#include <cctype>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #ifdef ROYAL_WASM
 #include <emscripten.h>
@@ -373,10 +377,15 @@ string UCI::move(Move m) {
 /// UCI::to_move() converts a string representing a move in coordinate notation
 /// (g1f3, a7a8q) to the corresponding legal Move, if any.
 
-Move UCI::to_move(const Position& pos, string& str) {
+Move UCI::to_move(const Position& pos, std::string_view str) {
 
+  std::array<char, 5> normalized;
   if (str.length() == 5) // Junior could send promotion piece in uppercase
-      str[4] = char(tolower(str[4]));
+  {
+      std::copy(str.begin(), str.end(), normalized.begin());
+      normalized[4] = char(std::tolower(static_cast<unsigned char>(normalized[4])));
+      str = std::string_view(normalized.data(), normalized.size());
+  }
 
   //std::cout << "LEGAL MOVES: ";
   //for (const auto& m : MoveList<LEGAL>(pos))
@@ -384,7 +393,7 @@ Move UCI::to_move(const Position& pos, string& str) {
   //std::cout << std::endl;
 
   for (const auto& m : MoveList<LEGAL>(pos))
-      if (str == UCI::move(m))
+      if (str == std::string_view(UCI::move(m)))
           return m;
 
   return MOVE_NONE;

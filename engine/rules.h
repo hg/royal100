@@ -1,6 +1,7 @@
 #pragma once
 
 #include "position.h"
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -21,7 +22,7 @@ struct Undo {
     Square crowned = SQ_NONE;
 };
 
-bool valid_fen(const std::string&);
+bool valid_fen(std::string_view);
 Result adjudicate(const Position&, bool hasMoves, bool allowPastInsufficientMaterial = false);
 Inspection inspect(const Position&, bool allowPastInsufficientMaterial = false);
 Undo choose(Position&, Choice, StateInfo&);

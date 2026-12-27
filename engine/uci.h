@@ -3,6 +3,7 @@
 
 #include <map>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "types.h"
@@ -61,7 +62,7 @@ std::string value(Value v);
 std::string square(Square s);
 std::string move(Move m);
 std::string pv(const Position& pos, Depth depth, Value alpha, Value beta);
-Move to_move(const Position& pos, std::string& str);
+Move to_move(const Position& pos, std::string_view str);
 
 } // namespace UCI
 
