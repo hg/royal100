@@ -95,7 +95,7 @@ namespace {
             nodes += cnt;
             pos.undo_move(m);
         }
-        if (Root)
+        if constexpr (Root)
             sync_line() << UCI::move(m) << ": " << cnt;
     }
     return nodes;
@@ -478,7 +478,8 @@ namespace {
         pos.undo_choice(undo.pending, undo.crowned);
         *ss = saved;
         if (Threads.stop) {
-            if (NT == PV) ss->pv->clear();
+            if constexpr (NT == PV)
+                ss->pv->clear();
             return VALUE_ZERO;
         }
         if (candidate) {
@@ -488,7 +489,8 @@ namespace {
         }
         if (score > best) {
             best = score;
-            if (NT == PV) prepend(*ss->pv, choice, &child);
+            if constexpr (NT == PV)
+                prepend(*ss->pv, choice, &child);
         }
     }
     return best;
@@ -500,7 +502,8 @@ namespace {
   Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, bool cutNode, bool rootNode) {
 
     constexpr bool PvNode = NT == PV;
-    if (PvNode) ss->pv->clear();
+    if constexpr (PvNode)
+        ss->pv->clear();
     if (pos.pending()) return choices<NT>(pos, ss, alpha, beta, depth, cutNode, rootNode);
     if (!rootNode) {
         auto result = Rules::adjudicate(pos, hasLegalMove(pos));
@@ -662,7 +665,7 @@ moves_loop: // When in check, search starts from here
           sync_line() << "info depth " << depth
                       << " currmove " << UCI::move(move)
                       << " currmovenumber " << moveCount + thisThread->pvIdx;
-      if (PvNode)
+      if constexpr (PvNode)
           (ss+1)->pv = nullptr;
 
       extension = 0;
@@ -993,7 +996,7 @@ moves_loop: // When in check, search starts from here
              && !priorCapture)
         update_continuation_histories(ss-1, pos.piece_on(prevSq), prevSq, stat_bonus(depth));
 
-    if (PvNode)
+    if constexpr (PvNode)
         bestValue = std::min(bestValue, maxValue);
 
     assert(bestValue > -VALUE_INFINITE && bestValue < VALUE_INFINITE);

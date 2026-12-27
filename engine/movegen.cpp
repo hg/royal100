@@ -12,13 +12,13 @@ namespace {
       //if (!((Rank1BB | Rank10BB) & to))
           //std::cout << "<making broken promotion>";
 
-    if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
+    if constexpr (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
     {
         //std::cout << "<adding promotion move: " << (to - D) << "," << to << ">" << std::endl;
         *moveList++ = make<PROMOTION>(to - D, to, QUEEN);
     }
 
-    if (Type == QUIETS || Type == EVASIONS || Type == NON_EVASIONS)
+    if constexpr (Type == QUIETS || Type == EVASIONS || Type == NON_EVASIONS)
     {
         *moveList++ = make<PROMOTION>(to - D, to, ROOK);
         *moveList++ = make<PROMOTION>(to - D, to, BISHOP);
@@ -57,7 +57,7 @@ namespace {
                         Type == CAPTURES ? target : pos.pieces(Them));
 
     // pawn pushes, no promotions
-    if (Type != CAPTURES)
+    if constexpr (Type != CAPTURES)
     {
         emptySquares = AllSquares & (Type == QUIETS || Type == QUIET_CHECKS ? target : ~pos.pieces());
 
@@ -65,14 +65,14 @@ namespace {
         Bitboard b2 = shift<Up>(b1 & (TRank3BB | TRank4BB)) & emptySquares;
         Bitboard b3 = shift<Up>(b2 & TRank4BB) & emptySquares;
 
-        if (Type == EVASIONS) // Consider only blocking squares
+        if constexpr (Type == EVASIONS) // Consider only blocking squares
         {
             b1 &= target;
             b2 &= target;
             b3 &= target;
         }
 
-        if (Type == QUIET_CHECKS)
+        if constexpr (Type == QUIET_CHECKS)
         {
             b1 &= pawn_attacks_bb(Them, ksq);
             b2 &= pawn_attacks_bb(Them, ksq);
@@ -117,10 +117,10 @@ namespace {
     // Promotions and underpromotions
     if (pawnsOn9)
     {
-        if (Type == CAPTURES)
+        if constexpr (Type == CAPTURES)
             emptySquares = AllSquares & ~pos.pieces();
 
-        if (Type == EVASIONS)
+        if constexpr (Type == EVASIONS)
             emptySquares &= target;
 
         Bitboard b1 = shift<UpRight>(pawnsOn9) & enemies;
@@ -138,7 +138,7 @@ namespace {
     }
 
     // Standard and en-passant captures
-    if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
+    if constexpr (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
     {
         Bitboard b1 = shift<UpRight>(pawnsNotOn9) & enemies;
         Bitboard b2 = shift<UpLeft >(pawnsNotOn9) & enemies;
@@ -189,7 +189,7 @@ namespace {
     while(squares)
     {
         Square from = pop_lsb(&squares);
-        if (Checks)
+        if constexpr (Checks)
         {
             //Don't add moves from this piece if it can't stop the check.
             if (    (Pt == BISHOP || Pt == ROOK || Pt == QUEEN)
@@ -204,7 +204,7 @@ namespace {
 
         Bitboard b = attacks_bb<Pt>(from, pos.pieces()) & target;
 
-        if (Checks)
+        if constexpr (Checks)
         {
             //b &= pos.check_squares(Pt);
             b &= attacks_bb<Pt>(pos.square<KING>(~Us), pos.pieces());
@@ -225,68 +225,61 @@ namespace {
     constexpr bool Checks = Type == QUIET_CHECKS; // Reduce template instantations
     Bitboard target;
 
-    switch (Type)
+    if constexpr (Type == CAPTURES)
     {
-        case CAPTURES:
-            //std::cout << "<CAPTURES>";
-            target =  pos.pieces(~Us);
-            break;
-        case QUIETS:
-        case QUIET_CHECKS:
-        {
-            //std::cout << "<QUIETS or QUIET_CHECKS>";
-            target = AllSquares & ~pos.pieces();
-            break;
-        }
-        case EVASIONS:
-        {
-            //std::cout << "<EVASIONS>";
-            Square checksq = lsb(pos.checkers());
-            Square ksq = pos.square<KING>(Us);
-            //target = between_bb(pos.square<KING>(Us), checksq) | checksq;
-            target = square_bb(checksq);
+        //std::cout << "<CAPTURES>";
+        target =  pos.pieces(~Us);
+    }
+    else if constexpr (Type == QUIETS || Type == QUIET_CHECKS)
+    {
+        //std::cout << "<QUIETS or QUIET_CHECKS>";
+        target = AllSquares & ~pos.pieces();
+    }
+    else if constexpr (Type == EVASIONS)
+    {
+        //std::cout << "<EVASIONS>";
+        Square checksq = lsb(pos.checkers());
+        Square ksq = pos.square<KING>(Us);
+        //target = between_bb(pos.square<KING>(Us), checksq) | checksq;
+        target = square_bb(checksq);
 
-            //if (pos.pieces(KNIGHT) & checksq)
-                //target = square_bb(checksq);
-            if (pos.pieces(BISHOP, ROOK) & checksq)
-                target |= between_bb(ksq, checksq);
-            else if (pos.pieces(QUEEN) & checksq)
-                target |= between_bb(ksq, checksq);
-            else if (pos.pieces(PRINCE, PRINCESS) & checksq)
+        //if (pos.pieces(KNIGHT) & checksq)
+            //target = square_bb(checksq);
+        if (pos.pieces(BISHOP, ROOK) & checksq)
+            target |= between_bb(ksq, checksq);
+        else if (pos.pieces(QUEEN) & checksq)
+            target |= between_bb(ksq, checksq);
+        else if (pos.pieces(PRINCE, PRINCESS) & checksq)
+        {
+            if (attacks_bb<BISHOP>(checksq) & ksq) //corner attack
+                target |= between_bb(ksq, checksq) | checksq;
+
+            else if(distance(checksq, ksq) == 2) //
             {
-                if (attacks_bb<BISHOP>(checksq) & ksq) //corner attack
-                    target |= between_bb(ksq, checksq) | checksq;
+                Bitboard wall = royal_wall(checksq, ksq);
+                Bitboard openblocks = wall & ~pos.pieces();
 
-                else if(distance(checksq, ksq) == 2) //
+                // If all are blocked, there shouldn't even be a check
+                assert(openblocks);
+
+                // If more than one block is missing, can't help
+                if (!more_than_one(wall & ~pos.pieces()))
                 {
-                    Bitboard wall = royal_wall(checksq, ksq);
-                    Bitboard openblocks = wall & ~pos.pieces();
-
-                    // If all are blocked, there shouldn't even be a check
-                    assert(openblocks);
-
-                    // If more than one block is missing, can't help
-                    if (!more_than_one(wall & ~pos.pieces()))
-                    {
-                        target |= openblocks;
-                    }
+                    target |= openblocks;
                 }
             }
-
-            //std::cout << "<OUTPUT TARGETS in EVASIONS: " << checksq << ">" << pos
-                      //<< Bitboards::pretty(target);
-
-            break;
         }
-        case NON_EVASIONS:
-        {
-            //std::cout << "<NON_EVASIONS>";
-            target = AllSquares & ~pos.pieces(Us);
-            break;
-        }
-        default:
-            static_assert(true, "Unsupported type in generate_all()");
+
+        //std::cout << "<OUTPUT TARGETS in EVASIONS: " << checksq << ">" << pos
+                  //<< Bitboards::pretty(target);
     }
+    else if constexpr (Type == NON_EVASIONS)
+    {
+        //std::cout << "<NON_EVASIONS>";
+        target = AllSquares & ~pos.pieces(Us);
+    }
+    else
+        static_assert(Type == NON_EVASIONS, "Unsupported type in generate_all()");
 
     moveList = generate_pawn_moves<Us, Type>(pos, moveList, target);
     moveList = generate_moves<Us, KNIGHT, Checks>(pos, moveList, target);
@@ -296,7 +289,7 @@ namespace {
     moveList = generate_moves<Us, PRINCE, Checks>(pos, moveList, target);
     moveList = generate_moves<Us,  QUEEN, Checks>(pos, moveList, target);
 
-    if (Type != QUIET_CHECKS && Type != EVASIONS)
+    if constexpr (Type != QUIET_CHECKS && Type != EVASIONS)
     {
         Square ksq = pos.square<KING>(Us);
         Bitboard b = attacks_bb<KING>(ksq) & target;
