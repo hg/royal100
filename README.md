@@ -4,6 +4,8 @@
 
 Работает в браузере через WASM на форкнутом/доработанном движке Stockfish.
 
+Движок распространяется под GPLv3, см. [engine/COPYRIGHT](engine/COPYRIGHT).
+
 Онлайн-версия доступна на https://royalchess100.com
 
 # Royal Chess 100
@@ -11,6 +13,8 @@
 A chess variant played on a 10×10 board.
 
 Runs in the browser via WASM on a forked/modified Stockfish engine.
+
+The engine is under GPLv3, see [engine/COPYRIGHT](engine/COPYRIGHT).
 
 The online version is available at https://royalchess100.com
 
