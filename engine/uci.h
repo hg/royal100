@@ -46,8 +46,9 @@ public:
 private:
   friend std::ostream& operator<<(std::ostream&, const OptionsMap&);
 
-  struct CheckData { bool defaultValue, currentValue; };
-  struct SpinData { int defaultValue, currentValue, min, max; };
+  // Search threads read check and spin values while the UCI thread may update them.
+  struct CheckData { bool defaultValue; mutable bool currentValue; };
+  struct SpinData { int defaultValue; mutable int currentValue; int min, max; };
   struct TextData { std::string defaultValue, currentValue; };
 
   Type type = Type::Button;

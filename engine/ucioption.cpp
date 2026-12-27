@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cctype>
 #include <charconv>
@@ -183,7 +184,7 @@ bool Option::as_bool() const {
   const auto* check = std::get_if<CheckData>(&data);
   if (type != Type::Check || !check)
       std::abort();
-  return check->currentValue;
+  return std::atomic_ref(check->currentValue).load(std::memory_order_relaxed);
 }
 
 int Option::as_int() const {
@@ -191,7 +192,7 @@ int Option::as_int() const {
   const auto* spin = std::get_if<SpinData>(&data);
   if (type != Type::Spin || !spin)
       std::abort();
-  return spin->currentValue;
+  return std::atomic_ref(spin->currentValue).load(std::memory_order_relaxed);
 }
 
 std::string Option::as_string() const {
@@ -240,9 +241,9 @@ Option& Option::operator=(const string& v) {
   {
       auto& check = std::get<CheckData>(data);
       if (v == "true")
-          check.currentValue = true;
+          std::atomic_ref(check.currentValue).store(true, std::memory_order_relaxed);
       else if (v == "false")
-          check.currentValue = false;
+          std::atomic_ref(check.currentValue).store(false, std::memory_order_relaxed);
       else
           return *this;
       break;
@@ -254,7 +255,7 @@ Option& Option::operator=(const string& v) {
       const auto parsed = parse_int(v);
       if (!parsed || *parsed < spin.min || *parsed > spin.max)
           return *this;
-      spin.currentValue = *parsed;
+      std::atomic_ref(spin.currentValue).store(*parsed, std::memory_order_relaxed);
       break;
   }
 
