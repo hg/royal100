@@ -807,6 +807,10 @@ namespace {
     if (strongCount == 2 && sliders)
     {
         Square slider = lsb(sliders);
+        if (pos.side_to_move() == weak && distance(defendingKing, slider) == 1
+            && distance(attackingKing, slider) > 1)
+            return VALUE_DRAW;
+
         int width = room_on_axis(file_of(defendingKing), file_of(slider), FILE_NB);
         int height = room_on_axis(rank_of(defendingKing), rank_of(slider), RANK_NB);
         // Cut off a rank or file, drive the king to the edge, and bring up
@@ -837,6 +841,56 @@ namespace {
         return VALUE_NONE;
 
     return Value(strong == WHITE ? score : -score);
+  }
+
+  Value rook_vs_pawn(const Position& pos) {
+    if (pos.count<ALL_PIECES>() != 4 || pos.count<ROOK>() != 1 || pos.count<PAWN>() != 1)
+        return VALUE_NONE;
+
+    Square rook = lsb(pos.pieces(ROOK));
+    Color rookSide = color_of(pos.piece_on(rook));
+    Color pawnSide = ~rookSide;
+    if (!pos.count<PAWN>(pawnSide))
+        return VALUE_NONE;
+
+    Square pawn = pos.square<PAWN>(pawnSide);
+    Square promotion = make_square(file_of(pawn), relative_rank(pawnSide, RANK_10));
+    Square rookKing = pos.square<KING>(rookSide);
+    Square pawnKing = pos.square<KING>(pawnSide);
+    int pushes = distance<Rank>(pawn, promotion);
+
+    // The rook's material advantage means little if its king cannot get
+    // in front of a pawn that can advance under its own king's protection.
+    int supportDistance = distance(pawnKing, promotion);
+    int interceptionDelay = distance(rookKing, promotion) - std::max(pushes, supportDistance);
+    int score = (RookValueEg - PawnValueEg) / (1 + std::max(0, interceptionDelay))
+              + 40 * (distance(pawnKing, pawn) - distance(rookKing, pawn));
+
+    // A rook between the pawn and its king can buy time to bring our king up.
+    Bitboard attacks = attacks_bb<ROOK>(rook, pos.pieces());
+    File rookFile = file_of(rook);
+    if (rookFile > std::min(file_of(pawn), file_of(pawnKing))
+        && rookFile < std::max(file_of(pawn), file_of(pawnKing))
+        && (attacks & make_square(rookFile, rank_of(pawnKing))))
+        score += 120;
+
+    // The rook can blockade from in front or swing onto the pawn's file
+    // from the promotion rank.
+    if (forward_file_bb(pawnSide, pawn) & rook)
+        score += 260;
+    else if (rank_of(rook) == rank_of(promotion) && (attacks & promotion))
+        score += 170;
+    else if (distance(pawnKing, pawn) > 1 && (attacks & pawn))
+        score += 300;
+
+    // A rook that can be taken immediately cannot claim a material advantage
+    // at the search horizon.
+    if (pos.side_to_move() == pawnSide
+        && ((pawn_attacks_bb(pawnSide, pawn) & rook)
+            || (distance(pawnKing, rook) == 1 && distance(rookKing, rook) > 1)))
+        score = std::min(score, 0);
+
+    return Value(rookSide == WHITE ? score : -score);
   }
 
 
@@ -912,7 +966,9 @@ namespace {
 /// evaluation of the position from the point of view of the side to move.
 
 Value Eval::evaluate(const Position& pos) {
-  Value endgame = bare_king_endgame(pos);
+  Value endgame = rook_vs_pawn(pos);
+  if (endgame == VALUE_NONE)
+      endgame = bare_king_endgame(pos);
   if (endgame != VALUE_NONE)
       return damp_shuffling(pos, pos.side_to_move() == WHITE ? endgame : -endgame);
 
@@ -930,6 +986,11 @@ std::string Eval::trace(const Position& pos) {
       return "Total evaluation: none (in check)";
 
   std::memset(scores, 0, sizeof(scores));
+
+  Value rookEnding = rook_vs_pawn(pos);
+  if (rookEnding != VALUE_NONE)
+      return "Rook versus pawn evaluation: " + std::to_string(to_cp(damp_shuffling(pos, rookEnding)))
+           + " (white side)\n";
 
   Value endgame = bare_king_endgame(pos);
   if (endgame != VALUE_NONE)

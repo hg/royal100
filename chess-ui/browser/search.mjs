@@ -63,6 +63,18 @@ export async function searches(run) {
   assert.match(result.at(-2), /depth 0 score mate 0/);
   assert.equal(moves.length % 2, 0, "Black should deliver mate");
 
+  // At move 112 in save.royal100, Black can get the rook ahead of the c-pawn
+  // before the white king can escort it.
+  await run("ucinewgame\nisready");
+  const pawnRace = "55/55/55/K1P7/55/55/55/8k1/1r8/55 b - - - 2 112";
+  const blockade = await go({startFen:pawnRace}, "depth 8", []);
+  assert.match(blockade.at(-1), /^bestmove b2b(?:9|10)\b/);
+
+  // Once the king guards the pawn, taking it from behind just trades the rook.
+  const guardedPawn = "55/55/1KP7/55/55/55/55/8k1/2r7/55 b - - - 2 114";
+  const trade = await go({startFen:guardedPawn}, "depth 1 searchmoves c2c8", []);
+  assert.match(trade.at(-2), /score cp 0\b/);
+
   // The confined king in loop.royal100 can be mated in six, even at depth one.
   const queenEnding = "55/55/9k/2K7/55/8Q1/55/55/55/55 w - - - 2 129";
   const queenLine = [];
