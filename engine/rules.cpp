@@ -76,7 +76,7 @@ Result adjudicate(const Position& p, bool hasMoves, bool allowPastInsufficientMa
     if (!allowPastInsufficientMaterial && p.pieces() == p.pieces(KING))
         return Result::InsufficientMaterial;
     if (!hasMoves) return p.is_mate_if_no_moves() ? Result::Mate : Result::Stalemate;
-    return p.rule50_count() >= 100 ? Result::Fifty : Result::Live;
+    return p.rule50_count() >= DrawHalfMoves ? Result::Fifty : Result::Live;
 }
 
 Inspection inspect(const Position& p, bool allowPastInsufficientMaterial) {

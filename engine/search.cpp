@@ -30,6 +30,7 @@
 #include "movegen.h"
 #include "movepick.h"
 #include "position.h"
+#include "queenmate.h"
 #include "search.h"
 #include "thread.h"
 #include "timeman.h"
@@ -157,6 +158,7 @@ void MainThread::search() {
 
   Color us = rootPos.side_to_move();
   Time.init(Limits, us, rootPos.game_ply());
+  const bool queenEnding = QueenMate::covers(rootPos);
 
   if (rootMoves.empty())
   {
@@ -165,6 +167,30 @@ void MainThread::search() {
       sync_cout << "info depth 0 score "
                 << UCI::value(Rules::inspect(rootPos).result == Rules::Result::Mate ? -VALUE_MATE : VALUE_DRAW)
                 << sync_endl;
+  }
+  else if (queenEnding)
+  {
+      for (auto& rootMove : rootMoves)
+      {
+          StateInfo state;
+          Move move = std::get<Move>(rootMove.pv.front());
+          rootPos.do_move(move, state);
+          rootMove.score = -QueenMate::score(rootPos, 1);
+          if (rootMove.score >= VALUE_MATE_IN_MAX_PLY)
+          {
+              // With equally fast mates, prefer the more direct king approach.
+              Square king = rootPos.square<KING>(us);
+              Square defender = rootPos.square<KING>(~us);
+              rootMove.tbRank = -distance<File>(king, defender) - distance<Rank>(king, defender);
+          }
+          rootPos.undo_move(move);
+          rootMove.selDepth = 1;
+      }
+      std::stable_sort(rootMoves.begin(), rootMoves.end(), [](const RootMove& a, const RootMove& b) {
+          return a.score != b.score ? a.score > b.score : a.tbRank > b.tbRank;
+      });
+      completedDepth = 1;
+      sync_cout << UCI::pv(rootPos, 1, -VALUE_INFINITE, VALUE_INFINITE) << sync_endl;
   }
   else
   {
@@ -201,7 +227,7 @@ void MainThread::search() {
   if (Limits.npmsec)
       Time.availableNodes += Limits.inc[us] - Threads.nodes_searched();
 
-  Thread* bestThread = completedDepth && int(Options["MultiPV"]) == 1 && !Limits.depth
+   Thread* bestThread = !queenEnding && completedDepth && int(Options["MultiPV"]) == 1 && !Limits.depth
                      ? Threads.get_best_thread() : this;
 
   bestPreviousScore = bestThread->rootMoves[0].score;

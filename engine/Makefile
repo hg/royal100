@@ -39,7 +39,7 @@ PGOBENCH = ./$(EXE) bench
 
 ### Source and object files
 SRCS = benchmark.cpp bitboard.cpp evaluate.cpp main.cpp rules.cpp codec.cpp json11.cpp \
-	misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp \
+	misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp queenmate.cpp \
 	search.cpp thread.cpp timeman.cpp uci.cpp ucioption.cpp
 
 OBJS = $(notdir $(SRCS:.cpp=.o))

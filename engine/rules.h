@@ -5,6 +5,8 @@
 #include <vector>
 
 namespace Rules {
+constexpr int DrawHalfMoves = 100;
+
 enum class Choice { Accept, Decline };
 using Action = std::variant<Move, Choice>;
 enum class Result { Live, Mate, Stalemate, Fifty, InsufficientMaterial };

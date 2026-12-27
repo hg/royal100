@@ -23,7 +23,6 @@
 
 #include <string>
 #include <iostream>
-#include <bitset>
 
 #include "types.h"
 
@@ -450,7 +449,7 @@ inline Bitboard royal_wall(Square s1, Square s2) {
 /// popcount() counts the number of non-zero bits in a bitboard
 inline int popcount(Bitboard b) {
 
-  return (std::bitset<128>(b)).count();
+  return __builtin_popcountll(uint64_t(b)) + __builtin_popcountll(uint64_t(b >> 64));
 }
 
 

@@ -63,6 +63,33 @@ export async function searches(run) {
   assert.match(result.at(-2), /depth 0 score mate 0/);
   assert.equal(moves.length % 2, 0, "Black should deliver mate");
 
+  // The confined king in loop.royal100 can be mated in six, even at depth one.
+  const queenEnding = "55/55/9k/2K7/55/8Q1/55/55/55/55 w - - - 2 129";
+  const queenLine = [];
+  for (let ply = 0; ply < 11; ply++) {
+    const lines = await go({startFen:queenEnding}, "depth 1", queenLine);
+    const mateIn = Math.ceil((11 - ply) / 2) * (ply % 2 ? -1 : 1);
+    assert.match(lines.at(-2), new RegExp(`score mate ${mateIn}\\b`));
+    const move = lines.at(-1).match(/^bestmove ([a-j]\d+[a-j]\d+)\b/)?.[1];
+    assert.ok(move, lines.at(-1));
+    queenLine.push(move);
+  }
+  assert.equal(queenLine[0], "c7d8", "prefer the direct king move when it mates as fast");
+  const queenMate = await go({startFen:queenEnding}, "depth 1", queenLine);
+  assert.equal(queenMate.at(-1), "bestmove (none)");
+  assert.match(queenMate.at(-2), /depth 0 score mate 0/);
+
+  const blackQueen = "55/55/55/55/8q1/55/2k7/9K/55/55 b - - - 2 129";
+  assert.match((await go({startFen:blackQueen}, "depth 1", [])).at(-2), /score mate 6\b/);
+  for (const [halfMoves, score] of [[89, /score mate 6\b/], [90, /score cp 0\b/]]) {
+    const startFen = queenEnding.replace(" 2 129", ` ${halfMoves} 129`);
+    assert.match((await go({startFen}, "depth 1", [])).at(-2), score);
+  }
+  const looseQueen = "55/8Q1/9k/55/55/55/55/55/55/K9 b - - - 0 1";
+  const capture = await go({startFen:looseQueen}, "depth 1", []);
+  assert.match(capture.at(-2), /score cp 0\b/);
+  assert.equal(capture.at(-1), "bestmove j8i9");
+
   // The score for Black should worsen as White's passed pawn nears rank ten.
   const pawnScores = [];
   for (const ranks of ["55/55/P9", "55/P9/55", "P9/55/55"]) {
