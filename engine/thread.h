@@ -24,7 +24,7 @@ class Thread {
   std::mutex mutex;
   std::condition_variable cv;
   size_t idx;
-  bool exit = false, searching = true; // Set before starting std::thread
+  bool exit = false, searching = true;
   std::thread stdThread;
 
 public:
@@ -45,7 +45,7 @@ public:
   std::atomic<uint64_t> nodes, tbHits, bestMoveChanges;
 
 #ifdef ROYAL_WASM
-  std::atomic<bool> threadStarted;
+  std::atomic<bool> threadStarted{false};
 #endif
 
   Position rootPos;

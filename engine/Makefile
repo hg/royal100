@@ -26,7 +26,7 @@ EMFLAGS += -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=71303168 -s MAXIMUM_MEMORY
 EMFLAGS += -s FILESYSTEM=0 --closure 1
 EMFLAGS += -s STRICT=1 -s ASSERTIONS=0
 
-WASM_CXXFLAGS = -pthread -Wall -Wcast-qual -fno-exceptions -std=c++17 -DNDEBUG -O3 \
+WASM_CXXFLAGS = -pthread -Wall -Wcast-qual -fno-exceptions -std=c++20 -DNDEBUG -O3 \
 	-DIS_64BIT -DNO_PREFETCH -DUSE_POPCNT -DROYAL_WASM -flto
 WASM_LDFLAGS = $(WASM_CXXFLAGS) $(EMFLAGS) -lpthread
 
@@ -46,7 +46,7 @@ $(WASM_JS): $(WASM_OBJS) pre.js
 # Native worker
 
 BUILD_ID ?= local
-NATIVE_FLAGS = -pthread -std=c++17 -DIS_64BIT -DNO_PREFETCH -DBUILD_ID='"$(BUILD_ID)"'
+NATIVE_FLAGS = -pthread -std=c++20 -DIS_64BIT -DNO_PREFETCH -DBUILD_ID='"$(BUILD_ID)"'
 ifeq ($(origin NATIVE_CPU_FLAGS),undefined)
 # On x86-64, GCC generates faster bitboard code without AVX-512.
 NATIVE_CPU_FLAGS := -march=native -mtune=native \

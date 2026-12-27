@@ -13,7 +13,11 @@ ThreadPool Threads; // Global object
 /// Thread constructor launches the thread and waits until it goes to sleep
 /// in idle_loop(). Note that 'searching' and 'exit' should be already set.
 
-Thread::Thread(size_t n) : idx(n), stdThread(&Thread::idle_loop, this) {
+Thread::Thread(size_t n) : idx(n) {
+
+  // Start only after all members are initialized. In WASM, idle_loop() can
+  // publish threadStarted immediately on a preloaded pthread.
+  stdThread = std::thread(&Thread::idle_loop, this);
 
 #ifndef ROYAL_WASM
   // https://github.com/niklasf/stockfish.wasm/blob/8ae1790bdb509791dcbadd1c0d23e5448cf9b204/src/thread.cpp#L40
