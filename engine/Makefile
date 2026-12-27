@@ -404,6 +404,7 @@ help:
 	@echo "Supported targets:"
 	@echo ""
 	@echo "build                   > Standard build"
+	@echo "worker                  > Native engine tuned for the build machine (NATIVE_CPU_FLAGS to override)"
 	@echo "profile-build           > PGO build"
 	@echo "strip                   > Strip executable"
 	@echo "install                 > Install executable"
@@ -499,23 +500,32 @@ all: $(EXE) .depend
 # Independent of the Emscripten object files.
 BUILD_ID ?= local
 NATIVE_FLAGS = -pthread -std=c++17 -DIS_64BIT -DNO_PREFETCH -DBUILD_ID='"$(BUILD_ID)"'
-.PHONY: worker rules-test rules-asan
-NATIVE_OBJS = $(addprefix .native/$(BUILD_ID)/,$(OBJS))
--include $(NATIVE_OBJS:.o=.d)
-.native/$(BUILD_ID)/%.o: %.cpp
-	@mkdir -p $(@D)
-	g++ $(NATIVE_FLAGS) $(NATIVE_OPT) -MMD -MP -c $< -o $@
+ifeq ($(origin NATIVE_CPU_FLAGS),undefined)
+# On x86-64, GCC generates faster bitboard code without AVX-512.
+NATIVE_CPU_FLAGS := -march=native -mtune=native \
+	$(if $(filter x86_64%,$(shell g++ -dumpmachine 2>/dev/null)),-mno-avx512f)
+endif
 NATIVE_OPT ?= -O3 -DNDEBUG
 NATIVE_EXE ?= royal100
+
+# Keep deployment and local objects separate even when they share a build ID.
+NATIVE_CONFIG := $(firstword $(shell printf '%s\n' '$(NATIVE_CPU_FLAGS)' '$(NATIVE_OPT)' | cksum))
+NATIVE_DIR = .native/$(BUILD_ID)/$(NATIVE_CONFIG)
+.PHONY: worker rules-test rules-asan
+NATIVE_OBJS = $(addprefix $(NATIVE_DIR)/,$(OBJS))
+-include $(NATIVE_OBJS:.o=.d)
+$(NATIVE_DIR)/%.o: %.cpp Makefile
+	@mkdir -p $(@D)
+	g++ $(NATIVE_FLAGS) $(NATIVE_OPT) $(NATIVE_CPU_FLAGS) -MMD -MP -c $< -o $@
 worker: $(NATIVE_OBJS)
-	g++ -pthread $(NATIVE_OPT) $^ -o "$(NATIVE_EXE)"
+	g++ -pthread $(NATIVE_OPT) $(NATIVE_CPU_FLAGS) $^ -o "$(NATIVE_EXE)"
 rules-test: worker
 	node ../chess-ui/browser/rules.mjs
 rules-asan:
 	$(MAKE) worker BUILD_ID=asan NATIVE_OPT="-O1 -g -fsanitize=address -fno-omit-frame-pointer"
 	node ../chess-ui/browser/rules.mjs
 	node ../chess-ui/browser/search.mjs
-	g++ $(NATIVE_FLAGS) -fsanitize=address tests/pv.cpp -o .native/pv
+	g++ $(NATIVE_FLAGS) $(NATIVE_CPU_FLAGS) -fsanitize=address tests/pv.cpp -o .native/pv
 	.native/pv
 search-tsan:
 	$(MAKE) worker BUILD_ID=tsan NATIVE_OPT="-O1 -g -fsanitize=thread -fno-omit-frame-pointer"

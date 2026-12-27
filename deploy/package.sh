@@ -5,7 +5,8 @@ build=${1:-$(git rev-parse HEAD)}
 [[ $build =~ ^[0-9a-f]{40}$ ]]
 out=${2:-"$PWD/dist/bin"}
 mkdir -p "$out"
-worker_args=()
+# Package for the AVX2 server even when building on a newer desktop or runner.
+worker_args=(NATIVE_CPU_FLAGS="-march=x86-64 -mtune=generic -mavx2")
 go_args=()
 ldflags="-s -w -X main.buildID=$build"
 if [[ ${ROYAL100_STATIC:-0} == 1 ]]; then
