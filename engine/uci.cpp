@@ -58,7 +58,7 @@ namespace {
         sync_line() << "error invalid_position";
         return;
     }
-    StateListPtr candidate(new std::deque<StateInfo>(1));
+    StateListPtr candidate = std::make_unique<std::deque<StateInfo>>(1);
     Position trial;
     trial.set(fen, &candidate->back(), Threads.main());
 
@@ -291,7 +291,7 @@ void UCI::loop(int argc, char* argv[]) {
 
   Position pos;
   string token, cmd;
-  StateListPtr states(new std::deque<StateInfo>(1));
+  StateListPtr states = std::make_unique<std::deque<StateInfo>>(1);
 
   pos.set(StartFEN, &states->back(), Threads.main());
 
@@ -398,14 +398,14 @@ EMSCRIPTEN_KEEPALIVE extern "C" int uci_command(const char *c_cmd) {
   static bool initialized = false;
   static Position pos;
   string token;
-  static StateListPtr states(new std::deque<StateInfo>(1));
+  static StateListPtr states = std::make_unique<std::deque<StateInfo>>(1);
 
   if (!initialized) {
       pos.set(StartFEN, &states->back(), Threads.main());
       initialized = true;
   }
 
-  for (Thread* th : Threads) {
+  for (const auto& th : Threads) {
       if (!th->threadStarted)
           return 1;
   }

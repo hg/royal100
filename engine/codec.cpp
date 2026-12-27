@@ -22,7 +22,7 @@ Json piece(Piece p) {
 
 struct Replay {
     Position pos;
-    StateListPtr history{new std::deque<StateInfo>(1)};
+    StateListPtr history = std::make_unique<std::deque<StateInfo>>(1);
     Json pending, record;
 
     bool verify() {

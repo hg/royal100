@@ -117,17 +117,17 @@ void ThreadPool::set(size_t requested) {
       main()->wait_for_search_finished();
 
       while (size() > 0)
-          delete back(), pop_back();
+          pop_back();
   }
 
   if (requested > 0) { // create new thread(s)
       if (!continuationHistory)
-          continuationHistory.reset(new ContinuationHistories);
+          continuationHistory = std::make_unique<ContinuationHistories>();
 
-      push_back(new MainThread(0));
+      push_back(std::make_unique<MainThread>(0));
 
       while (size() < requested)
-          push_back(new Thread(size()));
+          push_back(std::make_unique<Thread>(size()));
       clear();
 
       // Init thread number dependent search params.
@@ -142,7 +142,7 @@ void ThreadPool::set(size_t requested) {
 
 void ThreadPool::clear() {
 
-  for (Thread* th : *this)
+  for (const auto& th : *this)
       th->clear();
 
   // The search threads are idle. Initialize the table in place without atomic stores.
@@ -184,12 +184,12 @@ void ThreadPool::start_thinking(Position& pos, StateListPtr& states,
       setupStates = std::move(states); // Ownership transfer, states is now empty
 
   // Earlier states stay alive in setupStates. Each thread owns its mutable root.
-  for (Thread* th : *this)
+  for (const auto& th : *this)
   {
       th->nodes = th->tbHits = th->nmpMinPly = th->bestMoveChanges = 0;
       th->rootDepth = th->completedDepth = 0;
       th->rootMoves = rootMoves;
-      th->rootPos.copy_root(pos, th->rootState, th);
+      th->rootPos.copy_root(pos, th->rootState, th.get());
   }
 
   main()->start_searching();
@@ -197,16 +197,16 @@ void ThreadPool::start_thinking(Position& pos, StateListPtr& states,
 
 Thread* ThreadPool::get_best_thread() const {
 
-    Thread* bestThread = front();
+    Thread* bestThread = front().get();
     std::map<Rules::Action, int64_t> votes;
     Value minScore = VALUE_NONE;
 
     // Find minimum score of all threads
-    for (Thread* th: *this)
+    for (const auto& th: *this)
         minScore = std::min(minScore, th->rootMoves[0].score);
 
     // Vote according to score and depth, and select the best thread
-    for (Thread* th : *this)
+    for (const auto& th : *this)
     {
         votes[th->rootMoves[0].pv[0]] +=
             (th->rootMoves[0].score - minScore + 14) * int(th->completedDepth);
@@ -215,12 +215,12 @@ Thread* ThreadPool::get_best_thread() const {
           {
               // Make sure we pick the shortest mate / TB conversion or stave off mate the longest
               if (th->rootMoves[0].score > bestThread->rootMoves[0].score)
-                  bestThread = th;
+                  bestThread = th.get();
           }
           else if (   th->rootMoves[0].score >= VALUE_TB_WIN_IN_MAX_PLY
                    || (   th->rootMoves[0].score > VALUE_TB_LOSS_IN_MAX_PLY
                        && votes[th->rootMoves[0].pv[0]] > votes[bestThread->rootMoves[0].pv[0]]))
-              bestThread = th;
+              bestThread = th.get();
     }
 
     return bestThread;
@@ -231,8 +231,8 @@ Thread* ThreadPool::get_best_thread() const {
 
 void ThreadPool::start_searching() {
 
-    for (Thread* th : *this)
-        if (th != front())
+    for (const auto& th : *this)
+        if (th.get() != front().get())
             th->start_searching();
 }
 
@@ -241,7 +241,7 @@ void ThreadPool::start_searching() {
 
 void ThreadPool::wait_for_search_finished() const {
 
-    for (Thread* th : *this)
-        if (th != front())
+    for (const auto& th : *this)
+        if (th.get() != front().get())
             th->wait_for_search_finished();
 }
