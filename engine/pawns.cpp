@@ -215,7 +215,7 @@ Score Entry::evaluate_shelter(const Position& pos, Square ksq) const {
 
   Score bonus = make_score(5, 5);
 
-  File center = Utility::clamp(file_of(ksq), FILE_B, FILE_I);
+  File center = std::clamp(file_of(ksq), FILE_B, FILE_I);
   for (File f = File(center - 1); f <= File(center + 1); ++f)
   {
       int ourRank = shelter_rank<Us>(ourPawns & file_bb(f));
