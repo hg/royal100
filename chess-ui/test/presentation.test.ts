@@ -27,16 +27,16 @@ test("square shortcuts accept either input order, preserve the first key and map
 test("result messages cover both winners and every recorded reason", () => {
   for (const [messages, white, black, draw, wins, draws] of [
     [en, "White wins", "Black wins", "Draw",
-      ["checkmate", "time ran out", "resignation"], ["by agreement", "stalemate", "50-move rule"]],
+      ["checkmate", "time ran out", "resignation"], ["by agreement", "stalemate", "50-move rule", "insufficient material"]],
     [ru, "Белые победили", "Чёрные победили", "Ничья",
-      ["мат", "закончилось время", "сдача"], ["по соглашению игроков", "пат", "правило 50 ходов"]],
+      ["мат", "закончилось время", "сдача"], ["по соглашению игроков", "пат", "правило 50 ходов", "недостаточно фигур для мата"]],
   ] as const) {
     assert.deepEqual(formatGameResult({ state: StateType.Playing }, messages), { message: "", reason: "" });
     for (const [index, reason] of [WinReason.Mate, WinReason.Timeout, WinReason.Resign].entries()) {
       assert.deepEqual(formatGameResult({ state: StateType.Win, side: "white", reason }, messages), { message: white, reason: wins[index] });
       assert.deepEqual(formatGameResult({ state: StateType.Win, side: "black", reason }, messages), { message: black, reason: wins[index] });
     }
-    for (const [index, reason] of [DrawReason.Agreement, DrawReason.Stalemate, DrawReason.HalfMoves].entries()) {
+    for (const [index, reason] of Object.values(DrawReason).entries()) {
       assert.deepEqual(formatGameResult({ state: StateType.Draw, reason }, messages), { message: draw, reason: draws[index] });
     }
   }

@@ -7,7 +7,7 @@
 namespace Rules {
 enum class Choice { Accept, Decline };
 using Action = std::variant<Move, Choice>;
-enum class Result { Live, Mate, Stalemate, Fifty };
+enum class Result { Live, Mate, Stalemate, Fifty, InsufficientMaterial };
 
 struct Inspection {
     std::vector<Action> legal;
@@ -20,10 +20,10 @@ struct Undo {
 };
 
 bool valid_fen(const std::string&);
-Result adjudicate(const Position&, bool hasMoves);
-Inspection inspect(const Position&);
+Result adjudicate(const Position&, bool hasMoves, bool allowPastInsufficientMaterial = false);
+Inspection inspect(const Position&, bool allowPastInsufficientMaterial = false);
 Undo choose(Position&, Choice, StateInfo&);
-bool apply(Position&, const Action&, StateInfo&, Undo&);
+bool apply(Position&, const Action&, StateInfo&, Undo&, bool allowPastInsufficientMaterial = false);
 void undo(Position&, const Action&, Undo);
 std::string notation(const Action&);
 }

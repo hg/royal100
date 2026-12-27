@@ -174,6 +174,7 @@ export const ru: Messages = {
     agreement: "по соглашению игроков",
     stalemate: "пат",
     halfMoveLimit: "правило 50 ходов",
+    insufficientMaterial: "недостаточно фигур для мата",
     mateIn: (count) => {
       const plural = plurals.select(count);
       const unit = plural === "one" ? "ход" : plural === "few" ? "хода" : "ходов";

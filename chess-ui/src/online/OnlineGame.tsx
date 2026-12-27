@@ -141,7 +141,7 @@ export function OnlineGame({state,client,game:g}:Props&{game:Game}){
     return false;
   }
   const reason:Record<string,string>={Mate:r.checkmate,Timeout:r.timeout,Resign:r.resignation,
-    Agreement:r.agreement,Stalemate:r.stalemate,FiftyMoves:r.halfMoveLimit};
+    Agreement:r.agreement,Stalemate:r.stalemate,FiftyMoves:r.halfMoveLimit,InsufficientMaterial:r.insufficientMaterial};
   const title=g.status==="finished"&&g.result ?
     `${g.result.side?r.win[g.result.side]:r.draw} · ${reason[g.result.reason]}`:
     g.status==="playing"?(g.pending?`${o.pending} · ${board.side[g.turn]}`:board.turn[g.turn]):o.status[g.status];

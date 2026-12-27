@@ -36,8 +36,8 @@ export function view(state: RulesState): Position {
 
 export function outcome(state: RulesState): GameState | undefined {
   const r = state.result;
-  return r?.state === "Draw" && r.reason === "FiftyMoves" ? {state:"Draw",reason:"HalfMoves"}
-    : r?.state === "Draw" ? {state:"Draw",reason:"Stalemate"} : r ?? undefined;
+  return r?.state === "Draw" ? {state:r.state,reason:r.reason === "FiftyMoves" ? "HalfMoves" : r.reason}
+    : r ?? undefined;
 }
 
 export function record(state: RulesState): Move {

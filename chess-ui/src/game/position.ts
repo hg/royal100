@@ -154,7 +154,7 @@ export async function loadGamePosition(
   let state = save?.state ?? { state: StateType.Playing };
   if (state.state === StateType.Playing) {
     const position = await inspectPosition(engine, config, history, view, signal);
-    if (config.opponent === OpponentType.Auto) {
+    if (config.opponent === OpponentType.Auto || position.validMoves.insufficientMaterial) {
       state = getEndgame(fen, position.validMoves) ?? state;
     }
     return { history, position, state };
@@ -172,6 +172,9 @@ export async function loadGamePosition(
 }
 
 function getEndgame(fen: Fen, validMoves: ValidMoves): GameState | undefined {
+  if (validMoves.insufficientMaterial) {
+    return { state: StateType.Draw, reason: DrawReason.InsufficientMaterial };
+  }
   if (fen.halfMoves >= drawHalfMoves) {
     return { state: StateType.Draw, reason: DrawReason.HalfMoves };
   }

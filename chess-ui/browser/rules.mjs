@@ -72,7 +72,8 @@ export async function vectors(compare) {
     }
     for (const half of [99,100]) {
       for (const [board,reason] of [
-        ["9k/55/55/55/55/55/55/55/55/K9",half===100?"FiftyMoves":undefined],
+        ["9k/55/55/55/55/55/55/55/55/K9","InsufficientMaterial"],
+        ["9k/55/55/55/55/55/55/55/1n8/K9",half===100?"FiftyMoves":undefined],
         ["9k/55/55/55/55/55/55/1q8/55/K9","Stalemate"],
         ["9k/55/55/55/55/55/55/2k7/1q8/K9".replace("9k","55"),"Mate"],
         ["r1bs11t1nr/pppppk1ppp/11n111p111/55/55/55/111p111111/11N1q11PP1/PP111RP11P/111111KBNR","Mate"],
@@ -82,6 +83,19 @@ export async function vectors(compare) {
         assert.equal(!state.legal.length,!!reason);
       }
     }
+    const lastCapture = {fen:"9k/55/55/55/55/55/55/55/1n8/K9 w - - - 0 1"};
+    const bareKings = await apply(lastCapture,"a1b2");
+    assert.deepEqual(bareKings.result,{state:"Draw",reason:"InsufficientMaterial"});
+    assert.deepEqual(bareKings.legal,[]);
+    const action = "j10i10";
+    const position = {fen:bareKings.fen};
+    assert.equal((await send({op:"apply",position,action})).code,"illegal_action");
+    const replayKings = {op:"replay",position,actions:[action]};
+    assert.equal((await send(replayKings)).code,"illegal_action");
+    const savedKings = await send({...replayKings,allowPastInsufficientMaterial:true});
+    assert.deepEqual(savedKings.states.at(-1).result,bareKings.result);
+    assert.equal((await send({...replayKings,actions:["j10a1"],allowPastInsufficientMaterial:true})).code,"illegal_action");
+
     const promotion = {fen:"1q7k/P9/9s/55/55/55/55/55/55/K9 w - s - 0 1"};
     assert.equal((await send({op:"apply",position:promotion,action:"a9b10"})).code,"illegal_action");
     assert.ok((await apply(promotion,"a9b10n")).pending);

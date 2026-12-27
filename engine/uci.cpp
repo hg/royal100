@@ -234,6 +234,11 @@ void print_valid_moves(const Position &pos) {
     string reply{"valid_moves: "};
     const MoveList<LEGAL> moves(pos);
 
+    auto result = Rules::adjudicate(pos, moves.size());
+    if (result == Rules::Result::InsufficientMaterial) {
+        sync_cout << reply << "insufficient_material" << sync_endl;
+        return;
+    }
     // An empty list is a stalemate unless the engine identifies a mate.
     if (!moves.size() && pos.is_mate_if_no_moves())
         reply += "mate";

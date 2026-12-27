@@ -71,18 +71,20 @@ bool valid_fen(const string& fen) {
     return true;
 }
 
-Result adjudicate(const Position& p, bool hasMoves) {
+Result adjudicate(const Position& p, bool hasMoves, bool allowPastInsufficientMaterial) {
     if (p.pending()) return Result::Live;
+    if (!allowPastInsufficientMaterial && p.pieces() == p.pieces(KING))
+        return Result::InsufficientMaterial;
     if (!hasMoves) return p.is_mate_if_no_moves() ? Result::Mate : Result::Stalemate;
     return p.rule50_count() >= 100 ? Result::Fifty : Result::Live;
 }
 
-Inspection inspect(const Position& p) {
+Inspection inspect(const Position& p, bool allowPastInsufficientMaterial) {
     Inspection out;
     if (p.pending()) out.legal = {Choice::Accept, Choice::Decline};
     else {
         MoveList<LEGAL> moves(p);
-        out.result = adjudicate(p, moves.size());
+        out.result = adjudicate(p, moves.size(), allowPastInsufficientMaterial);
         if (out.result == Result::Live)
             for (auto& m : moves) out.legal.emplace_back(m.move);
     }
@@ -95,8 +97,8 @@ Undo choose(Position& p, Choice choice, StateInfo& state) {
     return {p.resolve_choice(accept, state), s};
 }
 
-bool apply(Position& p, const Action& action, StateInfo& state, Undo& saved) {
-    auto legal = inspect(p).legal;
+bool apply(Position& p, const Action& action, StateInfo& state, Undo& saved, bool allowPastInsufficientMaterial) {
+    auto legal = inspect(p, allowPastInsufficientMaterial).legal;
     if (std::find(legal.begin(), legal.end(), action) == legal.end()) return false;
     if (auto m = std::get_if<Move>(&action)) p.do_move(*m, state);
     else saved = choose(p, std::get<Choice>(action), state);

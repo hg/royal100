@@ -15,6 +15,7 @@ const drawReasons = {
   [DrawReason.Agreement]: "agreement",
   [DrawReason.Stalemate]: "stalemate",
   [DrawReason.HalfMoves]: "halfMoveLimit",
+  [DrawReason.InsufficientMaterial]: "insufficientMaterial",
 } as const;
 
 export function formatGameResult(state: GameState, { result }: Messages) {

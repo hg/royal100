@@ -170,6 +170,7 @@ export const en = {
     agreement: "by agreement",
     stalemate: "stalemate",
     halfMoveLimit: "50-move rule",
+    insufficientMaterial: "insufficient material",
     mateIn: (count: number) => `mate in ${count} ${count === 1 ? "move" : "moves"}`,
   },
 

@@ -12,6 +12,7 @@ export interface ValidMoves {
   destinations: Destinations;
   promotions: Promotions;
   mate?: true;
+  insufficientMaterial?: true;
 }
 
 export interface Fen {
@@ -51,7 +52,7 @@ export interface RulesState extends RulesPosition {
   checkers: string[];
   legal: string[];
   result: null | { state: "Win"; side: Color; reason: "Mate" }
-    | { state: "Draw"; reason: "Stalemate" | "FiftyMoves" };
+    | { state: "Draw"; reason: "Stalemate" | "FiftyMoves" | "InsufficientMaterial" };
   record: null | { action: string; moving?: string; captured?: string; promotion?: string };
 }
 
@@ -61,7 +62,7 @@ export interface Replay {
 }
 
 export interface RulesEngine {
-  replay(input: Replay, verify: (states: RulesState[]) => boolean): Promise<RulesState[] | undefined>;
+  replay(input: Replay, verify: (states: RulesState[]) => boolean, allowPastInsufficientMaterial?: boolean): Promise<RulesState[] | undefined>;
   search(choice: boolean, deadline?: number): Promise<BestChoice | BestMove | undefined>;
 }
 

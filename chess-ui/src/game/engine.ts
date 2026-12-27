@@ -70,7 +70,7 @@ function decodeStates(value: unknown, input: Replay): RulesState[] {
         !Array.isArray(s.legal) || (i && s.record?.action !== input.actions[i-1]) ||
         (s.pending !== null && (typeof s.pending?.before !== "string" ||
           typeof s.pending?.capture !== "string" || s.legal.join() !== "accept,decline")) ||
-        (s.result !== null && (!["Mate","Stalemate","FiftyMoves"].includes(s.result?.reason) || s.legal.length)) ||
+        (s.result !== null && (!["Mate","Stalemate","FiftyMoves","InsufficientMaterial"].includes(s.result?.reason) || s.legal.length)) ||
         (!s.result && !s.legal.length) ||
         (!s.pending && !s.legal.every((m: string) => /^[a-j](10|[1-9])[a-j](10|[1-9])[qnbr]?$/.test(m))))
       throw new Error("Malformed rules response");
@@ -168,12 +168,14 @@ export class Engine implements GameEngine {
     await this.bounded(session, async () => {});
   }
 
-  async replay(input: Replay, verify: (states: RulesState[]) => boolean) {
+  async replay(input: Replay, verify: (states: RulesState[]) => boolean, allowPastInsufficientMaterial = false) {
     const session = this.session;
     assert(session);
     return this.bounded(session, async (until) => {
       const id = String(++this.sequence);
-      const reply = await this.rpc(session, {id, op:"replay", ...input}, until);
+      const reply = await this.rpc(session, {
+        id, op:"replay", ...input, ...(allowPastInsufficientMaterial && {allowPastInsufficientMaterial}),
+      }, until);
       if (reply.code === "illegal_action" || reply.code === "invalid_position") return;
       const states = decodeStates(reply.states, input);
       if (!verify(states)) return;

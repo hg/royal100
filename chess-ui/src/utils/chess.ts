@@ -181,6 +181,9 @@ export function parseValidMoves(data: string): ValidMoves | undefined {
   if (moves === "mate") {
     return { ...result, mate: true };
   }
+  if (moves === "insufficient_material") {
+    return { ...result, insufficientMaterial: true };
+  }
 
   for (const { from, to, promotion } of parseMoves(moves)) {
     result.destinations[from] = result.destinations[from] || [];

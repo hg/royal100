@@ -52,8 +52,8 @@ struct Replay {
         return true;
     }
 
-    bool append(const Json& token) {
-        auto legal = inspect(pos).legal;
+    bool append(const Json& token, bool allowPastInsufficientMaterial = false) {
+        auto legal = inspect(pos, allowPastInsufficientMaterial).legal;
         for (auto& action : legal) {
             if (notation(action) != token.string_value()) continue;
             string before = pos.fen();
@@ -61,7 +61,7 @@ struct Replay {
             if (auto m = std::get_if<Move>(&action)) moving = piece(pos.moved_piece(*m));
             Undo saved;
             history->emplace_back();
-            if (!apply(pos, action, history->back(), saved)) return false;
+            if (!apply(pos, action, history->back(), saved, allowPastInsufficientMaterial)) return false;
             pending = pos.pending() ? Json(Object{{"before",before},{"capture",token}}) : Json();
             Object data{{"action",token}};
             if (auto m = std::get_if<Move>(&action)) {
@@ -100,10 +100,22 @@ struct Replay {
         for (auto& a : info.legal) legal.emplace_back(notation(a));
         for (auto b = pos.checkers(); b;) checkers.emplace_back(UCI::square(pop_lsb(&b)));
         Json result;
-        if (info.result == Result::Mate)
+        switch (info.result) {
+        case Result::Live:
+            break;
+        case Result::Mate:
             result = Object{{"state","Win"},{"side",pos.side_to_move()==WHITE?"black":"white"},{"reason","Mate"}};
-        else if (info.result != Result::Live)
-            result = Object{{"state","Draw"},{"reason",info.result==Result::Fifty?"FiftyMoves":"Stalemate"}};
+            break;
+        case Result::Stalemate:
+            result = Object{{"state","Draw"},{"reason","Stalemate"}};
+            break;
+        case Result::Fifty:
+            result = Object{{"state","Draw"},{"reason","FiftyMoves"}};
+            break;
+        case Result::InsufficientMaterial:
+            result = Object{{"state","Draw"},{"reason","InsufficientMaterial"}};
+            break;
+        }
         return Object{{"fen",pos.fen()},{"turn",pos.side_to_move()==WHITE?"white":"black"},
             {"halfMoves",pos.rule50_count()},{"checkers",checkers},{"pending",pending},
             {"legal",legal},{"result",result},{"record",record}};
@@ -139,9 +151,12 @@ string request(const string& line, Position* root, StateListPtr* history) {
         staged.reset();
         if (!req["actions"].is_array() || req["actions"].array_items().size() > 512)
             return fail("invalid_request");
+        // Older saves can contain legal king moves played after the new draw point.
+        bool allowPastInsufficientMaterial = req["allowPastInsufficientMaterial"].bool_value();
         Json::array states{replay->snapshot()};
         for (auto& token : req["actions"].array_items()) {
-            if (!replay->append(token)) return fail("illegal_action", int(states.size())-1);
+            if (!replay->append(token, allowPastInsufficientMaterial))
+                return fail("illegal_action", int(states.size())-1);
             states.push_back(replay->snapshot());
         }
         if (root) {

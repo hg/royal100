@@ -70,7 +70,10 @@ async function migrate(engine:RulesEngine,start:string,history:Move[]) {
   return minimum;
 }
 
-export async function rebuild(engine: RulesEngine,start: string, history: Move[], saved?:Checkpoint, minimum=0):Promise<Branch> {
+export async function rebuild(
+  engine: RulesEngine, start: string, history: Move[], saved?: Checkpoint, minimum = 0,
+  allowPastInsufficientMaterial = false
+): Promise<Branch> {
   const last=history.at(-1);
   if (last?.sourceVersion===1 && last.coronationPosition && !last.decision) {
     const before=history.at(-2)?.fen ?? start;
@@ -97,7 +100,7 @@ export async function rebuild(engine: RulesEngine,start: string, history: Move[]
     if (saved && (saved.position.pending || saved.position.fen!==fen || JSON.stringify(actions)!==JSON.stringify(saved.actions))) break;
     const checkpoint={position:{fen},basePly,actions};
     const states=await engine.replay(checkpoint,(states:RulesState[])=>states.every((s,i)=>
-      s.fen===expected[i].fen && !!s.pending===expected[i].pending));
+      s.fen===expected[i].fen && !!s.pending===expected[i].pending),allowPastInsufficientMaterial);
     if (states) return {checkpoint,states};
     if (saved || history.slice(basePly).some(m=>m.sourceVersion!==1)) break;
   }
@@ -108,7 +111,7 @@ export async function restore(engine:RulesEngine,save:SerializedState) {
   const history=structuredClone(save.moves);
   const start=normalize(save.config.fen || fens.start);
   const minimum=save.version===1?await migrate(engine,start,history):0;
-  const branch=history.length || save.version===2 ? await rebuild(engine,start,history,save.replayCheckpoint,minimum)
+  const branch=history.length || save.version===2 ? await rebuild(engine,start,history,save.replayCheckpoint,minimum,true)
     : await initial(engine,start);
   const result=outcome(current(branch));
   let state=save.state;

@@ -132,6 +132,38 @@ test("the game publishes capture, decision, terminal result and forced reply",as
   }
 });
 
+test("capturing the last non-king piece ends the game as a draw", async ({page}) => {
+  const final = await page.evaluate(async () => {
+    const game = create();
+    await game.newGame({...config, fen:"9k/55/55/55/55/55/55/55/1n8/K9 w - - - 0 1"});
+    await game.move("a1","b2");
+    return game.serialize();
+  });
+  expect(final.state).toEqual({state:"Draw",reason:"InsufficientMaterial"});
+  expect(final.runningSide).toBeNull();
+  expect(final.moves).toHaveLength(1);
+  expect(final.moves[0]).toMatchObject({action:"a1b2",captured:{role:"n-piece"}});
+});
+
+test("an old active save with only kings finishes without losing its history", async ({page}) => {
+  const restored = await page.evaluate(async () => {
+    const start = "9k/55/55/55/55/55/55/55/1K8/55 b - - - 0 1";
+    const end = "8k1/55/55/55/55/55/55/55/1K8/55 w - - - 1 2";
+    const game = create();
+    await game.restoreGame({
+      version:2, config:{...config,fen:start}, state:{state:"Playing"}, undo:config.undo,
+      runningSide:"white", clocks:{white:{remaining:600000,total:600000},black:{remaining:610000,total:610000}},
+      replayCheckpoint:{basePly:0,position:{fen:start},actions:["j10i10"]},
+      moves:[{action:"j10i10",from:"j:",to:"i:",color:"black",piece:{role:"k-piece",color:"black"},
+        fen:end,check:false,mate:false}],
+    });
+    return game.serialize();
+  });
+  expect(restored.state).toEqual({state:"Draw",reason:"InsufficientMaterial"});
+  expect(restored.runningSide).toBeNull();
+  expect(restored.moves.map(move => move.action)).toEqual(["j10i10"]);
+});
+
 test("synchronous worker stall leaves UI responsive, releases validation and allows recovery",async ({page})=>{
   let stalled = true;
   await page.route("**/engine/offline.js",async route=>{

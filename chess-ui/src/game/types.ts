@@ -77,6 +77,7 @@ export const DrawReason = {
   Agreement: "Agreement",
   Stalemate: "Stalemate",
   HalfMoves: "HalfMoves",
+  InsufficientMaterial: "InsufficientMaterial",
 } as const;
 export type DrawReason = (typeof DrawReason)[keyof typeof DrawReason];
 
