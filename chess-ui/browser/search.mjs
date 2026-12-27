@@ -122,6 +122,23 @@ export async function searches(run) {
     assert.match(promotion.at(-1), /^bestmove (a2a1q|g2g1q|i2i1q)\b/);
   }
 
+  // After White retreats the bishop in 3.royal100, Black can use the
+  // g-pawn to force a trade into rook and pawn versus king.
+  const twoPassers = {startFen: "55/55/55/55/3B6/p9/55/5kp3/5r4/2K7 b - - - 3 91"};
+  const gPromotion = /^g2g1[qrbn]$/;
+  for (const prefix of [[], ["f3g4", "c1b1"]]) {
+    await run("ucinewgame\nisready");
+    const line = [...prefix];
+    for (let ply = 0; ply < 7; ply++) {
+      const result = await go(twoPassers, "depth 8", line);
+      const move = result.at(-1).match(/^bestmove ([a-j]\d+[a-j]\d+[a-z]?)\b/)?.[1];
+      assert.ok(move, result.at(-1));
+      line.push(move);
+      if (gPromotion.test(move)) break;
+    }
+    assert.match(line.at(-1), gPromotion, line.join(" "));
+  }
+
   // The engine must still take a two-knight mate when one is available.
   const knightMate = "9k/7K2/7N2/6N3/55/55/55/55/55/55 w - - - 99 1";
   const mate = await go({ startFen: knightMate }, "depth 1", []);

@@ -368,6 +368,28 @@ namespace {
   }
 
 
+  // How much board lies on the king's side of a rook's line? If the king
+  // is on the line (in check), it can still escape to either side.
+  int room_on_axis(int king, int slider, int length) {
+    if (king == slider)
+        return std::max(slider, length - 1 - slider);
+    return king < slider ? slider : length - 1 - slider;
+  }
+
+  int slider_mate_progress(Square slider, Square attackingKing, Square defendingKing) {
+    int fileEdge = edge_distance(file_of(defendingKing));
+    int rankEdge = edge_distance(rank_of(defendingKing));
+    int width = room_on_axis(file_of(defendingKing), file_of(slider), FILE_NB);
+    int height = room_on_axis(rank_of(defendingKing), rank_of(slider), RANK_NB);
+    // Cut off a rank or file, drive the king to the edge, and bring up
+    // our king to cover the escape squares for mate.
+    return 100 * (10 - std::min(width, height))
+         + 80 * (4 - std::min(fileEdge, rankEdge))
+         - 30 * (distance<File>(attackingKing, defendingKing)
+               + distance<Rank>(attackingKing, defendingKing));
+  }
+
+
   // Evaluation::king() assigns bonuses and penalties to a king of a given color
 
   template<Tracing T> template<Color Us>
@@ -468,6 +490,18 @@ namespace {
 
     // Penalty if king flank is under attack, potentially moving toward the king
     score -= FlankAttacks * kingFlankAttack;
+
+    // Keep the mating guidance for endings the bare-king evaluator leaves
+    // to the full evaluation, such as rook and pawn versus king.
+    if (pos.count<ALL_PIECES>(Us) == 1)
+    {
+        Bitboard sliders = pos.pieces(Them, ROOK, QUEEN);
+        int progress = 0;
+        while (sliders)
+            progress = std::max(progress, slider_mate_progress(pop_lsb(&sliders),
+                                                               pos.square<KING>(Them), ksq));
+        score -= make_score(progress, progress);
+    }
 
     if constexpr (T)
         Trace::add(KING, Us, score);
@@ -777,15 +811,6 @@ namespace {
   }
 
 
-  // How much board lies on the king's side of a rook's line? If the king
-  // is on the line (in check), it can still escape to either side.
-  int room_on_axis(int king, int slider, int length) {
-    if (king == slider)
-        return std::max(slider, length - 1 - slider);
-    return king < slider ? slider : length - 1 - slider;
-  }
-
-
   // Sparse mating endings need a plan that can be seen before mate is
   // within search depth. Scores here are from White's point of view.
   Value bare_king_endgame(const Position& pos) {
@@ -800,9 +825,6 @@ namespace {
 
     Square defendingKing = pos.square<KING>(weak);
     Square attackingKing = pos.square<KING>(strong);
-    int fileEdge = edge_distance(file_of(defendingKing));
-    int rankEdge = edge_distance(rank_of(defendingKing));
-    int kingDistance = distance(attackingKing, defendingKing);
     int score;
 
     Bitboard sliders = pos.pieces(strong, ROOK, QUEEN);
@@ -813,18 +835,14 @@ namespace {
             && distance(attackingKing, slider) > 1)
             return VALUE_DRAW;
 
-        int width = room_on_axis(file_of(defendingKing), file_of(slider), FILE_NB);
-        int height = room_on_axis(rank_of(defendingKing), rank_of(slider), RANK_NB);
-        // Cut off a rank or file, drive the king to the edge, and bring up
-        // our king to cover the escape squares for mate.
         score = PieceValue[EG][pos.piece_on(slider)]
-              + 100 * (10 - std::min(width, height))
-              + 80 * (4 - std::min(fileEdge, rankEdge))
-              - 30 * (distance<File>(attackingKing, defendingKing)
-                     + distance<Rank>(attackingKing, defendingKing));
+              + slider_mate_progress(slider, attackingKing, defendingKing);
     }
     else if (strongCount == 3 && pos.count<KNIGHT>(strong) == 2)
     {
+        int fileEdge = edge_distance(file_of(defendingKing));
+        int rankEdge = edge_distance(rank_of(defendingKing));
+        int kingDistance = distance(attackingKing, defendingKing);
         Bitboard knights = pos.pieces(strong, KNIGHT);
         Square first = pop_lsb(&knights);
         Square second = lsb(knights);
