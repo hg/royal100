@@ -449,9 +449,9 @@ constexpr Bitboard royal_wall(Square s1, Square s2) {
 }
 
 /// popcount() counts the number of non-zero bits in a bitboard
-inline int popcount(Bitboard b) {
+constexpr int popcount(Bitboard b) {
 
-  return __builtin_popcountll(uint64_t(b)) + __builtin_popcountll(uint64_t(b >> 64));
+  return std::popcount(uint64_t(b)) + std::popcount(uint64_t(b >> 64));
 }
 
 
