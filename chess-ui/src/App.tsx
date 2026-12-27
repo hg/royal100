@@ -46,9 +46,7 @@ interface AppState {
 
 function currentScreen() {
   if (location.pathname !== "/") return location.pathname;
-  // The embedded launcher only serves local games.
-  return location.host === "localhost:16810" || new URLSearchParams(location.search).get("play") === "offline"
-    ? "offline" : "/";
+  return new URLSearchParams(location.search).get("play") === "offline" ? "offline" : "/";
 }
 
 function GameScreens() {

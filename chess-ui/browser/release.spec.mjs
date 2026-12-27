@@ -1,10 +1,10 @@
 // Run from chess-ui after deploy/package.sh and pnpm build. All processes,
-// state, launcher files and proxy configuration are private to this test.
+// state and proxy configuration are private to this test.
 import {test,expect} from "@playwright/test";
 import {execFileSync,spawn,spawnSync} from "node:child_process";
 import {createHash,randomBytes} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
-import {copyFileSync,cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import {copyFileSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
@@ -198,18 +198,6 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     await black.getByRole("button",{name:"Continue"}).click();
     await expect(black.locator("cg-board piece")).toHaveCount(4);
     await black.close();
-    for(const file of ["main.go","go.mod"])copyFileSync("../desktop/"+file,join(dir,file));
-    cpSync("build",join(dir,"build"),{recursive:true});
-    writeFileSync(join(dir,"xdg-open"),"#!/bin/sh\nexit 0\n",{mode:0o755});
-    execFileSync("go",["build","-o","desktop","."],{cwd:dir});
-    launch(join(dir,"desktop"),[]);
-    await wait("http://localhost:16810");
-    const desktop=await browser.newPage({locale:"en-US"});
-    await desktop.goto("http://localhost:16810");
-    await expect(desktop.getByRole("link",{name:/Online play/})).toHaveAttribute("href","https://royalchess100.com/online");
-    await desktop.getByRole("button",{name:"Start game",exact:true}).click();
-    await expect(desktop.locator("cg-board piece")).toHaveCount(40);
-    await desktop.close();
   }finally{
     await Promise.all([...children].map(stop));
     rmSync(dir,{force:true,recursive:true});

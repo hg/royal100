@@ -62,7 +62,6 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
 
 export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Props) {
   const { appName, home, online } = useMessages();
-  const desktop=location.host==="localhost:16810";
 
   return (
     <main className={`${styles.wrap} app-screen`}>
@@ -72,9 +71,8 @@ export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Pro
         <LanguageSelector />
       </header>
       <nav className={styles.online}>
-        {!desktop && <a href="/">← {home.title}</a>}
-        <a href={desktop?"https://royalchess100.com/online":"/online"}
-          target={desktop?"_blank":undefined} rel="noopener">{online.title} →</a>
+        <a href="/">← {home.title}</a>
+        <a href="/online">{online.title} →</a>
       </nav>
 
       <section className={styles.sheet} aria-labelledby="setup-title">
