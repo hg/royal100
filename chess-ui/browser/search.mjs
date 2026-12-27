@@ -113,6 +113,15 @@ export async function searches(run) {
   }
   assert.ok(pawnScores[0] > pawnScores[1] && pawnScores[1] > pawnScores[2], pawnScores.join(", "));
 
+  // At move 95 in 2.royal100, promoting must not discard the evaluation
+  // bonuses for the remaining passed pawns and make a king shuffle look better.
+  const promotionEnding = "55/55/2k7/55/55/55/55/1p8/p2K2p1p1/1r8 b - - - 3 95";
+  for (const depth of [1, 8]) {
+    await run("ucinewgame\nisready");
+    const promotion = await go({startFen:promotionEnding}, `depth ${depth}`, []);
+    assert.match(promotion.at(-1), /^bestmove (a2a1q|g2g1q|i2i1q)\b/);
+  }
+
   // The engine must still take a two-knight mate when one is available.
   const knightMate = "9k/7K2/7N2/6N3/55/55/55/55/55/55 w - - - 99 1";
   const mate = await go({ startFen: knightMate }, "depth 1", []);

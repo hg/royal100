@@ -69,7 +69,7 @@ namespace {
 
   // MobilityBonus[PieceType-2][attacked] contains bonuses for middle and end game,
   // indexed by piece type and number of attacked squares in the mobility area.
-  constexpr Score MobilityBonus[][32] = {
+  constexpr Score MobilityBonus[][28] = {
     { S(-62,-81), S(-53,-56), S(-12,-31), S( -4,-16), S(  3,  5), S( 13, 11), // Knight
       S( 22, 17), S( 28, 20), S( 33, 25) },
     { S(-48,-59), S(-20,-23), S( 16, -3), S( 26, 13), S( 38, 24), S( 51, 42), // Bishop
@@ -290,7 +290,9 @@ namespace {
 
         int mob = popcount(b & mobilityArea[Us]);
 
-        mobility[Us] += MobilityBonus[Pt - 2][mob];
+        // A queen can attack more squares on the 10×10 board than we have bonuses.
+        const auto& bonuses = MobilityBonus[Pt - 2];
+        mobility[Us] += bonuses[std::min(mob, int(std::size(bonuses)) - 1)];
 
         if constexpr (Pt == BISHOP || Pt == KNIGHT)
         {
@@ -910,9 +912,12 @@ namespace {
     pe = Pawns::probe(pos);
     score += pe->pawn_score(WHITE) - pe->pawn_score(BLACK);
 
-    // Early exit if score is high
+    // Keep the full evaluation against a bare king. A promotion can cross
+    // the lazy threshold and drop the bonuses for the remaining passed pawns,
+    // making a stronger position score worse than keeping the pawn.
     Value v = (mg_value(score) + eg_value(score)) / 2;
-    if (abs(v) > LazyThreshold + pos.non_pawn_material() / 64)
+    if (abs(v) > LazyThreshold + pos.non_pawn_material() / 64
+        && pos.count<ALL_PIECES>(WHITE) > 1 && pos.count<ALL_PIECES>(BLACK) > 1)
        return pos.side_to_move() == WHITE ? v : -v;
 
     // Main evaluation begins here
