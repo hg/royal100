@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cstring> // For std::memset, std::memcmp
+#include <cstring> // For std::memset
 #include <iomanip>
 #include <sstream>
 #include <string_view>
@@ -1471,7 +1471,7 @@ bool Position::pos_is_ok() const {
 
   StateInfo si = *st;
   set_state(&si);
-  if (std::memcmp(&si, st, sizeof(StateInfo)))
+  if (si != *st)
       assert(0 && "pos_is_ok: State");
 
   for (Piece pc : Pieces)

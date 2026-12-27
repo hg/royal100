@@ -38,6 +38,8 @@ struct StateInfo {
   Bitboard   blockersForKing[COLOR_NB];
   Bitboard   pinners[COLOR_NB];
   int        repetition;
+
+  bool operator==(const StateInfo&) const = default;
 };
 
 
