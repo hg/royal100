@@ -1,8 +1,8 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cstring> // For std::memset
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include <string_view>
 
@@ -146,8 +146,9 @@ Position& Position::set(const string& fenStr, StateInfo* si, Thread* th) {
   Square sq = SQ_A10;
   std::istringstream ss(fenStr);
 
-  std::memset(this, 0, sizeof(Position));
-  std::memset(si, 0, sizeof(StateInfo));
+  std::destroy_at(this);
+  std::construct_at(this);
+  *si = StateInfo{};
   st = si;
 
   ss >> std::noskipws;

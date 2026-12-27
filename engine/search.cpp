@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <cstring>   // For std::memset
 #include <iostream>
 #include <sstream>
 
@@ -245,7 +244,7 @@ void Thread::search() {
   double timeReduction = 1, totBestMoveChanges = 0;
   int iterIdx = 0;
 
-  std::memset(ss-7, 0, 10 * sizeof(Stack));
+  std::fill(ss - 7, ss + 3, Stack{});
   for (int i = 7; i > 0; i--)
       (ss-i)->continuationHistory = &Threads.continuation_history()[0][0][NO_PIECE][0]; // Use as a sentinel
 
