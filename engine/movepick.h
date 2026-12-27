@@ -5,7 +5,6 @@
 #include <array>
 #include <atomic>
 #include <limits>
-#include <type_traits>
 
 #include "movegen.h"
 #include "position.h"
@@ -47,18 +46,18 @@ struct Stats : public std::array<Stats<T, D, Sizes...>, Size>
   typedef Stats<T, D, Size, Sizes...> stats;
 
   void fill(const T& v) {
-
-    // For standard-layout 'this' points to first struct member
-    assert(std::is_standard_layout<stats>::value);
-
-    typedef StatsEntry<T, D> entry;
-    entry* p = reinterpret_cast<entry*>(this);
-    std::fill(p, p + sizeof(*this) / sizeof(entry), v);
+    for (auto& row : *this)
+        row.fill(v);
   }
 };
 
 template <typename T, int D, int Size>
-struct Stats<T, D, Size> : public std::array<StatsEntry<T, D>, Size> {};
+struct Stats<T, D, Size> : public std::array<StatsEntry<T, D>, Size> {
+  void fill(const T& v) {
+    for (auto& entry : *this)
+        entry = v;
+  }
+};
 
 /// In stats table, D=0 means that the template parameter is not used
 enum StatsParams { NOT_USED = 0 };
