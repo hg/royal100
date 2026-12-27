@@ -1,8 +1,11 @@
 #include <algorithm>
 #include <cassert>
+#include <cctype>
+#include <charconv>
 #include <cstdlib>
+#include <optional>
 #include <ostream>
-#include <sstream>
+#include <string_view>
 
 #include "misc.h"
 #include "search.h"
@@ -15,16 +18,81 @@ UCI::OptionsMap Options; // Global object
 
 namespace UCI {
 
+namespace {
+
+  /// Whole-token integer parsing for spin option values.
+  std::optional<int> parse_int(std::string_view s) {
+
+    int value;
+    const char* first = s.data();
+    const char* last = first + s.size();
+    const auto [end, ec] = std::from_chars(first, last, value);
+    if (ec != std::errc{} || end != last)
+        return std::nullopt;
+    return value;
+  }
+
+  bool equal_ci(std::string_view a, std::string_view b) {
+
+    return a.size() == b.size()
+        && std::equal(a.begin(), a.end(), b.begin(),
+                      [](char c1, char c2) {
+                          return std::tolower(static_cast<unsigned char>(c1))
+                               == std::tolower(static_cast<unsigned char>(c2));
+                      });
+  }
+
+  /// Combo values are whitespace separated tokens in the default specification.
+  bool valid_combo_value(std::string_view defaults, std::string_view value) {
+
+    size_t pos = 0;
+    while (pos < defaults.size())
+    {
+        while (pos < defaults.size()
+               && std::isspace(static_cast<unsigned char>(defaults[pos])))
+            ++pos;
+
+        const size_t start = pos;
+        while (pos < defaults.size()
+               && !std::isspace(static_cast<unsigned char>(defaults[pos])))
+            ++pos;
+
+        const std::string_view token = defaults.substr(start, pos - start);
+        if (!token.empty() && !equal_ci(token, "var") && equal_ci(token, value))
+            return true;
+    }
+    return false;
+  }
+
+  const char* type_name(Option::Type type) {
+
+    switch (type)
+    {
+    case Option::Type::Button: return "button";
+    case Option::Type::Check:  return "check";
+    case Option::Type::Spin:   return "spin";
+    case Option::Type::String: return "string";
+    case Option::Type::Combo:  return "combo";
+    }
+    std::abort();
+  }
+
+} // namespace
+
+
 /// 'On change' actions, triggered by an option's value change
 void on_clear_hash(const Option&) { Search::clear(); }
-void on_threads(const Option& o) { Threads.set(size_t(o.as_double())); }
+void on_threads(const Option& o) { Threads.set(size_t(o.as_int())); }
 
 
 /// Our case insensitive less() function as required by UCI protocol
 bool CaseInsensitiveLess::operator() (const string& s1, const string& s2) const {
 
   return std::lexicographical_compare(s1.begin(), s1.end(), s2.begin(), s2.end(),
-         [](char c1, char c2) { return tolower(c1) < tolower(c2); });
+         [](char c1, char c2) {
+             return std::tolower(static_cast<unsigned char>(c1))
+                  < std::tolower(static_cast<unsigned char>(c2));
+         });
 }
 
 
@@ -59,15 +127,32 @@ std::ostream& operator<<(std::ostream& os, const OptionsMap& om) {
           if (it.second.idx == idx)
           {
               const Option& o = it.second;
-              os << "\noption name " << it.first << " type " << o.type;
+              os << "\noption name " << it.first << " type " << type_name(o.type);
 
-              if (o.type == "string" || o.type == "check" || o.type == "combo")
-                  os << " default " << o.defaultValue;
+              switch (o.type)
+              {
+              case Option::Type::Button:
+                  break;
 
-              if (o.type == "spin")
-                  os << " default " << int(stof(o.defaultValue))
-                     << " min "     << o.min
-                     << " max "     << o.max;
+              case Option::Type::Check:
+                  os << " default "
+                     << (std::get<Option::CheckData>(o.data).defaultValue ? "true" : "false");
+                  break;
+
+              case Option::Type::Spin:
+              {
+                  const auto& spin = std::get<Option::SpinData>(o.data);
+                  os << " default " << spin.defaultValue
+                     << " min "     << spin.min
+                     << " max "     << spin.max;
+                  break;
+              }
+
+              case Option::Type::String:
+              case Option::Type::Combo:
+                  os << " default " << std::get<Option::TextData>(o.data).defaultValue;
+                  break;
+              }
 
               break;
           }
@@ -78,39 +163,51 @@ std::ostream& operator<<(std::ostream& os, const OptionsMap& om) {
 
 /// Option class constructors and conversion operators
 
-Option::Option(const char* v, OnChange f) : type("string"), min(0), max(0), on_change(f)
-{ defaultValue = currentValue = v; }
+Option::Option(OnChange f)
+  : type(Type::Button), on_change(f) {}
 
-Option::Option(bool v, OnChange f) : type("check"), min(0), max(0), on_change(f)
-{ defaultValue = currentValue = (v ? "true" : "false"); }
+Option::Option(bool v, OnChange f)
+  : type(Type::Check), data(CheckData{v, v}), on_change(f) {}
 
-Option::Option(OnChange f) : type("button"), min(0), max(0), on_change(f)
-{}
+Option::Option(const char* v, OnChange f)
+  : type(Type::String), data(TextData{v, v}), on_change(f) {}
 
-Option::Option(double v, int minv, int maxv, OnChange f) : type("spin"), min(minv), max(maxv), on_change(f)
-{ defaultValue = currentValue = std::to_string(v); }
+Option::Option(int v, int minv, int maxv, OnChange f)
+  : type(Type::Spin), data(SpinData{v, v, minv, maxv}), on_change(f) {}
 
-Option::Option(const char* v, const char* cur, OnChange f) : type("combo"), min(0), max(0), on_change(f)
-{ defaultValue = v; currentValue = cur; }
+Option::Option(const char* v, const char* cur, OnChange f)
+  : type(Type::Combo), data(TextData{v, cur}), on_change(f) {}
 
-double Option::as_double() const {
-  assert(type == "check" || type == "spin");
-  if (type != "check" && type != "spin")
+bool Option::as_bool() const {
+  assert(type == Type::Check);
+  const auto* check = std::get_if<CheckData>(&data);
+  if (type != Type::Check || !check)
       std::abort();
-  return (type == "spin" ? stof(currentValue) : currentValue == "true");
+  return check->currentValue;
+}
+
+int Option::as_int() const {
+  assert(type == Type::Spin);
+  const auto* spin = std::get_if<SpinData>(&data);
+  if (type != Type::Spin || !spin)
+      std::abort();
+  return spin->currentValue;
 }
 
 std::string Option::as_string() const {
-  assert(type == "string");
-  if (type != "string")
+  assert(type == Type::String);
+  const auto* text = std::get_if<TextData>(&data);
+  if (type != Type::String || !text)
       std::abort();
-  return currentValue;
+  return text->currentValue;
 }
 
 bool Option::operator==(const char* s) const {
-  assert(type == "combo");
-  return   !CaseInsensitiveLess()(currentValue, s)
-        && !CaseInsensitiveLess()(s, currentValue);
+  assert(type == Type::Combo);
+  const auto* combo = std::get_if<TextData>(&data);
+  if (type != Type::Combo || !combo)
+      std::abort();
+  return equal_ci(combo->currentValue, s);
 }
 
 
@@ -131,26 +228,49 @@ void Option::operator<<(const Option& o) {
 
 Option& Option::operator=(const string& v) {
 
-  assert(!type.empty());
-
-  if (   (type != "button" && v.empty())
-      || (type == "check" && v != "true" && v != "false")
-      || (type == "spin" && (stof(v) < min || stof(v) > max)))
+  if (type != Type::Button && v.empty())
       return *this;
 
-  if (type == "combo")
+  switch (type)
   {
-      OptionsMap comboMap; // To have case insensitive compare
-      string token;
-      std::istringstream ss(defaultValue);
-      while (ss >> token)
-          comboMap[token] << Option();
-      if (!comboMap.count(v) || v == "var")
+  case Type::Button:
+      break;
+
+  case Type::Check:
+  {
+      auto& check = std::get<CheckData>(data);
+      if (v == "true")
+          check.currentValue = true;
+      else if (v == "false")
+          check.currentValue = false;
+      else
           return *this;
+      break;
   }
 
-  if (type != "button")
-      currentValue = v;
+  case Type::Spin:
+  {
+      auto& spin = std::get<SpinData>(data);
+      const auto parsed = parse_int(v);
+      if (!parsed || *parsed < spin.min || *parsed > spin.max)
+          return *this;
+      spin.currentValue = *parsed;
+      break;
+  }
+
+  case Type::String:
+      std::get<TextData>(data).currentValue = v;
+      break;
+
+  case Type::Combo:
+  {
+      auto& combo = std::get<TextData>(data);
+      if (!valid_combo_value(combo.defaultValue, v))
+          return *this;
+      combo.currentValue = v;
+      break;
+  }
+  }
 
   if (on_change)
       on_change(*this);

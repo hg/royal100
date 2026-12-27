@@ -3,6 +3,7 @@
 
 #include <map>
 #include <string>
+#include <variant>
 
 #include "types.h"
 
@@ -26,25 +27,32 @@ class Option {
   typedef void (*OnChange)(const Option&);
 
 public:
+  enum class Type { Button, Check, Spin, String, Combo };
+
   Option(OnChange = nullptr);
   Option(bool v, OnChange = nullptr);
   Option(const char* v, OnChange = nullptr);
-  Option(double v, int minv, int maxv, OnChange = nullptr);
+  Option(int v, int minv, int maxv, OnChange = nullptr);
   Option(const char* v, const char* cur, OnChange = nullptr);
 
   Option& operator=(const std::string&);
   void operator<<(const Option&);
-  double as_double() const;
+  bool as_bool() const;
+  int as_int() const;
   std::string as_string() const;
   bool operator==(const char*) const;
 
 private:
   friend std::ostream& operator<<(std::ostream&, const OptionsMap&);
 
-  std::string defaultValue, currentValue, type;
-  int min, max;
-  size_t idx;
-  OnChange on_change;
+  struct CheckData { bool defaultValue, currentValue; };
+  struct SpinData { int defaultValue, currentValue, min, max; };
+  struct TextData { std::string defaultValue, currentValue; };
+
+  Type type = Type::Button;
+  std::variant<std::monostate, CheckData, SpinData, TextData> data;
+  size_t idx = 0;
+  OnChange on_change = nullptr;
 };
 
 void init(OptionsMap&);

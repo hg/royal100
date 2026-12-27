@@ -14,7 +14,7 @@
 int main(int argc, char* argv[]) {
 
   UCI::init(Options);
-  Threads.set(size_t(Options["Threads"].as_double()));
+  Threads.set(size_t(Options["Threads"].as_int()));
   Search::clear(); // After threads are up
 
 #ifdef ROYAL_WASM
