@@ -5,29 +5,35 @@ import { findLoops } from "../scripts/self-play.mjs";
 const start = "p0 w - - - 0 1";
 
 function fenAt(id: string, halfMoves = 0) {
-  return `${id} w - - - ${halfMoves} 1`;
+  return `R${id} w - - - ${halfMoves} 1`;
 }
 
 function move(fen: string, from: string, to: string, color = "white", role = "k-piece") {
   return { fen, from, to, color, piece: { color, role } };
 }
 
-test("the same king shuffle is ignored with bare kings and detected with an extra piece", () => {
-  for (const [rank, positions, shuffles] of [["55", 0, 0], ["4N5", 1, 2]] as const) {
-    const endingStart = `55/9k/55/55/${rank}/55/55/55/55/K9 w - - - 92 47`;
+test("king shuffles are reported only if the ending has mating material", () => {
+  for (const [topRank, rank, positions, shuffles] of [
+    ["55", "55", 0, 0], ["55", "4N5", 0, 0], ["55", "4b5", 0, 0],
+    ["55", "4R5", 1, 2], ["55", "4NN4", 1, 2],
+    ["2B7", "2b7", 0, 0], // Bishops on c10 and c6 are on the same square colour.
+    ["3B6", "2b7", 1, 2], // Bishops on d10 and c6 are on opposite square colours.
+    ["2B7", "2B3b3", 0, 0], // Promoted bishops can share a square colour.
+  ] as const) {
+    const endingStart = `${topRank}/9k/55/55/${rank}/55/55/55/55/K9 w - - - 92 47`;
     const cycle = [
-      [`55/9k/55/55/${rank}/55/55/55/K9/55 b`, "a1", "a2", "white"],
-      [`55/55/9k/55/${rank}/55/55/55/K9/55 w`, "j9", "j8", "black"],
-      [`55/55/9k/55/${rank}/55/55/55/55/K9 b`, "a2", "a1", "white"],
-      [`55/9k/55/55/${rank}/55/55/55/55/K9 w`, "j8", "j9", "black"],
+      [`9k/55/55/${rank}/55/55/55/K9/55 b`, "a1", "a2", "white"],
+      [`55/9k/55/${rank}/55/55/55/K9/55 w`, "j9", "j8", "black"],
+      [`55/9k/55/${rank}/55/55/55/55/K9 b`, "a2", "a1", "white"],
+      [`9k/55/55/${rank}/55/55/55/55/K9 w`, "j8", "j9", "black"],
     ] as const;
     const moves = [...cycle, ...cycle].map(([position, from, to, color], i) => {
-      const fen = `${position} - - - ${93 + i} ${47 + Math.floor((i + 1) / 2)}`;
+      const fen = `${topRank}/${position} - - - ${93 + i} ${47 + Math.floor((i + 1) / 2)}`;
       return move(fen, from, to, color);
     });
     const loops = findLoops(endingStart, moves);
-    assert.equal(loops.positions.length, positions);
-    assert.equal(loops.shuffles.length, shuffles);
+    assert.equal(loops.positions.length, positions, endingStart);
+    assert.equal(loops.shuffles.length, shuffles, endingStart);
   }
 });
 
@@ -40,7 +46,7 @@ test("loops count repeated positions in the reversible stretch regardless of cou
     move(fenAt("p1", 5), "a5", "a6"),
   ];
   const loops = findLoops(start, moves);
-  assert.deepEqual(loops.positions, [{ fen: "p1 w - - -", plies: [1, 3, 5] }]);
+  assert.deepEqual(loops.positions, [{ fen: "Rp1 w - - -", plies: [1, 3, 5] }]);
 });
 
 test("positions before the last irreversible move do not count", () => {
@@ -57,7 +63,7 @@ test("positions before the last irreversible move do not count", () => {
   assert.deepEqual(findLoops(start, moves).positions, []);
 
   moves[moves.length - 1] = move(fenAt("end", 8), "a8", "a9");
-  assert.deepEqual(findLoops(start, moves).positions, [{ fen: "p1 w - - -", plies: [1, 3, 5, 7] }]);
+  assert.deepEqual(findLoops(start, moves).positions, [{ fen: "Rp1 w - - -", plies: [1, 3, 5, 7] }]);
 });
 
 test("shuffle detection keeps sustained back-and-forth movement", () => {

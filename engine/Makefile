@@ -5,8 +5,8 @@
 
 .DEFAULT_GOAL := build
 
-SRCS = benchmark.cpp bitboard.cpp evaluate.cpp main.cpp rules.cpp codec.cpp json11.cpp \
-	misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp queenmate.cpp \
+SRCS = bareking.cpp benchmark.cpp bitboard.cpp evaluate.cpp main.cpp rules.cpp codec.cpp json11.cpp \
+	misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp \
 	search.cpp thread.cpp timeman.cpp uci.cpp ucioption.cpp
 
 # WebAssembly build

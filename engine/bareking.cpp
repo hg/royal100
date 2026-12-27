@@ -1,4 +1,4 @@
-#include "queenmate.h"
+#include "bareking.h"
 
 #include <array>
 #include <vector>
@@ -15,7 +15,7 @@ constexpr uint8_t Unknown = 255;
 
 // Reflect the strong king into the bottom left quadrant. On an even board
 // each square has a unique reflection, so a defending move keeps its index orientation.
-int index(Square king, Square queen, Square defender, bool attacking) {
+int index(Square king, Square piece, Square defender, bool attacking) {
     auto reflect = [king](Square s) {
         File file = file_of(s);
         Rank rank = rank_of(s);
@@ -24,9 +24,10 @@ int index(Square king, Square queen, Square defender, bool attacking) {
     };
     Square reflected = reflect(king);
     int kingIndex = rank_of(reflected) * HalfFiles + file_of(reflected);
-    return ((kingIndex * SQUARE_NB + reflect(queen)) * SQUARE_NB + reflect(defender)) * 2 + attacking;
+    return ((kingIndex * SQUARE_NB + reflect(piece)) * SQUARE_NB + reflect(defender)) * 2 + attacking;
 }
 
+template<PieceType Pt>
 struct MateDistances {
     std::array<uint8_t, PositionCount> plies;
 
@@ -40,16 +41,15 @@ struct MateDistances {
             {
                 Square king = make_square(file, rank);
                 Bitboard kingZone = attacks_bb<KING>(king) | king;
-                for (Square queen = SQ_A1; queen < SQ_NONE; ++queen)
+                for (Square piece = SQ_A1; piece < SQ_NONE; ++piece)
                 {
-                    if (queen == king) continue;
-                    Bitboard attacked = kingZone | attacks_bb<QUEEN>(queen, square_bb(king));
-                    for (Bitboard squares = AllSquares & ~(kingZone | queen); squares;)
+                    if (piece == king) continue;
+                    Bitboard attacked = kingZone | attacks_bb<Pt>(piece, square_bb(king));
+                    for (Bitboard squares = AllSquares & ~(kingZone | piece); squares;)
                     {
                         Square defender = pop_lsb(&squares);
-                        int key = index(king, queen, defender, false);
-                        // The queen's own square is not in her attack mask. An
-                        // unprotected queen capture is an escape to a K+K draw.
+                        int key = index(king, piece, defender, false);
+                        // An unprotected piece can be captured for a K+K draw.
                         escapes[key] = popcount(attacks_bb<KING>(defender) & ~attacked);
                         if (!escapes[key] && (attacked & defender))
                         {
@@ -75,16 +75,16 @@ struct MateDistances {
             key /= 2;
             Square defender = Square(key % SQUARE_NB);
             key /= SQUARE_NB;
-            Square queen = Square(key % SQUARE_NB);
+            Square piece = Square(key % SQUARE_NB);
             key /= SQUARE_NB;
             Square king = make_square(File(key % HalfFiles), Rank(key / HalfFiles));
 
             if (attacking)
             {
-                Bitboard from = attacks_bb<KING>(defender) & ~(attacks_bb<KING>(king) | king | queen);
+                Bitboard from = attacks_bb<KING>(defender) & ~(attacks_bb<KING>(king) | king | piece);
                 while (from)
                 {
-                    int parent = index(king, queen, pop_lsb(&from), false);
+                    int parent = index(king, piece, pop_lsb(&from), false);
                     if (plies[parent] == Unknown && --escapes[parent] == 0)
                         add(parent);
                 }
@@ -92,19 +92,21 @@ struct MateDistances {
             else
             {
                 // On the attacker's turn the defender cannot already be in check.
-                Bitboard queenFrom = attacks_bb<QUEEN>(queen, king | defender)
-                                   & ~(king | defender | attacks_bb<QUEEN>(defender, square_bb(king)));
-                while (queenFrom)
+                Bitboard pieceFrom = attacks_bb<Pt>(piece, king | defender)
+                                   & ~(king | defender | attacks_bb<Pt>(defender, square_bb(king)));
+                while (pieceFrom)
                 {
-                    int parent = index(king, pop_lsb(&queenFrom), defender, true);
+                    int parent = index(king, pop_lsb(&pieceFrom), defender, true);
                     if (plies[parent] == Unknown) add(parent);
                 }
-                Bitboard kingFrom = attacks_bb<KING>(king) & ~(attacks_bb<KING>(defender) | defender | queen);
-                if (attacks_bb<QUEEN>(queen) & defender)
-                    kingFrom &= between_bb(queen, defender);
+                Bitboard kingFrom = attacks_bb<KING>(king) & ~(attacks_bb<KING>(defender) | defender | piece);
                 while (kingFrom)
                 {
-                    int parent = index(pop_lsb(&kingFrom), queen, defender, true);
+                    Square from = pop_lsb(&kingFrom);
+                    // Test the check with the king on its old square. One king
+                    // can block a diagonal royal attack, but not a straight one.
+                    if (attacks_bb<Pt>(piece, square_bb(from)) & defender) continue;
+                    int parent = index(from, piece, defender, true);
                     if (plies[parent] == Unknown) add(parent);
                 }
             }
@@ -114,18 +116,33 @@ struct MateDistances {
 
 } // namespace
 
-bool QueenMate::covers(const Position& pos) {
-    return pos.count<QUEEN>() == 1 && pos.pieces() == pos.pieces(KING, QUEEN);
+bool BareKing::covers(const Position& pos) {
+    // With a bare defender and nonadjacent kings, the attacking king is
+    // never in check. A prince's succession rules cannot change the game.
+    return !pos.pending() && pos.count<ALL_PIECES>() == 3
+        && (pos.pieces(QUEEN) | pos.pieces(PRINCE, PRINCESS))
+        && distance(pos.square<KING>(WHITE), pos.square<KING>(BLACK)) > 1;
 }
 
-Value QueenMate::score(const Position& pos, int ply) {
-    if (!pos.pieces(QUEEN)) return VALUE_DRAW;
+Value BareKing::score(const Position& pos, int ply) {
+    Bitboard pieces = pos.pieces(QUEEN) | pos.pieces(PRINCE, PRINCESS);
+    if (!pieces) return VALUE_DRAW;
 
-    static const MateDistances table;
-    Square queen = lsb(pos.pieces(QUEEN));
-    Color strong = color_of(pos.piece_on(queen));
+    Square piece = lsb(pieces);
+    Color strong = color_of(pos.piece_on(piece));
     bool attacking = pos.side_to_move() == strong;
-    int plies = table.plies[index(pos.square<KING>(strong), queen, pos.square<KING>(~strong), attacking)];
+    int key = index(pos.square<KING>(strong), piece, pos.square<KING>(~strong), attacking);
+    int plies;
+    if (type_of(pos.piece_on(piece)) == QUEEN)
+    {
+        static const MateDistances<QUEEN> queen;
+        plies = queen.plies[key];
+    }
+    else
+    {
+        static const MateDistances<PRINCE> royal;
+        plies = royal.plies[key];
+    }
     if (plies > Rules::DrawHalfMoves - pos.rule50_count()) return VALUE_DRAW;
     return attacking ? mate_in(ply + plies) : mated_in(ply + plies);
 }

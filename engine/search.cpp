@@ -4,12 +4,12 @@
 #include <iostream>
 #include <sstream>
 
+#include "bareking.h"
 #include "evaluate.h"
 #include "misc.h"
 #include "movegen.h"
 #include "movepick.h"
 #include "position.h"
-#include "queenmate.h"
 #include "search.h"
 #include "thread.h"
 #include "timeman.h"
@@ -137,7 +137,7 @@ void MainThread::search() {
 
   Color us = rootPos.side_to_move();
   Time.init(Limits, us, rootPos.game_ply());
-  const bool queenEnding = QueenMate::covers(rootPos);
+  const bool bareKingEnding = BareKing::covers(rootPos);
 
   if (rootMoves.empty())
   {
@@ -146,14 +146,14 @@ void MainThread::search() {
       sync_line() << "info depth 0 score "
                   << UCI::value(Rules::inspect(rootPos).result == Rules::Result::Mate ? -VALUE_MATE : VALUE_DRAW);
   }
-  else if (queenEnding)
+  else if (bareKingEnding)
   {
       for (auto& rootMove : rootMoves)
       {
           StateInfo state;
           Move move = std::get<Move>(rootMove.pv.front());
           rootPos.do_move(move, state);
-          rootMove.score = -QueenMate::score(rootPos, 1);
+          rootMove.score = -BareKing::score(rootPos, 1);
           if (rootMove.score >= VALUE_MATE_IN_MAX_PLY)
           {
               // With equally fast mates, prefer the more direct king approach.
@@ -205,7 +205,7 @@ void MainThread::search() {
   if (Limits.npmsec)
       Time.availableNodes += Limits.inc[us] - Threads.nodes_searched();
 
-   Thread* bestThread = !queenEnding && completedDepth && Options["MultiPV"].as_int() == 1 && !Limits.depth
+  Thread* bestThread = !bareKingEnding && completedDepth && Options["MultiPV"].as_int() == 1 && !Limits.depth
                      ? Threads.get_best_thread() : this;
 
   bestPreviousScore = bestThread->rootMoves[0].score;

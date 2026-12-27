@@ -838,6 +838,27 @@ namespace {
         score = PieceValue[EG][pos.piece_on(slider)]
               + slider_mate_progress(slider, attackingKing, defendingKing);
     }
+    else if (strongCount == 3 && pos.count<BISHOP>(strong) == 2)
+    {
+        Bitboard bishops = pos.pieces(strong, BISHOP);
+        Square first = pop_lsb(&bishops);
+        Square second = lsb(bishops);
+        if (!opposite_colors(first, second))
+            return VALUE_DRAW;
+
+        int fileEdge = edge_distance(file_of(defendingKing));
+        int rankEdge = edge_distance(rank_of(defendingKing));
+        Bitboard covered = attacks_bb<BISHOP>(first, pos.pieces())
+                         | attacks_bb<BISHOP>(second, pos.pieces())
+                         | attacks_bb<KING>(attackingKing);
+        // Both colours of escape square can be covered, but only as the
+        // bishops and king work together to drive the defender to a corner.
+        score = 2 * BishopValueEg
+              + 100 * (8 - fileEdge - rankEdge)
+              - 40 * (distance<File>(attackingKing, defendingKing)
+                    + distance<Rank>(attackingKing, defendingKing))
+              + 20 * popcount(covered & attacks_bb<KING>(defendingKing));
+    }
     else if (strongCount == 3 && pos.count<KNIGHT>(strong) == 2)
     {
         int fileEdge = edge_distance(file_of(defendingKing));

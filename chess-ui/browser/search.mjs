@@ -35,6 +35,16 @@ export async function searches(run) {
   assert.equal((await go(block,"depth 1 searchmoves a9j9")).at(-1),"error invalid_filter");
   const interrupted = await go(block,"infinite\nstop");
   assert.ok(parseBestChoice(interrupted.at(-1)));
+
+  // Capturing the last queen leaves three pieces but still requires a coronation choice.
+  const threePieceCoronation = {startFen:"k9/55/55/55/4q5/4K5/55/55/55/s9 w - s - 0 1",capture:"e5e6"};
+  const coronation = await go(threePieceCoronation,"depth 1");
+  assert.match(coronation.at(-1), /^bestchoice (accept|decline)\b/);
+  for (const choice of ["accept","decline"]) {
+    const filtered = await go(threePieceCoronation,`depth 1 searchmoves ${choice}`);
+    assert.equal(parseBestChoice(filtered.at(-1)).choice,choice);
+  }
+
   await run("setoption name MultiPV value 2\nisready");
   const cycle = ["b1c3","b10c8","c3b1","c8b10"];
   const ordinary = await go({startFen:fens.start},"depth 2 searchmoves a2a3 b1c3",[...cycle,...cycle]);
@@ -101,6 +111,43 @@ export async function searches(run) {
   const capture = await go({startFen:looseQueen}, "depth 1", []);
   assert.match(capture.at(-2), /score cp 0\b/);
   assert.equal(capture.at(-1), "bestmove j8i9");
+
+  // Self-play game 996 shuffled for 100 plies with a prince against a bare king.
+  // Both royals have the same moves here, even with coronation rights.
+  for (const [royal, rights] of [["t", "-"], ["s", "s"]]) {
+    const start = `2${royal}7/55/55/55/55/55/55/4k5/6K3/55 w - ${rights} -`;
+    const startFen = `${start} 74 106`;
+    const line = [];
+    for (let ply = 0; ply < 26; ply++) {
+      const lines = await go({startFen}, "depth 1", line);
+      const mateIn = Math.ceil((26 - ply) / 2) * (ply % 2 ? 1 : -1);
+      assert.match(lines.at(-2), new RegExp(`score mate ${mateIn}\\b`));
+      const move = lines.at(-1).match(/^bestmove ([a-j]\d+[a-j]\d+)\b/)?.[1];
+      assert.ok(move, lines.at(-1));
+      line.push(move);
+    }
+    const mate = await go({startFen}, "depth 1", line);
+    assert.match(mate.at(-2), /score mate 0\b/);
+    assert.equal(mate.at(-1), "bestmove (none)");
+    const beyondLimit = await go({startFen: `${start} 75 106`}, "depth 1", []);
+    assert.match(beyondLimit.at(-2), /score cp 0\b/);
+  }
+
+  // Black's opposite-coloured bishops from game 54 need to drive the king
+  // out of the centre before the 50-move limit.
+  await run("ucinewgame\nisready");
+  const bishops = {startFen: "55/55/55/7b2/9k/55/9K/4b5/55/55 w - - - 0 108"};
+  const bishopLine = [];
+  for (let ply = 0; ply < 100; ply++) {
+    const lines = await go(bishops, "depth 8", bishopLine);
+    if (lines.at(-1) === "bestmove (none)") {
+      assert.match(lines.at(-2), /score mate 0\b/);
+      break;
+    }
+    bishopLine.push(lines.at(-1).split(" ")[1]);
+  }
+  assert.ok(bishopLine.length > 0 && bishopLine.length < 100 && bishopLine.length % 2 === 0,
+            bishopLine.join(" "));
 
   // The score for Black should worsen as White's passed pawn nears rank ten.
   const pawnScores = [];

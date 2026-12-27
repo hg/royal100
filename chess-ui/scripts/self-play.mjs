@@ -5,10 +5,12 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { read } from "chessgroundx/fen.js";
+import { key2pos } from "chessgroundx/util.js";
 import * as rules from "../src/game/rules.ts";
 import { defaultConfig, OpponentType } from "../src/game/types.ts";
 import { parseBestChoice, parseBestMove, parseFen } from "../src/utils/chess.ts";
-import { depth, fens } from "../src/utils/consts.ts";
+import { boardDimensions, depth, fens, pieces } from "../src/utils/consts.ts";
 import { generate960 } from "../src/utils/variants.ts";
 
 const defaultEngine = fileURLToPath(new URL("../../engine/royal100", import.meta.url));
@@ -112,10 +114,24 @@ function isShuffle(forward, back) {
   return false;
 }
 
+function hasMatingMaterial(boardFen) {
+  const nonKings = boardFen.replace(/[\d/Kk]/g, "");
+  if (/^[bn]?$/i.test(nonKings)) return false;
+  if (!/^b+$/i.test(nonKings)) return true;
+
+  // Bishops confined to one square colour cannot cover the other escapes.
+  const bishopSquareColors = new Set();
+  for (const [square, piece] of read(boardFen, boardDimensions).pieces) {
+    if (piece.role !== pieces.bishop) continue;
+    const [file, rank] = key2pos(square);
+    bishopSquareColors.add((file + rank) % 2);
+  }
+  return bishopSquareColors.size > 1;
+}
+
 export function findLoops(start, moves) {
-  const { pieces, halfMoves } = parseFen(moves.at(-1)?.fen ?? start);
-  const material = pieces.replace(/[\d/]/g, "");
-  if (material === "Kk" || material === "kK") return { positions: [], shuffles: [] };
+  const { pieces: boardFen, halfMoves } = parseFen(moves.at(-1)?.fen ?? start);
+  if (!hasMatingMaterial(boardFen)) return { positions: [], shuffles: [] };
 
   // Restrict detection to the reversible stretch leading to the result.
   const first = Math.max(0, moves.length - halfMoves);

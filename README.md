@@ -29,7 +29,7 @@ node chess-ui/scripts/self-play.mjs --depth 10 --iterations 20
 
 Use `--iterations 0` to run until Ctrl+C, or `--fen '…'` to start every game from the same Royal Chess FEN (use `55` for an empty rank). Without a FEN, the first game starts from the standard position and subsequent games use random Royal 960 positions. A fixed FEN and depth use deterministic single-threaded search.
 
-The runner skips mate, stalemate, and 50-move draws that finish with only two kings or have no detected loop. In the stretch leading to the 50-move limit, it looks for positions visited at least three times or a side moving the same piece type between two squares at least twice in each direction within 12 plies. Flagged games are saved as importable `.royal100` files in `self-play-results/`, with the matching ply numbers in the `selfPlay` field. Use `--out-dir` to save elsewhere or `--engine` to test a different native build.
+The runner saves only 50-move draws with detected loops. It skips bare kings, a lone bishop or knight against a bare king, and bishop-only endings where all bishops occupy squares of the same colour. In the stretch leading to the 50-move limit, it looks for positions visited at least three times or a side moving the same piece type between two squares at least twice in each direction within 12 plies. Flagged games are saved as importable `.royal100` files in `self-play-results/`, with the matching ply numbers in the `selfPlay` field. Use `--out-dir` to save elsewhere or `--engine` to test a different native build.
 
 ## Deploy from the desktop
 
