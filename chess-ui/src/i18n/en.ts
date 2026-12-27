@@ -194,9 +194,7 @@ export const en = {
 
   settings: {
     background: "Board background",
-    backgrounds: { brown: "Brown", gold: "Gold", wood: "Wood", metal: "Metal", blue: "Blue", green: "Green" },
     pieceSet: "Piece set",
-    pieceSets: { royal: "First", default: "Second", merida: "Third" },
     sound: "Sound",
     detailed: "Detailed",
     compact: "Compact",

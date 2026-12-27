@@ -11,10 +11,27 @@ interface Props {
   onSet: (settings: Partial<Settings>) => void;
 }
 
+const backgrounds = [
+  "olive",
+  "brown",
+  "gold",
+  "wood",
+  "metal",
+  "blue",
+  "green",
+  "spring",
+  "summer",
+  "autumn",
+  "winter",
+  "periwinkle",
+] as const;
+
+const pieceSets = ["royal", "default", "merida"] as const;
+
 export interface Settings {
   history: "compact" | "detailed";
-  background: "blue" | "brown" | "green" | "metal" | "wood" | "gold";
-  pieces: "default" | "merida" | "royal";
+  background: (typeof backgrounds)[number];
+  pieces: (typeof pieceSets)[number];
   sound: boolean;
   showSidebar: boolean;
 }
@@ -51,9 +68,6 @@ export function useSettings(): [Settings, StateSetter<Settings>] {
   return [settings, setSettings];
 }
 
-const backgrounds = ["brown", "gold", "wood", "metal", "blue", "green"] as const;
-const pieceSets = ["royal", "default", "merida"] as const;
-
 export function GameSettings({ value, onSet }: Props) {
   const { settings } = useMessages();
   return (
@@ -61,11 +75,11 @@ export function GameSettings({ value, onSet }: Props) {
       <fieldset>
         <legend>{settings.background}</legend>
         <div className={styles.previews}>
-          {backgrounds.map((type) => (
+          {backgrounds.map((type, index) => (
             <BackgroundButton
               key={type}
               type={type}
-              title={settings.backgrounds[type]}
+              label={`${settings.background} ${index + 1}`}
               selected={value.background === type}
               onSet={onSet}
             />
@@ -76,11 +90,16 @@ export function GameSettings({ value, onSet }: Props) {
       <fieldset>
         <legend>{settings.pieceSet}</legend>
         <div className={styles.previews}>
-          {pieceSets.map((pieces) => (
+          {pieceSets.map((pieces, index) => (
             <label className={`choice ${styles.preview}`} key={pieces}>
-              <input type="radio" name="pieces" checked={value.pieces === pieces} onChange={() => onSet({ pieces })} />
+              <input
+                type="radio"
+                name="pieces"
+                aria-label={`${settings.pieceSet} ${index + 1}`}
+                checked={value.pieces === pieces}
+                onChange={() => onSet({ pieces })}
+              />
               <span className={`${styles.image} ${styles[pieces]}`} aria-hidden="true" />
-              {settings.pieceSets[pieces]}
             </label>
           ))}
         </div>

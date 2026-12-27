@@ -111,6 +111,29 @@
   align-self: stretch;
 }
 
+.settingsPanel {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-block-start: 4px double var(--accent);
+  background: var(--surface);
+
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding-block-end: 0.5rem;
+    border-block-end: 1px solid var(--border);
+
+    h2 {
+      color: var(--accent);
+      font-size: 1.23rem;
+    }
+  }
+}
+
 .history {
   grid-area: history;
   display: grid;

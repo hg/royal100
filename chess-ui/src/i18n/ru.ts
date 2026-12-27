@@ -202,9 +202,7 @@ export const ru: Messages = {
 
   settings: {
     background: "Фон доски",
-    backgrounds: { brown: "Коричневый", gold: "Золото", wood: "Дерево", metal: "Металл", blue: "Синий", green: "Зелёный" },
     pieceSet: "Набор фигур",
-    pieceSets: { royal: "Первый", default: "Второй", merida: "Третий" },
     sound: "Звук",
     detailed: "Подробная запись",
     compact: "Компактная запись",

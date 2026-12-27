@@ -5,24 +5,20 @@
 
 .previews {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(4rem, 1fr));
   gap: 0.45rem;
 }
 
 .preview {
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.4rem 0.2rem;
-  font-size: 0.8rem;
-  text-align: center;
-  overflow-wrap: anywhere;
+  justify-content: center;
+  min-block-size: 0;
+  padding: 0;
 }
 
 .image {
-  inline-size: 2.55rem;
+  inline-size: 100%;
   max-inline-size: 100%;
   aspect-ratio: 1;
-  border: 1px solid var(--border);
   background-position: center;
   background-size: cover;
 }
@@ -30,9 +26,3 @@
 .default { background-image: url(../pieces/default/wK.svg); }
 .merida { background-image: url(../pieces/merida/wK.svg); }
 .royal { background-image: url(../pieces/royal/wK.svg); }
-.blue { background-image: url(../board/blue.svg); }
-.green { background-image: url(../board/green.svg); }
-.brown { background-image: url(../board/brown.svg); }
-.gold { background-image: url(../board/gold.svg); }
-.metal { background-image: url(../board/preview/metal.png); }
-.wood { background-image: url(../board/preview/wood.png); }

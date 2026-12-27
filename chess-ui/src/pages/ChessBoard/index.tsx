@@ -1,6 +1,6 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { FaChessKnight } from "react-icons/fa";
-import { FiList, FiTable } from "react-icons/fi";
+import { FiList, FiTable, FiX } from "react-icons/fi";
 import styles from "./index.module.css";
 import { GameConfig } from "../../game/game";
 import { MoveHistory } from "./MoveHistory";
@@ -11,8 +11,8 @@ import { SoundButton } from "./SoundButton";
 import { ZenButton } from "./ZenButton";
 import { SerializedState } from "../../game/state";
 import { ChessHelpButton } from "./ChessHelp/ChessHelpButton";
-import { Dialog, DialogClose } from "../../components/Dialog";
 import { useMessages } from "../../i18n";
+import { hotkeys, useHotkey } from "../../utils/hotkeys";
 import { transitionView } from "../../utils/viewTransition";
 import { formatGameResult } from "./format";
 
@@ -26,13 +26,21 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
   const messages = useMessages();
   const { appName, board, history, save, settings: labels } = messages;
   const ref = useRef<HTMLDivElement | null>(null);
-  const settingsDialog = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useSettings();
   const { game, leaveGame, saveFailed } = useGame(ref, config, state, onReturnToSetup);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
   const detailedHistory = settings.history === "detailed";
   const result = game && formatGameResult(game.state, messages);
-  const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
+  const showSettings = useCallback(() => setSettingsOpen(true), []);
+  const hideSettings = useCallback(() => setSettingsOpen(false), []);
+
+  useHotkey(
+    hotkeys.settings,
+    useCallback(() => {
+      if (settingsOpen) setSettingsOpen(false);
+    }, [settingsOpen]),
+  );
 
   const toggleSidebar = useCallback(
     () => transitionView("zen", () => {
@@ -91,10 +99,29 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
 
         {showSidebar && (
           <>
-            <aside className={styles.control} aria-label={board.controls}>
-              {game && (
+            <aside className={styles.control} aria-label={settingsOpen ? board.settings : board.controls}>
+              {game && (settingsOpen ? (
+                <section className={styles.settingsPanel} aria-labelledby="settings-title">
+                  <header>
+                    <h2 id="settings-title">{board.settings}</h2>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      title={`${messages.close} (${hotkeys.settings})`}
+                      aria-label={messages.close}
+                      onClick={hideSettings}
+                    >
+                      <FiX aria-hidden="true" />
+                    </button>
+                  </header>
+                  <GameSettings
+                    value={settings}
+                    onSet={(next) => setSettings((previous) => ({ ...previous, ...next }))}
+                  />
+                </section>
+              ) : (
                 <ControlPanel game={game} onShowSettings={showSettings} onReturnToSetup={leaveGame} />
-              )}
+              ))}
             </aside>
             <aside className={styles.history} aria-labelledby="history-title">
               <header>
@@ -125,11 +152,6 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
           </>
         )}
       </div>
-
-      <Dialog ref={settingsDialog} heading={board.settings}>
-        <GameSettings value={settings} onSet={(next) => setSettings((previous) => ({ ...previous, ...next }))} />
-        <DialogClose />
-      </Dialog>
     </main>
   );
 }

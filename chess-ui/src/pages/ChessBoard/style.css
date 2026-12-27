@@ -13,28 +13,101 @@
   height: 100%;
 }
 
-.blue > .cg-wrap cg-board {
-  background-image: url(./board/blue.svg);
+.olive {
+  --board-light: #f6f3de;
+  --board-dark: #8b9a4c;
 }
 
-.green > .cg-wrap cg-board {
-  background-image: url(./board/green.svg);
+.blue {
+  --board-light: #fcfcc3;
+  --board-dark: #79aac8;
 }
 
-.brown > .cg-wrap cg-board {
-  background-image: url(./board/brown.svg);
+.green {
+  --board-light: #fcfcc3;
+  --board-dark: #2abd36;
 }
 
-.gold > .cg-wrap cg-board {
-  background-image: url(./board/gold.svg);
+.brown {
+  --board-light: #fff;
+  --board-dark: #8a372a;
+  --board-line: rgb(43 42 41 / 85%);
 }
 
-.metal > .cg-wrap cg-board {
-  background-image: url(./board/metal.avif);
+.gold {
+  --board-light: #fff;
+  --board-dark: #cf996c;
+  --board-line: rgb(43 42 41 / 85%);
 }
 
-.wood > .cg-wrap cg-board {
-  background-image: url(./board/wood.avif);
+.spring {
+  --board-light: #fbf4e9;
+  --board-dark: #d9a1ae;
+}
+
+.summer {
+  --board-light: #fff4c2;
+  --board-dark: #2b8f9e;
+}
+
+.autumn {
+  --board-light: #f8e6c9;
+  --board-dark: #a94f2d;
+}
+
+.winter {
+  --board-light: #eef5fb;
+  --board-dark: #5c82a6;
+}
+
+.periwinkle {
+  --board-light: #eef1ff;
+  --board-dark: #7f87d6;
+}
+
+.metal {
+  --board-light: #b8b8b8;
+  --board-dark: #777777;
+}
+
+.wood {
+  --board-light: #c2a26d;
+  --board-dark: #875a36;
+}
+
+.board-preview {
+  position: relative;
+}
+
+:is(.cg-wrap cg-board, .board-preview) {
+  isolation: isolate;
+  background-color: var(--board-light);
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--board-dark);
+    mask-image: url(./board/checker.svg);
+    mask-position: 0 0;
+    mask-size: 20% 20%;
+    mask-repeat: repeat;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      linear-gradient(90deg, var(--board-line, rgb(43 42 41 / 25%)) 0 1.6%, transparent 1.6%),
+      linear-gradient(var(--board-line, rgb(43 42 41 / 25%)) 0 1.6%, transparent 1.6%);
+    background-size: 10% 10%;
+    box-shadow: inset 0 0 0 1px #2b2a29;
+  }
 }
 
 cg-container {

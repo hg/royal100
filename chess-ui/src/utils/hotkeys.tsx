@@ -42,7 +42,7 @@ function useCreateContext(): HotkeyContext {
         event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
         document.querySelector("dialog:modal") ||
         (target instanceof HTMLElement &&
-          (target.isContentEditable || target.matches("input, select, textarea")))
+          (target.isContentEditable || target.matches('input:not([type="radio"]), select, textarea')))
       ) {
         return;
       }
