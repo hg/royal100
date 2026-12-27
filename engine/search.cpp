@@ -96,7 +96,7 @@ namespace {
             pos.undo_move(m);
         }
         if (Root)
-            sync_cout << UCI::move(m) << ": " << cnt << sync_endl;
+            sync_line() << UCI::move(m) << ": " << cnt;
     }
     return nodes;
   }
@@ -132,7 +132,7 @@ void MainThread::search() {
   if (Limits.perft)
   {
       nodes = perft<true>(rootPos, Limits.perft);
-      sync_cout << "\nNodes searched: " << nodes << "\n" << sync_endl;
+      sync_line() << "\nNodes searched: " << nodes << "\n";
       return;
   }
 
@@ -144,9 +144,8 @@ void MainThread::search() {
   {
       rootMoves.emplace_back(MOVE_NONE);
 
-      sync_cout << "info depth 0 score "
-                << UCI::value(Rules::inspect(rootPos).result == Rules::Result::Mate ? -VALUE_MATE : VALUE_DRAW)
-                << sync_endl;
+      sync_line() << "info depth 0 score "
+                  << UCI::value(Rules::inspect(rootPos).result == Rules::Result::Mate ? -VALUE_MATE : VALUE_DRAW);
   }
   else if (queenEnding)
   {
@@ -170,7 +169,7 @@ void MainThread::search() {
           return a.score != b.score ? a.score > b.score : a.tbRank > b.tbRank;
       });
       completedDepth = 1;
-      sync_cout << UCI::pv(rootPos, 1, -VALUE_INFINITE, VALUE_INFINITE) << sync_endl;
+      sync_line() << UCI::pv(rootPos, 1, -VALUE_INFINITE, VALUE_INFINITE);
   }
   else
   {
@@ -198,8 +197,8 @@ void MainThread::search() {
   // the main thread's completed depth and final aggregate counters separately.
   if (Limits.movetime) {
       auto elapsed = std::max<TimePoint>(Time.elapsed(), 1);
-      sync_cout << "info string completed " << completedDepth << " nodes "
-                << Threads.nodes_searched() << " ms " << elapsed << sync_endl;
+      sync_line() << "info string completed " << completedDepth << " nodes "
+                  << Threads.nodes_searched() << " ms " << elapsed;
   }
 
   // When playing in 'nodes as time' mode, subtract the searched nodes from
@@ -214,16 +213,17 @@ void MainThread::search() {
 
   // Send again PV info if we have a new best thread
   if (bestThread != this)
-      sync_cout << UCI::pv(bestThread->rootPos, bestThread->completedDepth, -VALUE_INFINITE, VALUE_INFINITE) << sync_endl;
+      sync_line() << UCI::pv(bestThread->rootPos, bestThread->completedDepth, -VALUE_INFINITE, VALUE_INFINITE);
 
   const auto& line = bestThread->rootMoves.front().pv;
   bool choice = std::holds_alternative<Rules::Choice>(line.front());
-  sync_cout << (choice ? "bestchoice " : "bestmove ")
-            << (line.front() == Rules::Action(MOVE_NONE) ? "(none)" : Rules::notation(line.front()));
-  if (line.size() > 1 && std::holds_alternative<Move>(line[1]))
-      std::cout << (choice ? " reply " : " ponder ") << Rules::notation(line[1]);
-
-  std::cout << sync_endl;
+  {
+      SyncLine out;
+      out << (choice ? "bestchoice " : "bestmove ")
+          << (line.front() == Rules::Action(MOVE_NONE) ? "(none)" : Rules::notation(line.front()));
+      if (line.size() > 1 && std::holds_alternative<Move>(line[1]))
+          out << (choice ? " reply " : " ponder ") << Rules::notation(line[1]);
+  }
 }
 
 
@@ -346,7 +346,7 @@ void Thread::search() {
                   && multiPV == 1
                   && (bestValue <= alpha || bestValue >= beta)
                   && Time.elapsed() > 3000)
-                  sync_cout << UCI::pv(rootPos, rootDepth, alpha, beta) << sync_endl;
+                  sync_line() << UCI::pv(rootPos, rootDepth, alpha, beta);
 
               // In case of failing low/high increase aspiration window and
               // re-search, otherwise exit the loop.
@@ -380,7 +380,7 @@ void Thread::search() {
 
           if (    mainThread
               && (Threads.stop || pvIdx + 1 == multiPV || Time.elapsed() > 3000))
-              sync_cout << UCI::pv(rootPos, rootDepth, alpha, beta) << sync_endl;
+              sync_line() << UCI::pv(rootPos, rootDepth, alpha, beta);
       }
 
       if (!Threads.stop)
@@ -659,9 +659,9 @@ moves_loop: // When in check, search starts from here
 
       if (rootNode && (thisThread == Threads.main()) && Time.elapsed() > 3000
                    && (Time.elapsed() % 8 == 1))
-          sync_cout << "info depth " << depth
-                    << " currmove " << UCI::move(move)
-                    << " currmovenumber " << moveCount + thisThread->pvIdx << sync_endl;
+          sync_line() << "info depth " << depth
+                      << " currmove " << UCI::move(move)
+                      << " currmovenumber " << moveCount + thisThread->pvIdx;
       if (PvNode)
           (ss+1)->pv = nullptr;
 

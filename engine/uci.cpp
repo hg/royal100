@@ -55,7 +55,7 @@ namespace {
 
     if (!fen.empty() && fen.back() == ' ') fen.pop_back();
     if (!Rules::valid_fen(fen)) {
-        sync_cout << "error invalid_position" << sync_endl;
+        sync_line() << "error invalid_position";
         return;
     }
     StateListPtr candidate(new std::deque<StateInfo>(1));
@@ -67,7 +67,7 @@ namespace {
     {
         if (!is_ok(m = UCI::to_move(trial, token)))
         {
-            sync_cout << "error illegal_action" << sync_endl;
+            sync_line() << "error illegal_action";
             return;
         }
 
@@ -99,7 +99,7 @@ namespace {
     if (Options.count(name))
         Options[name] = value;
     else
-        sync_cout << "No such option: " << name << sync_endl;
+        sync_line() << "No such option: " << name;
   }
 
 
@@ -125,7 +125,7 @@ namespace {
                     if (Rules::notation(action) == token)
                         limits.searchmoves.push_back(action);
             if (limits.searchmoves.empty()) {
-                sync_cout << "error invalid_filter" << sync_endl;
+                sync_line() << "error invalid_filter";
                 return;
             }
         }
@@ -180,7 +180,7 @@ namespace {
                nodes += Threads.nodes_searched();
             }
             else
-               sync_cout << "\n" << Eval::trace(pos) << sync_endl;
+               sync_line() << "\n" << Eval::trace(pos);
         }
         else if (token == "setoption")  setoption(is);
         else if (token == "position")   position(pos, is, states);
@@ -207,7 +207,7 @@ void print_checkers(const Position &pos) {
       reply += " ";
   }
 
-  sync_cout << reply << sync_endl;
+  sync_line() << reply;
 }
 
 void print_valid_moves(const Position &pos) {
@@ -216,7 +216,7 @@ void print_valid_moves(const Position &pos) {
 
     auto result = Rules::adjudicate(pos, moves.size());
     if (result == Rules::Result::InsufficientMaterial) {
-        sync_cout << reply << "insufficient_material" << sync_endl;
+        sync_line() << reply << "insufficient_material";
         return;
     }
     // An empty list is a stalemate unless the engine identifies a mate.
@@ -228,7 +228,7 @@ void print_valid_moves(const Position &pos) {
         reply += " ";
     }
 
-    sync_cout << reply << sync_endl;
+    sync_line() << reply;
 }
 
 void handle_command(string& token, const string& cmd, StateListPtr& states,
@@ -250,35 +250,35 @@ void handle_command(string& token, const string& cmd, StateListPtr& states,
           Threads.main()->ponder = false; // Switch to normal search
 
       else if (token == "uci")
-          sync_cout << "id name " << engine_info(true)
-                    << "\n"       << Options
-                    << "\nuciok"  << sync_endl;
+          sync_line() << "id name " << engine_info(true)
+                      << "\n"       << Options
+                      << "\nuciok";
 
       else if (token == "setoption")  setoption(is);
       else if (token == "go")         go(pos, is, states);
       else if (token == "position")   position(pos, is, states);
       else if (token == "ucinewgame") Search::clear();
-      else if (token == "isready")    sync_cout << "readyok" << sync_endl;
+      else if (token == "isready")    sync_line() << "readyok";
       else if (token == "rules") {
           string line;
           getline(is, line);
           auto reply = Rules::request(line, &pos, &states);
-          sync_cout << "rules: " << reply << sync_endl;
+          sync_line() << "rules: " << reply;
       }
 
       else if (token == "valid_moves") print_valid_moves(pos);
       else if (token == "checkers")    print_checkers(pos);
-      else if (token == "fen")         sync_cout << "fen: " << pos.fen() << sync_endl;
+      else if (token == "fen")         sync_line() << "fen: " << pos.fen();
 
       // Additional custom non-UCI commands, mainly for debugging.
       // Do not use these commands during a search!
       else if (token == "flip")     pos.flip();
       else if (token == "bench")    bench(pos, is, states);
-      else if (token == "d")        sync_cout << pos << sync_endl;
-      else if (token == "eval")     sync_cout << Eval::trace(pos) << sync_endl;
-      else if (token == "compiler") sync_cout << compiler_info() << sync_endl;
+      else if (token == "d")        sync_line() << pos;
+      else if (token == "eval")     sync_line() << Eval::trace(pos);
+      else if (token == "compiler") sync_line() << compiler_info();
       else
-          sync_cout << "Unknown command: " << cmd << sync_endl;
+          sync_line() << "Unknown command: " << cmd;
 }
 
 /// UCI::loop() waits for a command from stdin, parses it and calls the appropriate

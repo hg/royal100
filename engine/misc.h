@@ -4,6 +4,7 @@
 #include <cassert>
 #include <chrono>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -35,11 +36,30 @@ private:
 };
 
 
-enum SyncCout { IO_LOCK, IO_UNLOCK };
-std::ostream& operator<<(std::ostream&, SyncCout);
+/// Builds an output line outside the stream lock and emits it atomically,
+/// including the trailing newline, when the temporary goes out of scope.
+class SyncLine {
+  std::ostringstream ss;
 
-#define sync_cout std::cout << IO_LOCK
-#define sync_endl std::endl << IO_UNLOCK
+public:
+  SyncLine() = default;
+  SyncLine(const SyncLine&) = delete;
+  SyncLine& operator=(const SyncLine&) = delete;
+  ~SyncLine();
+
+  template<typename T>
+  SyncLine& operator<<(const T& value) {
+    ss << value;
+    return *this;
+  }
+
+  SyncLine& operator<<(std::ostream& (*manip)(std::ostream&)) {
+    ss << manip;
+    return *this;
+  }
+};
+
+inline SyncLine sync_line() { return {}; }
 
 namespace Utility {
 

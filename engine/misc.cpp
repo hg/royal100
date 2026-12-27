@@ -1,5 +1,6 @@
 #include <iomanip>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 
 #include "misc.h"
@@ -136,17 +137,11 @@ void dbg_print() {
 /// Used to serialize access to std::cout to avoid multiple threads writing at
 /// the same time.
 
-std::ostream& operator<<(std::ostream& os, SyncCout sc) {
+SyncLine::~SyncLine() {
 
   static std::mutex m;
-
-  if (sc == IO_LOCK)
-      m.lock();
-
-  if (sc == IO_UNLOCK)
-      m.unlock();
-
-  return os;
+  std::lock_guard<std::mutex> lock(m);
+  std::cout << ss.str() << std::endl;
 }
 
 
