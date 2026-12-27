@@ -1,8 +1,10 @@
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstring> // For std::memset, std::memcmp
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 
 #include "bitboard.h"
 #include "misc.h"
@@ -13,21 +15,66 @@
 
 using std::string;
 
-namespace Zobrist {
-
-  Key psq[PIECE_NB][SQUARE_NB];
-  Key enpassant[SQUARE_NB], enpassantFar[SQUARE_NB];
-  Key castling[CASTLING_RIGHT_NB];
-  Key side, noPawns, pending, rights[COLOR_NB];
-}
-
 namespace {
 
-const string PieceToChar(" PNBRSQTK        pnbrsqtk");
+constexpr std::string_view PieceToChar(" PNBRSQTK        pnbrsqtk");
 
 constexpr Piece Pieces[] = { W_PAWN, W_KNIGHT, W_BISHOP, W_ROOK, W_PRINCESS, W_QUEEN, W_PRINCE, W_KING,
                              B_PAWN, B_KNIGHT, B_BISHOP, B_ROOK, B_PRINCESS, B_QUEEN, B_PRINCE, B_KING };
 } // namespace
+
+namespace Zobrist {
+
+namespace {
+
+struct Tables {
+  std::array<std::array<Key, SQUARE_NB>, PIECE_NB> psq{};
+  std::array<Key, SQUARE_NB> enpassant{}, enpassantFar{};
+  std::array<Key, CASTLING_RIGHT_NB> castling{};
+  Key side{}, noPawns{}, pending{};
+  std::array<Key, COLOR_NB> rights{};
+};
+
+consteval Tables make_tables() {
+
+  Tables z{};
+  PRNG rng(1070372);
+
+  for (Piece pc : Pieces)
+      for (Square s = SQ_A1; s <= SQ_J10; ++s)
+          z.psq[pc][s] = rng.rand<Key>();
+
+  for (Square s = SQ_A1; s <= SQ_J10; ++s)
+      z.enpassant[s] = rng.rand<Key>();
+
+  for (int cr = NO_CASTLING; cr <= ANY_CASTLING; ++cr)
+  {
+      z.castling[cr] = 0;
+      Bitboard b = cr;
+      while (b)
+      {
+          Key k = z.castling[Bitboard(1) << pop_lsb(&b)];
+          z.castling[cr] ^= k ? k : rng.rand<Key>();
+      }
+  }
+
+  z.side = rng.rand<Key>();
+  z.noPawns = rng.rand<Key>();
+  z.pending = rng.rand<Key>();
+  for (Color c : {WHITE, BLACK})
+      z.rights[c] = rng.rand<Key>();
+
+  for (Square s = SQ_A1; s <= SQ_J10; ++s)
+      z.enpassantFar[s] = rng.rand<Key>();
+
+  return z;
+}
+
+} // namespace
+
+constexpr Tables tables = make_tables();
+
+} // namespace Zobrist
 
 
 /// operator<<(Position) returns an ASCII representation of the position
@@ -55,41 +102,6 @@ std::ostream& operator<<(std::ostream& os, const Position& pos) {
   os << std::endl;
 
   return os;
-}
-
-
-/// Position::init() initializes at startup the various arrays used to compute hash keys
-
-void Position::init() {
-
-  PRNG rng(1070372);
-
-  for (Piece pc : Pieces)
-      for (Square s = SQ_A1; s <= SQ_J10; ++s)
-          Zobrist::psq[pc][s] = rng.rand<Key>();
-
-  for (Square s = SQ_A1; s <= SQ_J10; ++s)
-      Zobrist::enpassant[s] = rng.rand<Key>();
-
-  for (int cr = NO_CASTLING; cr <= ANY_CASTLING; ++cr)
-  {
-      Zobrist::castling[cr] = 0;
-      Bitboard b = cr;
-      while (b)
-      {
-          Key k = Zobrist::castling[Bitboard(1) << pop_lsb(&b)];
-          Zobrist::castling[cr] ^= k ? k : rng.rand<Key>();
-      }
-  }
-
-  Zobrist::side = rng.rand<Key>();
-  Zobrist::noPawns = rng.rand<Key>();
-  Zobrist::pending = rng.rand<Key>();
-  for (Color c : {WHITE, BLACK})
-      Zobrist::rights[c] = rng.rand<Key>();
-
-  for (Square s = SQ_A1; s <= SQ_J10; ++s)
-      Zobrist::enpassantFar[s] = rng.rand<Key>();
 }
 
 
@@ -288,7 +300,7 @@ void Position::set_check_info(StateInfo* si) const {
 void Position::set_state(StateInfo* si) const {
 
   si->key = si->materialKey = 0;
-  si->pawnKey = Zobrist::noPawns;
+  si->pawnKey = Zobrist::tables.noPawns;
   si->nonPawnMaterial[WHITE] = si->nonPawnMaterial[BLACK] = VALUE_ZERO;
 
   //if(!pieces(sideToMove, PRINCE))
@@ -300,10 +312,10 @@ void Position::set_state(StateInfo* si) const {
   {
       Square s = pop_lsb(&b);
       Piece pc = piece_on(s);
-      si->key ^= Zobrist::psq[pc][s];
+      si->key ^= Zobrist::tables.psq[pc][s];
 
       if (type_of(pc) == PAWN)
-          si->pawnKey ^= Zobrist::psq[pc][s];
+          si->pawnKey ^= Zobrist::tables.psq[pc][s];
 
       else if (type_of(pc) != KING)
           si->nonPawnMaterial[color_of(pc)] += PieceValue[MG][pc];
@@ -315,16 +327,16 @@ void Position::set_state(StateInfo* si) const {
   si->key ^= si->epKey;
 
   if (sideToMove == BLACK)
-      si->key ^= Zobrist::side;
+      si->key ^= Zobrist::tables.side;
 
-  si->key ^= Zobrist::castling[si->castlingRights];
-  if (si->pending) si->key ^= Zobrist::pending;
+  si->key ^= Zobrist::tables.castling[si->castlingRights];
+  if (si->pending) si->key ^= Zobrist::tables.pending;
   for (Color c : {WHITE, BLACK})
-      if (si->princessRights[c]) si->key ^= Zobrist::rights[c];
+      if (si->princessRights[c]) si->key ^= Zobrist::tables.rights[c];
 
   for (Piece pc : Pieces)
       for (int cnt = 0; cnt < pieceCount[pc]; ++cnt)
-          si->materialKey ^= Zobrist::psq[pc][cnt];
+          si->materialKey ^= Zobrist::tables.psq[pc][cnt];
 }
 
 
@@ -557,8 +569,8 @@ Key Position::en_passant_key(Move push, Bitboard checkers) const {
       while (pawns)
           if (legal_en_passant(pop_lsb(&pawns), to, captured))
           {
-              key ^= to == captured + pawn_push(sideToMove) ? Zobrist::enpassant[captured]
-                                                            : Zobrist::enpassantFar[captured];
+              key ^= to == captured + pawn_push(sideToMove) ? Zobrist::tables.enpassant[captured]
+                                                            : Zobrist::tables.enpassantFar[captured];
               break;
           }
   }
@@ -848,7 +860,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   bool somethingBAD = false;
   thisThread->nodes.fetch_add(1, std::memory_order_relaxed);
-  Key k = st->key ^ Zobrist::side;
+  Key k = st->key ^ Zobrist::tables.side;
 
   // Seed the new StateInfo with a proper copy so incrementally updated fields
   // carry over regardless of struct layout. Fields that are recalculated from
@@ -882,7 +894,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       Square rfrom, rto;
       do_castling<true>(us, from, to, rfrom, rto);
 
-      k ^= Zobrist::psq[captured][rfrom] ^ Zobrist::psq[captured][rto];
+      k ^= Zobrist::tables.psq[captured][rfrom] ^ Zobrist::tables.psq[captured][rto];
       captured = NO_PIECE;
   }
 
@@ -908,7 +920,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
               assert(piece_on(capsq) == make_piece(them, PAWN));
           }
 
-          st->pawnKey ^= Zobrist::psq[captured][capsq];
+          st->pawnKey ^= Zobrist::tables.psq[captured][capsq];
       }
       else if (type_of(captured) == KING)
       {
@@ -927,9 +939,9 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           put_piece(newking, princeSquare);
 
           // Update hash keys
-          k ^= Zobrist::psq[oldPrince][princeSquare] ^ Zobrist::psq[newking][princeSquare];
-          st->materialKey ^=  Zobrist::psq[newking][1]
-                            ^ Zobrist::psq[oldPrince][0];
+          k ^= Zobrist::tables.psq[oldPrince][princeSquare] ^ Zobrist::tables.psq[newking][princeSquare];
+          st->materialKey ^=  Zobrist::tables.psq[newking][1]
+                            ^ Zobrist::tables.psq[oldPrince][0];
 
           // Update material
           st->nonPawnMaterial[~us] -= PieceValue[MG][PRINCE];
@@ -951,8 +963,8 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           board[capsq] = NO_PIECE;
 
       // Update material hash key and prefetch access to materialTable
-      k ^= Zobrist::psq[captured][capsq];
-      st->materialKey ^= Zobrist::psq[captured][pieceCount[captured]];
+      k ^= Zobrist::tables.psq[captured][capsq];
+      st->materialKey ^= Zobrist::tables.psq[captured][pieceCount[captured]];
       //prefetch(thisThread->materialTable[st->materialKey]);
 
       // Reset rule 50 counter
@@ -960,7 +972,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   }
 
   // Update hash key
-  k ^= Zobrist::psq[pc][from] ^ Zobrist::psq[pc][to];
+  k ^= Zobrist::tables.psq[pc][from] ^ Zobrist::tables.psq[pc][to];
 
   // Expire the previous en passant opportunity.
   k ^= st->previous->epKey;
@@ -974,7 +986,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   if (st->castlingRights && (castlingRightsMask[from] | castlingRightsMask[to]))
   {
       int cr = castlingRightsMask[from] | castlingRightsMask[to];
-      k ^= Zobrist::castling[st->castlingRights & cr];
+      k ^= Zobrist::tables.castling[st->castlingRights & cr];
       st->castlingRights &= ~cr;
   }
 
@@ -1000,10 +1012,10 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           put_piece(promotion, to);
 
           // Update hash keys
-          k ^= Zobrist::psq[pc][to] ^ Zobrist::psq[promotion][to];
-          st->pawnKey ^= Zobrist::psq[pc][to];
-          st->materialKey ^=  Zobrist::psq[promotion][pieceCount[promotion]-1]
-                            ^ Zobrist::psq[pc][pieceCount[pc]];
+          k ^= Zobrist::tables.psq[pc][to] ^ Zobrist::tables.psq[promotion][to];
+          st->pawnKey ^= Zobrist::tables.psq[pc][to];
+          st->materialKey ^=  Zobrist::tables.psq[promotion][pieceCount[promotion]-1]
+                            ^ Zobrist::tables.psq[pc][pieceCount[pc]];
 
           // Update material
           st->nonPawnMaterial[us] += PieceValue[MG][promotion];
@@ -1018,7 +1030,7 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       //}
 
       // Update pawn hash key
-      st->pawnKey ^= Zobrist::psq[pc][from] ^ Zobrist::psq[pc][to];
+      st->pawnKey ^= Zobrist::tables.psq[pc][from] ^ Zobrist::tables.psq[pc][to];
 
       // Reset rule 50 draw counter
       st->rule50 = 0;
@@ -1029,10 +1041,10 @@ bool Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   if (type_of(captured) == PRINCESS && st->princessRights[them])
   {
       st->princessRights[them] = false;
-      k ^= Zobrist::rights[them];
+      k ^= Zobrist::tables.rights[them];
   }
   st->pending = type_of(captured) == QUEEN && st->princessRights[them] && pieces(them, PRINCESS);
-  if (st->pending) k ^= Zobrist::pending;
+  if (st->pending) k ^= Zobrist::tables.pending;
 
   // Calculate checkers bitboard (if move gives check)
   // Extra careful here, as a PRINCE promotes to a KING and reverts
@@ -1213,12 +1225,12 @@ Key Position::key_after(Move m) const {
   Square to = to_sq(m);
   Piece pc = piece_on(from);
   Piece captured = piece_on(to);
-  Key k = st->key ^ Zobrist::side;
+  Key k = st->key ^ Zobrist::tables.side;
 
   if (captured)
-      k ^= Zobrist::psq[captured][to];
+      k ^= Zobrist::tables.psq[captured][to];
 
-  return k ^ Zobrist::psq[pc][to] ^ Zobrist::psq[pc][from];
+  return k ^ Zobrist::tables.psq[pc][to] ^ Zobrist::tables.psq[pc][from];
 }
 
 

@@ -1,6 +1,7 @@
 #ifndef POSITION_H_INCLUDED
 #define POSITION_H_INCLUDED
 
+#include <array>
 #include <cassert>
 #include <deque>
 #include <memory> // For std::unique_ptr
@@ -55,8 +56,6 @@ class Thread;
 
 class Position {
 public:
-  static void init();
-
   Position() = default;
   Position(const Position&) = delete;
   Position& operator=(const Position&) = delete;
@@ -182,7 +181,8 @@ private:
 };
 
 namespace PSQT {
-  extern Score psq[PIECE_NB][SQUARE_NB];
+  using Table = std::array<std::array<Score, SQUARE_NB>, PIECE_NB>;
+  extern const Table psq;
 }
 
 extern std::ostream& operator<<(std::ostream& os, const Position& pos);

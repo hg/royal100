@@ -11,16 +11,9 @@
 #include "thread.h"
 #include "uci.h"
 
-namespace PSQT {
-  void init();
-}
-
 int main(int argc, char* argv[]) {
 
   UCI::init(Options);
-  PSQT::init();
-  Bitboards::init();
-  Position::init();
   Threads.set(size_t(Options["Threads"].as_double()));
   Search::clear(); // After threads are up
 

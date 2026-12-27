@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <array>
 
 #include "types.h"
 #include "bitboard.h"
+#include "position.h"
 
 namespace PSQT {
 
@@ -115,13 +117,14 @@ constexpr Score PBonus[RANK_NB][FILE_NB] =
 
 #undef S
 
-Score psq[PIECE_NB][SQUARE_NB];
+namespace {
 
+// The white halves of the tables are copied from Bonus[] and PBonus[], adding the
+// piece value; the black halves are initialized by flipping and changing the sign
+// of the white scores.
+consteval Table make_psq() {
 
-// PSQT::init() initializes piece-square tables: the white halves of the tables are
-// copied from Bonus[] and PBonus[], adding the piece value, then the black halves of
-// the tables are initialized by flipping and changing the sign of the white scores.
-void init() {
+  Table table{};
 
   for (Piece pc : {W_PAWN, W_KNIGHT, W_BISHOP, W_ROOK, W_PRINCESS, W_QUEEN, W_PRINCE, W_KING})
   {
@@ -130,11 +133,17 @@ void init() {
       for (Square s = SQ_A1; s <= SQ_J10; ++s)
       {
           File f = File(edge_distance(file_of(s)));
-          psq[ pc][s] = score + (type_of(pc) == PAWN ? PBonus[rank_of(s)][file_of(s)]
-                                                     : Bonus[pc][rank_of(s)][f]);
-          psq[~pc][flip_rank(s)] = -psq[pc][s];
+          table[pc][s] = score + (type_of(pc) == PAWN ? PBonus[rank_of(s)][file_of(s)]
+                                                       : Bonus[pc][rank_of(s)][f]);
+          table[~pc][flip_rank(s)] = -table[pc][s];
       }
   }
+
+  return table;
 }
+
+} // namespace
+
+constexpr Table psq = make_psq();
 
 } // namespace PSQT
