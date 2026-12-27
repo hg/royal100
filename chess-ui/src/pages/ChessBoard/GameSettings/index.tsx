@@ -19,6 +19,7 @@ export interface Settings {
   showSidebar: boolean;
   boardMargin: number;
   pieceScale: number;
+  boardMode: "2d" | "3d";
 }
 
 const defaultSettings: Settings = {
@@ -29,6 +30,7 @@ const defaultSettings: Settings = {
   showSidebar: true,
   boardMargin: 8,
   pieceScale: 9,
+  boardMode: "2d",
 };
 
 export function useSettings(): [Settings, StateSetter<Settings>] {
@@ -65,10 +67,29 @@ export function useSettings(): [Settings, StateSetter<Settings>] {
 const backgrounds = ["brown", "gold", "wood", "metal", "blue", "green"] as const;
 const pieceSets = ["royal", "default", "merida"] as const;
 
+const boardModes = ["2d", "3d"] as const;
+
 export function GameSettings({ value, onSet }: Props) {
   const { settings, history } = useMessages();
   return (
     <div className={styles.settings}>
+      <fieldset>
+        <legend>{settings.boardType}</legend>
+        <div className={styles.modes}>
+          {boardModes.map((mode) => (
+            <label className="choice" key={mode}>
+              <input
+                type="radio"
+                name="boardMode"
+                checked={value.boardMode === mode}
+                onChange={() => onSet({ boardMode: mode })}
+              />
+              {mode === "2d" ? settings.twoD : settings.threeD}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <fieldset>
         <legend>{settings.background}</legend>
         <div className={styles.previews}>
@@ -96,7 +117,7 @@ export function GameSettings({ value, onSet }: Props) {
         />
       </div>
 
-      <fieldset>
+      <fieldset disabled={value.boardMode === "3d"}>
         <legend>{settings.pieceSet}</legend>
         <div className={styles.previews}>
           {pieceSets.map((pieces) => (
@@ -114,6 +135,7 @@ export function GameSettings({ value, onSet }: Props) {
         <input
           id="piece-size"
           type="range"
+          disabled={value.boardMode === "3d"}
           min={6}
           max={11}
           step={0.1}

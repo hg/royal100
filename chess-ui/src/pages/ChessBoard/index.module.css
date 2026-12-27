@@ -100,10 +100,64 @@
   > :global(.cg-wrap) {
     outline: 1px solid var(--inlay);
   }
+
+  &.board3d {
+    --board-gutter: clamp(0.35rem, 1.2cqi, 0.6rem);
+    padding: var(--board-gutter);
+
+    > :global(.cg-wrap) {
+      outline: none;
+    }
+  }
 }
 
 :global(:root:active-view-transition-type(zen)) .board {
   view-transition-name: chess-board;
+}
+
+/* In 3D mode the WebGL canvas fills the whole viewport behind the UI; the
+   topbar and side panels float above it and are zoomed/panned by pointer. */
+.stage3d {
+  > *:not(dialog) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .boardWrap {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    display: block;
+    /* The layout overlay disables pointer events; the canvas layer opts back in. */
+    pointer-events: auto;
+  }
+
+  .board {
+    inline-size: 100%;
+    block-size: 100%;
+    aspect-ratio: auto;
+    padding: 0;
+    border: 0;
+    outline: none;
+    box-shadow: none;
+    background: radial-gradient(120% 90% at 50% 35%, #4a3421 0%, #2b1d12 55%, #1a110a 100%);
+  }
+
+  .layout {
+    pointer-events: none;
+  }
+
+  .topbar,
+  :global(.notice) {
+    z-index: 2;
+  }
+
+  .control,
+  .history {
+    position: relative;
+    z-index: 2;
+    pointer-events: auto;
+  }
 }
 
 .control {

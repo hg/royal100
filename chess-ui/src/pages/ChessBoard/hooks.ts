@@ -1,6 +1,5 @@
 import { Game, GameConfig } from "../../game/game";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import type { RefObject } from "react";
 import { notify } from "../../utils/notices";
 import { confirmDialog } from "../../utils/dialogs";
 import { getMessages } from "../../i18n";
@@ -10,10 +9,8 @@ import { onGameStateChanged } from "./endgame";
 import { Engine, offlineWorker } from "../../game/engine";
 import { choosePromotion, confirmPrincessPromotion } from "./promotionDialog";
 import { numCpus } from "../../utils/system";
-import { attachBoard } from "./board";
 
 export function useGame(
-  board: RefObject<HTMLDivElement | null>,
   config: GameConfig,
   state: SerializedState | undefined,
   onReturnToSetup: () => void
@@ -25,18 +22,10 @@ export function useGame(
   const leaveGame = useCallback(() => exitGame.current(), []);
 
   useEffect(() => {
-    if (!board.current) {
-      return;
-    }
-
     const game = new Game({
       createEngine: (clocks) => new Engine(clocks, offlineWorker, numCpus()),
       choosePromotion,
       confirmPrincessPromotion,
-    });
-    const detach = attachBoard(board.current, game, (error) => {
-      console.error(error);
-      notify(({ board }) => board.moveFailed, { kind: "error" });
     });
     const session = new AbortController();
     const writeSave = createSavedGameWriter();
@@ -135,10 +124,9 @@ export function useGame(
       window.removeEventListener("offline-exit", leaveGame);
       exitGame.current = onReturnToSetup;
       unsubscribe();
-      detach();
       game.dispose();
     };
-  }, [board, config, state, onReturnToSetup]);
+  }, [config, state, onReturnToSetup]);
 
   return { game, leaveGame, saveFailed };
 }

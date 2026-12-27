@@ -193,6 +193,10 @@ export const en = {
   },
 
   settings: {
+    boardType: "Board type",
+    twoD: "2D",
+    threeD: "3D",
+    threeDBoard: "3D board",
     background: "Board background",
     backgrounds: { brown: "Brown", gold: "Gold", wood: "Wood", metal: "Metal", blue: "Blue", green: "Green" },
     boardSize: "Board size",

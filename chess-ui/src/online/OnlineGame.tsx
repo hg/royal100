@@ -7,7 +7,8 @@ import {confirmDialog} from "../utils/dialogs";
 import {parseFen,parseValidMoves} from "../utils/chess";
 import {answered,record} from "../game/rules";
 import type {Move} from "../game/types";
-import {attachBoard,type BoardView} from "../pages/ChessBoard/board";
+import {attachBoard,type BoardMode,type BoardView} from "../pages/ChessBoard/board";
+import type {BoardTheme} from "../pages/ChessBoard/board3d";
 import {MoveHistory} from "../pages/ChessBoard/MoveHistory";
 import {choosePromotion} from "../pages/ChessBoard/promotionDialog";
 import {useSettings} from "../pages/ChessBoard/GameSettings";
@@ -31,7 +32,7 @@ function history(frames:Game[]) {
   return {moves,indices};
 }
 
-function Ground({model}:{model:Omit<BoardView,"subscribe">}){
+function Ground({model,mode,theme}:{model:Omit<BoardView,"subscribe">;mode:BoardMode;theme:BoardTheme}){
   const element=useRef<HTMLDivElement>(null);
   const [view]=useState(()=>{
     const listeners=new Set<()=>void>();
@@ -40,7 +41,7 @@ function Ground({model}:{model:Omit<BoardView,"subscribe">}){
       sync(){for(const f of listeners)f()},
     };
   });
-  useLayoutEffect(()=>attachBoard(element.current!,view,console.error),[view]);
+  useLayoutEffect(()=>attachBoard(element.current!,view,console.error,mode,theme),[view,mode,theme]);
   useLayoutEffect(()=>{Object.assign(view,model);view.sync()},[view,model]);
   return <div ref={element} className="cg-wrap"/>;
 }
@@ -148,8 +149,8 @@ export function OnlineGame({state,client,game:g}:Props&{game:Game}){
   return <div className={`${css.boardArea} board-wrap ${settings.pieces}`}>
     <div className={boardCss.layout}>
       <section className={boardCss.boardWrap} aria-label={board.label}>
-        <div className={`${boardCss.board} ${settings.background}`}>
-          <Ground model={{fen,moves,currentMove:selected,canMove,isPlaying:g.status==="playing",
+        <div className={`${boardCss.board} ${settings.background} ${settings.boardMode==="3d"?boardCss.board3d:""}`}>
+          <Ground mode={settings.boardMode} theme={settings.background} model={{fen,moves,currentMove:selected,canMove,isPlaying:g.status==="playing",
             destinations:canMove?valid?.destinations:{},check:b?.checkers.length?b.turn:undefined,
             bottomColor:alias&&g.black===alias?"black":"white",turnColor:b?.turn??"white",
             hint:undefined,moveChoices:undefined,move}}/>

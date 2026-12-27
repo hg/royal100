@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { FaChessKnight } from "react-icons/fa";
 import styles from "./index.module.css";
 import { GameConfig } from "../../game/game";
@@ -7,10 +7,13 @@ import { GameSettings, useSettings } from "./GameSettings";
 import { useGame } from "./hooks";
 import { ControlPanel } from "./ControlPanel";
 import { ZenButton } from "./ZenButton";
+import { BoardModeButton } from "./BoardModeButton";
+import { attachBoard } from "./board";
 import { SerializedState } from "../../game/state";
 import { ChessHelpButton } from "./ChessHelp/ChessHelpButton";
 import { Dialog, DialogClose } from "../../components/Dialog";
 import { useMessages } from "../../i18n";
+import { notify } from "../../utils/notices";
 import { transitionView } from "../../utils/viewTransition";
 import { formatGameResult } from "./format";
 
@@ -26,10 +29,23 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useSettings();
-  const { game, leaveGame, saveFailed } = useGame(ref, config, state, onReturnToSetup);
+  const { game, leaveGame, saveFailed } = useGame(config, state, onReturnToSetup);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
   const result = game && formatGameResult(game.state, messages);
   const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
+  const onBoardError = useCallback((error: unknown) => {
+    console.error(error);
+    notify(({ board }) => board.moveFailed, { kind: "error" });
+  }, []);
+
+  useEffect(() => {
+    if (!game || !ref.current) return;
+    return attachBoard(ref.current, game, onBoardError, settings.boardMode, settings.background);
+  }, [game, settings.boardMode, settings.background, onBoardError]);
+
+  const toggleBoardMode = useCallback(() => {
+    setSettings((old) => ({ ...old, boardMode: old.boardMode === "3d" ? "2d" : "3d" }));
+  }, [setSettings]);
 
   const toggleSidebar = useCallback(
     () => transitionView("zen", () => {
@@ -39,7 +55,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
   );
 
   return (
-    <main className={`${styles.wrap} app-screen board-wrap ${settings.pieces}`}>
+    <main className={`${styles.wrap} ${settings.boardMode === "3d" ? styles.stage3d : ""} app-screen board-wrap ${settings.pieces}`}>
       <header className={styles.topbar}>
         <div className={styles.brand}>
           <FaChessKnight aria-hidden="true" />
@@ -55,6 +71,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
           )}
         </div>
         <div className={styles.tools}>
+          <BoardModeButton mode={settings.boardMode} onToggle={toggleBoardMode} />
           <ZenButton shown={showSidebar} disabled={!game?.isPlaying} onToggle={toggleSidebar} />
           <ChessHelpButton />
         </div>
@@ -69,7 +86,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
 
       <div className={`${styles.layout} ${showSidebar ? "" : styles.zen}`}>
         <section className={styles.boardWrap} aria-label={board.label}>
-          <div className={`${styles.board} ${settings.background}`}>
+          <div className={`${styles.board} ${settings.background} ${settings.boardMode === "3d" ? styles.board3d : ""}`}>
             <div ref={ref} className="cg-wrap" />
           </div>
         </section>

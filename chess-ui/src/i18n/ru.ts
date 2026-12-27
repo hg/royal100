@@ -201,6 +201,10 @@ export const ru: Messages = {
   },
 
   settings: {
+    boardType: "Тип доски",
+    twoD: "2D",
+    threeD: "3D",
+    threeDBoard: "3D-доска",
     background: "Фон доски",
     backgrounds: { brown: "Коричневый", gold: "Золото", wood: "Дерево", metal: "Металл", blue: "Синий", green: "Зелёный" },
     boardSize: "Размер доски",

@@ -5,11 +5,35 @@ import { cloneAddressRows } from "./address";
 import type { Game } from "../../game/game";
 import { playMoveSound, playSelectSound } from "./sounds";
 import { boardDimensions } from "../../utils/consts";
+import { attachBoard3D, type BoardTheme } from "./board3d";
 
 export type BoardView = Pick<Game,"fen"|"subscribe"|"move"|"moves"|"isPlaying"|"hint"|"moveChoices"|
-  "currentMove"|"destinations"|"bottomColor"|"turnColor"|"check"|"canMove">;
+  "currentMove"|"destinations"|"bottomColor"|"turnColor"|"check"|"canMove"> & {
+    chooseSquare?: Game["chooseSquare"];
+  };
 
-export function attachBoard(element: HTMLElement, game: BoardView, onError: (error: unknown) => void) {
+export type BoardMode = "2d" | "3d";
+
+export function attachBoard(
+  element: HTMLElement,
+  game: BoardView,
+  onError: (error: unknown) => void,
+  mode: BoardMode = "2d",
+  theme: BoardTheme = "gold"
+) {
+  if (mode === "3d") {
+    try {
+      const detach3D = attachBoard3D(element, game, onError, theme);
+      if (detach3D) return detach3D;
+    } catch (error) {
+      console.error(error);
+    }
+    // WebGL unavailable: fall back to the 2D board.
+  }
+  return attachBoard2D(element, game, onError);
+}
+
+function attachBoard2D(element: HTMLElement, game: BoardView, onError: (error: unknown) => void) {
   let attached = true;
   const ground = Chessground(element, {
     fen: game.fen?.pieces ?? "10/10/10/10/10/10/10/10/10/10",
