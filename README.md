@@ -14,6 +14,19 @@ Runs in the browser via WASM on a forked/modified Stockfish engine.
 
 The online version is available at https://royalchess100.com
 
+## Find engine loops with self-play
+
+From the repository root, install the UI's Node dependencies (`pnpm --dir chess-ui install`) and build the native engine. No browser or WASM build is needed.
+
+```sh
+make -C engine -j8 worker
+node chess-ui/scripts/self-play.mjs --depth 10 --iterations 20
+```
+
+Use `--iterations 0` to run until Ctrl+C, or `--fen '…'` to start every game from the same Royal Chess FEN (use `55` for an empty rank). Without a FEN, the first game starts from the standard position and subsequent games use random Royal 960 positions. A fixed FEN and depth use deterministic single-threaded search.
+
+The runner skips mate, stalemate, and 50-move draws that finish with only two kings or have no detected loop. In the stretch leading to the 50-move limit, it looks for positions visited at least three times or a side moving the same piece type between two squares at least twice in each direction within 12 plies. Flagged games are saved as importable `.royal100` files in `self-play-results/`, with the matching ply numbers in the `selfPlay` field. Use `--out-dir` to save elsewhere or `--engine` to test a different native build.
+
 ## Deploy from the desktop
 
 Run `./deploy/chess.sh` to build locally and deploy directly over `ssh chess` without GitHub CI. The script uses the current working tree; `git add` any new source files first. It expects the desktop toolchain, Emscripten at `~/src/emsdk` (or set `EMSDK_ENV` to its `emsdk_env.sh`), and non-interactive SSH and sudo on `chess`.
