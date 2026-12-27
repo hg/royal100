@@ -87,7 +87,7 @@
 .board {
   --board-gutter: clamp(1rem, 4cqi, 1.65rem);
   --inlay: #aa835d;
-  inline-size: calc(min(100cqi, var(--board-height)) - min(var(--board-margin), 28cqi));
+  inline-size: calc(min(100cqi, var(--board-height)) - min(8px, 28cqi));
   aspect-ratio: 1;
   padding: var(--board-gutter);
   border: 1px solid #291c15;
@@ -132,6 +132,18 @@
 
     h2 {
       font-size: 1.23rem;
+    }
+
+    .historyTools {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+
+      button {
+        min-block-size: 2rem;
+        inline-size: 2rem;
+        font-size: 1rem;
+      }
     }
 
     span {

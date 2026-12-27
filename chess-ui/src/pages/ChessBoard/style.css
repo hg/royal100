@@ -118,10 +118,10 @@ cg-board square.current-premove {
 
 .cg-wrap piece {
   position: absolute;
-  top: calc((10% - var(--piece-scale)) / 2);
-  left: calc((10% - var(--piece-scale)) / 2);
-  width: var(--piece-scale);
-  height: var(--piece-scale);
+  top: calc((10% - 9%) / 2);
+  left: calc((10% - 9%) / 2);
+  width: 9%;
+  height: 9%;
   background-size: cover;
   z-index: 2;
   will-change: transform;

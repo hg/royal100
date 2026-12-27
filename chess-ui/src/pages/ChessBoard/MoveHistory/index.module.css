@@ -79,6 +79,7 @@
 
   :is(button, .coordinates) {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     align-items: center;
     gap: 0.15rem;
@@ -87,6 +88,14 @@
     padding: 0.15rem 0.1rem;
     font: 0.8rem/1.4 var(--font-notation);
     white-space: nowrap;
+
+    small {
+      flex-basis: 100%;
+      min-inline-size: 0;
+      text-align: center;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 
   button {

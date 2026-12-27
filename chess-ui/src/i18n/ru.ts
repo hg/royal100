@@ -182,7 +182,7 @@ export const ru: Messages = {
   },
 
   history: {
-    title: "История ходов",
+    title: "Ходы",
     count: "Всего полуходов",
     empty: "Ходов пока нет",
     number: "Номер полухода",
@@ -203,11 +203,9 @@ export const ru: Messages = {
   settings: {
     background: "Фон доски",
     backgrounds: { brown: "Коричневый", gold: "Золото", wood: "Дерево", metal: "Металл", blue: "Синий", green: "Зелёный" },
-    boardSize: "Размер доски",
     pieceSet: "Набор фигур",
     pieceSets: { royal: "Первый", default: "Второй", merida: "Третий" },
-    pieceSize: "Размер фигур",
-    sound: "Включить звук",
+    sound: "Звук",
     detailed: "Подробная запись",
     compact: "Компактная запись",
   },

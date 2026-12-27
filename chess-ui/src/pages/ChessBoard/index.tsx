@@ -1,11 +1,13 @@
 import { useCallback, useRef } from "react";
 import { FaChessKnight } from "react-icons/fa";
+import { FiList, FiTable } from "react-icons/fi";
 import styles from "./index.module.css";
 import { GameConfig } from "../../game/game";
 import { MoveHistory } from "./MoveHistory";
 import { GameSettings, useSettings } from "./GameSettings";
 import { useGame } from "./hooks";
 import { ControlPanel } from "./ControlPanel";
+import { SoundButton } from "./SoundButton";
 import { ZenButton } from "./ZenButton";
 import { SerializedState } from "../../game/state";
 import { ChessHelpButton } from "./ChessHelp/ChessHelpButton";
@@ -22,12 +24,13 @@ interface Props {
 
 export function ChessBoard({ config, state, onReturnToSetup }: Props) {
   const messages = useMessages();
-  const { appName, board, history, save } = messages;
+  const { appName, board, history, save, settings: labels } = messages;
   const ref = useRef<HTMLDivElement | null>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useSettings();
   const { game, leaveGame, saveFailed } = useGame(ref, config, state, onReturnToSetup);
   const showSidebar = settings.showSidebar || !game?.isPlaying;
+  const detailedHistory = settings.history === "detailed";
   const result = game && formatGameResult(game.state, messages);
   const showSettings = useCallback(() => settingsDialog.current?.showModal(), []);
 
@@ -37,6 +40,17 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
     }),
     [setSettings]
   );
+
+  const toggleSound = useCallback(() => {
+    setSettings((old) => ({ ...old, sound: !old.sound }));
+  }, [setSettings]);
+
+  const toggleHistory = useCallback(() => {
+    setSettings((old) => ({
+      ...old,
+      history: old.history === "detailed" ? "compact" : "detailed",
+    }));
+  }, [setSettings]);
 
   return (
     <main className={`${styles.wrap} app-screen board-wrap ${settings.pieces}`}>
@@ -55,6 +69,7 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
           )}
         </div>
         <div className={styles.tools}>
+          <SoundButton enabled={settings.sound} onToggle={toggleSound} />
           <ZenButton shown={showSidebar} disabled={!game?.isPlaying} onToggle={toggleSidebar} />
           <ChessHelpButton />
         </div>
@@ -84,11 +99,22 @@ export function ChessBoard({ config, state, onReturnToSetup }: Props) {
             <aside className={styles.history} aria-labelledby="history-title">
               <header>
                 <h2 id="history-title">{history.title}</h2>
-                <span title={history.count}>{game?.moves.length ?? 0}</span>
+                <div className={styles.historyTools}>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title={detailedHistory ? labels.compact : labels.detailed}
+                    aria-label={detailedHistory ? labels.compact : labels.detailed}
+                    onClick={toggleHistory}
+                  >
+                    {detailedHistory ? <FiList aria-hidden="true" /> : <FiTable aria-hidden="true" />}
+                  </button>
+                  <span title={history.count}>{game?.moves.length ?? 0}</span>
+                </div>
               </header>
               {game && (
                 <MoveHistory
-                  detailed={settings.history === "detailed"}
+                  detailed={detailedHistory}
                   moves={game.moves}
                   canMove={game.canUndo}
                   setMove={game.undoMove}
