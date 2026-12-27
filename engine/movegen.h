@@ -2,6 +2,7 @@
 #define MOVEGEN_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 
 #include "types.h"
 
@@ -41,16 +42,18 @@ ExtMove* generate(const Position& pos, ExtMove* moveList);
 template<GenType T>
 struct MoveList {
 
-  explicit MoveList(const Position& pos) : last(generate<T>(pos, moveList)) {}
-  const ExtMove* begin() const { return moveList; }
-  const ExtMove* end() const { return last; }
-  size_t size() const { return last - moveList; }
+  explicit MoveList(const Position& pos)
+      : count(generate<T>(pos, moves.data()) - moves.data()) {}
+  const ExtMove* begin() const { return moves.data(); }
+  const ExtMove* end() const { return moves.data() + count; }
+  size_t size() const { return count; }
   bool contains(Move move) const {
     return std::find(begin(), end(), move) != end();
   }
 
 private:
-  ExtMove moveList[MAX_MOVES], *last;
+  std::array<ExtMove, MAX_MOVES> moves;
+  size_t count;
 };
 
 #endif // #ifndef MOVEGEN_H_INCLUDED
