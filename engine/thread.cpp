@@ -2,7 +2,7 @@
 
 #include <algorithm> // For std::count
 #include <map>
-#include <new> // For placement new
+#include <memory> // For std::construct_at, std::destroy_at
 #include "movegen.h"
 #include "search.h"
 #include "thread.h"
@@ -146,7 +146,8 @@ void ThreadPool::clear() {
       th->clear();
 
   // The search threads are idle. Initialize the table in place without atomic stores.
-  new (continuationHistory.get()) ContinuationHistories;
+  std::destroy_at(continuationHistory.get());
+  std::construct_at(continuationHistory.get());
   for (auto& byCapture : *continuationHistory)
       for (auto& history : byCapture)
           history[NO_PIECE][0].fill(Search::CounterMovePruneThreshold - 1);
