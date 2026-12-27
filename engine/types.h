@@ -18,11 +18,12 @@
 /// -DUSE_PEXT    | Add runtime support for use of pext asm-instruction. Works
 ///               | only in 64-bit mode and requires hardware with pext support.
 
+#include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
-#include <algorithm>
 
 #if defined(_MSC_VER)
 // Disable some silly and noisy warning from MSVC compiler
@@ -246,21 +247,29 @@ enum Rank : int {
 enum Score : int { SCORE_ZERO };
 
 constexpr Score make_score(int mg, int eg) {
-  return Score((int)((unsigned int)eg << 16) + mg);
+  static_assert(sizeof(Score) == sizeof(uint32_t));
+  return std::bit_cast<Score>((uint32_t(eg) << 16) + uint32_t(mg));
 }
 
 /// Extracting the signed lower and upper 16 bits is not so trivial because
 /// according to the standard a simple cast to short is implementation defined
 /// and so is a right shift of a signed integer.
-inline Value eg_value(Score s) {
-  union { uint16_t u; int16_t s; } eg = { uint16_t(unsigned(s + 0x8000) >> 16) };
-  return Value(eg.s);
+constexpr Value eg_value(Score s) {
+  return Value(std::bit_cast<int16_t>(uint16_t((uint32_t(s) + 0x8000u) >> 16)));
 }
 
-inline Value mg_value(Score s) {
-  union { uint16_t u; int16_t s; } mg = { uint16_t(unsigned(s)) };
-  return Value(mg.s);
+constexpr Value mg_value(Score s) {
+  return Value(std::bit_cast<int16_t>(uint16_t(s)));
 }
+
+static_assert(mg_value(make_score(124, 206)) == 124);
+static_assert(eg_value(make_score(124, 206)) == 206);
+static_assert(mg_value(make_score(-1, 5)) == -1);
+static_assert(eg_value(make_score(-1, 5)) == 5);
+static_assert(mg_value(make_score(-32768, -32768)) == -32768);
+static_assert(eg_value(make_score(-32768, -32768)) == -32768);
+static_assert(mg_value(make_score(32767, 32767)) == 32767);
+static_assert(eg_value(make_score(32767, 32767)) == 32767);
 
 #define ENABLE_BASE_OPERATORS_ON(T)                                \
 constexpr T operator+(T d1, int d2) { return T(int(d1) + d2); } \
