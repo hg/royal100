@@ -206,7 +206,7 @@ void MainThread::search() {
   if (Limits.npmsec)
       Time.availableNodes += Limits.inc[us] - Threads.nodes_searched();
 
-   Thread* bestThread = !queenEnding && completedDepth && int(Options["MultiPV"]) == 1 && !Limits.depth
+   Thread* bestThread = !queenEnding && completedDepth && int(Options["MultiPV"].as_double()) == 1 && !Limits.depth
                      ? Threads.get_best_thread() : this;
 
   bestPreviousScore = bestThread->rootMoves[0].score;
@@ -267,7 +267,7 @@ void Thread::search() {
   std::copy(&lowPlyHistory[2][0], &lowPlyHistory.back().back() + 1, &lowPlyHistory[0][0]);
   std::fill(&lowPlyHistory[MAX_LPH - 2][0], &lowPlyHistory.back().back() + 1, 0);
 
-  size_t multiPV = size_t(Options["MultiPV"]);
+  size_t multiPV = size_t(Options["MultiPV"].as_double());
 
   multiPV = std::min(multiPV, rootMoves.size());
 
@@ -1140,7 +1140,7 @@ string UCI::pv(const Position& pos, Depth depth, Value alpha, Value beta) {
   TimePoint elapsed = Time.elapsed() + 1;
   const RootMoves& rootMoves = pos.this_thread()->rootMoves;
   size_t pvIdx = pos.this_thread()->pvIdx;
-  size_t multiPV = std::min((size_t)Options["MultiPV"], rootMoves.size());
+  size_t multiPV = std::min((size_t)Options["MultiPV"].as_double(), rootMoves.size());
   uint64_t nodesSearched = Threads.nodes_searched();
   uint64_t tbHits = Threads.tb_hits() + rootMoves.size();
 

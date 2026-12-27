@@ -16,9 +16,9 @@ TimeManagement Time; // Our global time management object
 
 void TimeManagement::init(Search::LimitsType& limits, Color us, int ply) {
 
-  TimePoint moveOverhead    = TimePoint(Options["Move Overhead"]);
-  TimePoint slowMover       = TimePoint(Options["Slow Mover"]);
-  TimePoint npmsec          = TimePoint(Options["nodestime"]);
+  TimePoint moveOverhead    = TimePoint(Options["Move Overhead"].as_double());
+  TimePoint slowMover       = TimePoint(Options["Slow Mover"].as_double());
+  TimePoint npmsec          = TimePoint(Options["nodestime"].as_double());
 
   // opt_scale is a percentage of available time to use for the current move.
   // max_scale is a multiplier applied to optimumTime.
@@ -76,6 +76,6 @@ void TimeManagement::init(Search::LimitsType& limits, Color us, int ply) {
   if (limits.use_time_management())
       maximumTime = std::min(maximumTime, TimePoint(max_scale * optimumTime));
 
-  if (Options["Ponder"])
+  if (Options["Ponder"].as_double())
       optimumTime += optimumTime / 4;
 }

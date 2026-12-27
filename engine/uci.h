@@ -34,8 +34,8 @@ public:
 
   Option& operator=(const std::string&);
   void operator<<(const Option&);
-  operator double() const;
-  operator std::string() const;
+  double as_double() const;
+  std::string as_string() const;
   bool operator==(const char*) const;
 
 private:

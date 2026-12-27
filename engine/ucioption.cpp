@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cassert>
+#include <cstdlib>
 #include <ostream>
 #include <sstream>
 
@@ -16,7 +17,7 @@ namespace UCI {
 
 /// 'On change' actions, triggered by an option's value change
 void on_clear_hash(const Option&) { Search::clear(); }
-void on_threads(const Option& o) { Threads.set(size_t(o)); }
+void on_threads(const Option& o) { Threads.set(size_t(o.as_double())); }
 
 
 /// Our case insensitive less() function as required by UCI protocol
@@ -92,13 +93,17 @@ Option::Option(double v, int minv, int maxv, OnChange f) : type("spin"), min(min
 Option::Option(const char* v, const char* cur, OnChange f) : type("combo"), min(0), max(0), on_change(f)
 { defaultValue = v; currentValue = cur; }
 
-Option::operator double() const {
+double Option::as_double() const {
   assert(type == "check" || type == "spin");
+  if (type != "check" && type != "spin")
+      std::abort();
   return (type == "spin" ? stof(currentValue) : currentValue == "true");
 }
 
-Option::operator std::string() const {
+std::string Option::as_string() const {
   assert(type == "string");
+  if (type != "string")
+      std::abort();
   return currentValue;
 }
 

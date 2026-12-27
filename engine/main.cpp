@@ -21,7 +21,7 @@ int main(int argc, char* argv[]) {
   PSQT::init();
   Bitboards::init();
   Position::init();
-  Threads.set(size_t(Options["Threads"]));
+  Threads.set(size_t(Options["Threads"].as_double()));
   Search::clear(); // After threads are up
 
 #ifdef ROYAL_WASM
