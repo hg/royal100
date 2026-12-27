@@ -21,11 +21,11 @@
 #include <cassert>
 
 #include <algorithm> // For std::count
+#include <map>
 #include <new> // For placement new
 #include "movegen.h"
 #include "search.h"
 #include "thread.h"
-#include "uci.h"
 
 ThreadPool Threads; // Global object
 
@@ -101,16 +101,6 @@ void Thread::wait_for_search_finished() {
 /// condition variable, when it has no work to do.
 
 void Thread::idle_loop() {
-
-#ifndef ROYAL_WASM
-  // If OS already scheduled us on a different group than 0 then don't overwrite
-  // the choice, eventually we are one of many one-threaded processes running on
-  // some Windows NUMA hardware, for instance in fishtest. To make it simple,
-  // just check if running threads are below a threshold, in this case all this
-  // NUMA machinery is not needed.
-  if (Options["Threads"] > 8)
-      WinProcGroup::bindThisThread(idx);
-#endif
 
   while (true)
   {

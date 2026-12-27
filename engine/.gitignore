@@ -5,4 +5,5 @@ royal100.worker.js
 *.o
 .depend
 .native/
+.wasm/
 
