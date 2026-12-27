@@ -37,18 +37,19 @@ function presetLabel(seconds: number, setup: Messages["setup"]) {
   return `${seconds} ${setup.seconds}`;
 }
 
-interface Props extends DurationProps {
+interface Props {
   title: string;
+  value: number;
+  onChange: (value: number) => void;
   ranges: number[];
 }
 
-export function TimeControl({ id, title, value, onChange, required, ranges }: Props) {
+export function TimeControl({ title, value, onChange, ranges }: Props) {
   const { setup } = useMessages();
   return (
-    <div className={`field ${styles.timeField}`}>
-      <label htmlFor={id}>{title}</label>
-      <DurationInput id={id} value={value} required={required} onChange={onChange} />
-      <div className={styles.presets} role="group" aria-label={setup.presets(title)}>
+    <fieldset className={`field ${styles.timeField}`}>
+      <legend>{title}</legend>
+      <div className={styles.presets}>
         {ranges.map((seconds) => (
           <button
             key={seconds}
@@ -60,6 +61,6 @@ export function TimeControl({ id, title, value, onChange, required, ranges }: Pr
           </button>
         ))}
       </div>
-    </div>
+    </fieldset>
   );
 }

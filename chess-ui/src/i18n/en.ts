@@ -77,7 +77,6 @@ export const en = {
     untimed: "Untimed",
     timePerSide: "Time per side",
     increment: "Increment per move",
-    presets: (title: string) => `${title}: presets`,
     noIncrement: "None",
     hours: "hr",
     minutes: "min",

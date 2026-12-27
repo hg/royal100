@@ -81,7 +81,6 @@ export const ru: Messages = {
     untimed: "Без ограничений",
     timePerSide: "Время на сторону",
     increment: "Добавление времени после хода",
-    presets: (title) => `${title}: готовые значения`,
     noIncrement: "Нет",
     hours: "ч",
     minutes: "мин",

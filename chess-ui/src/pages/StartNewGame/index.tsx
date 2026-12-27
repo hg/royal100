@@ -69,6 +69,7 @@ export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Pro
       <header className={styles.masthead}>
         <FaChessKnight aria-hidden="true" />
         <h1>{appName}</h1>
+        <LanguageSelector />
       </header>
       <nav className={styles.online}>
         {!desktop && <a href="/">← {home.title}</a>}
@@ -79,7 +80,6 @@ export function StartNewGame({ config, setConfig, onStartGame, onLoadGame }: Pro
       <section className={styles.sheet} aria-labelledby="setup-title">
         <header className={styles.sheetHeader}>
           <h2 id="setup-title">{online.offline}</h2>
-          <LanguageSelector />
         </header>
         <NewGame config={config} setConfig={setConfig} onStartGame={onStartGame} />
       </section>

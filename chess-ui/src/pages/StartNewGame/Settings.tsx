@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { BiBot } from "react-icons/bi";
 import { FaChess } from "react-icons/fa";
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
@@ -28,7 +27,7 @@ const levels = [
   [depth.min, "beginner"],
 ] as const;
 
-const totalRanges = [5, 10, 15, 30, 60, 180].map((minutes) => minutes * 60);
+const totalRanges = [5, 10, 30, 60, 180, 360].map((minutes) => minutes * 60);
 const plyRanges = [0, 5, 10, 15, 20, 30, 60];
 const sides = ["white", "black", "random"] as const;
 const modes = [
@@ -41,7 +40,6 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
   const { setup } = useMessages();
   const playsComputer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
-  const [totalTime, setTotalTime] = useState<number | undefined>(config.totalTime);
   const unlimitedDepth = config.depth > depth.max;
   const level = setup.levels[levels.find(([minimum]) => config.depth >= minimum)?.[1] ?? "beginner"];
 
@@ -129,10 +127,7 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
                 type="radio"
                 name="timing"
                 checked={timed}
-                onChange={() => {
-                  setTotalTime(600);
-                  setConfig({ ...config, totalTime: 600 });
-                }}
+                onChange={() => setConfig({ ...config, totalTime: 600 })}
               />
               <LuTimer aria-hidden="true" /> {setup.timed}
             </label>
@@ -151,21 +146,15 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
         {timed && (
           <>
             <TimeControl
-              id="total-time"
               title={setup.timePerSide}
-              value={totalTime}
-              required
-              onChange={(totalTime) => {
-                setTotalTime(totalTime);
-                if (totalTime) setConfig({ ...config, totalTime });
-              }}
+              value={config.totalTime}
+              onChange={(totalTime) => setConfig({ ...config, totalTime })}
               ranges={totalRanges}
             />
             <TimeControl
-              id="ply-increment"
               title={setup.increment}
               value={config.plyIncrement}
-              onChange={(plyIncrement) => setConfig({ ...config, plyIncrement: plyIncrement ?? 0 })}
+              onChange={(plyIncrement) => setConfig({ ...config, plyIncrement })}
               ranges={plyRanges}
             />
           </>
