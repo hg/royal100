@@ -147,6 +147,19 @@
   }
 }
 
+.moveTimeLabel {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.45rem;
+
+  output {
+    color: var(--accent);
+    font: 0.85rem/1.4 var(--font-notation);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 .advancedFields,
 .saveSummary {
   display: grid;

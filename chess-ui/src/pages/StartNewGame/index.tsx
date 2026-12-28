@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { FaChessKing, FaChessKnight, FaChessQueen } from "react-icons/fa";
 import { GameConfig, OpponentType } from "../../game/game";
 import type { SerializedState } from "../../game/state";
-import { moveTimePresets } from "../../game/types";
+import { moveTimeRange } from "../../game/types";
 import type { StateSetter } from "../../types";
 import { LanguageSelector } from "../../components/LanguageSelector";
 import { useMessages } from "../../i18n";
@@ -35,7 +35,7 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
     const myColor = config.opponent === OpponentType.Computer ? side : "white";
     onStartGame({
       ...config,
-      plyTime: config.plyTime ?? moveTimePresets.master,
+      plyTime: config.plyTime ?? moveTimeRange.default,
       fen: variant960 ? generate960() : config.fen,
       myColor: myColor === "random" ? randomColor() : myColor,
     });

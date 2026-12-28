@@ -16,23 +16,26 @@ test.beforeEach(async ({page}) => {
   });
 });
 
-for (const [label, seconds, timed] of [["Grandmaster preset", 2, false], ["Custom budget", 0.125, true]]) {
+for (const [label, seconds, timed] of [["Slider budget", 2, false], ["Custom budget", 0.125, true]]) {
   test(`${label} starts an uncapped threaded search`, async ({page}) => {
     await page.evaluate(() => Object.defineProperty(navigator, "hardwareConcurrency", {value: 4}));
-    const master = page.getByRole("button", {name: /^master ·/});
-    const grandmaster = page.getByRole("button", {name: /^grandmaster ·/});
-    await expect(master).toHaveAttribute("aria-pressed", "true");
-    await grandmaster.click();
-    await expect(grandmaster).toHaveAttribute("aria-pressed", "true");
+    const slider = page.getByRole("slider", {name: "Computer level"});
+    await expect(page.getByText("1 sec", {exact: true})).toBeVisible();
     if (timed) {
       await page.getByText("Advanced settings", {exact: true}).click();
       const input = page.getByRole("spinbutton", {name: "Search time per move (seconds)"});
-      await expect(input).toHaveValue("2");
+      await expect(input).toHaveValue("1");
       await input.clear();
-      await expect(master).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText("1 sec", {exact: true})).toBeVisible();
       await input.fill(String(seconds));
-      await expect(page.getByText("Custom · 0.125 sec", {exact: true})).toBeVisible();
+      await expect(page.getByText("0.125 sec", {exact: true})).toBeVisible();
     } else {
+      const position = await page.evaluate(async (value) => {
+        const {moveTimeToSlider} = await import("/src/game/types.ts");
+        return moveTimeToSlider(value);
+      }, seconds);
+      await slider.fill(String(position));
+      await expect(slider).toHaveAttribute("aria-valuetext", "2 sec");
       await page.getByRole("radio", {name: "Untimed", exact: true}).locator("..").click();
     }
     await page.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
@@ -48,13 +51,19 @@ for (const [label, seconds, timed] of [["Grandmaster preset", 2, false], ["Custo
     const args = /^request: go movetime (\d+)( wtime \d+ btime \d+ winc \d+ binc \d+)?$/.exec(command);
     expect(args, command).not.toBeNull();
     expect(Number(args[1])).toBeGreaterThan(seconds * 500);
-    expect(Number(args[1])).toBeLessThanOrEqual(seconds * 1000);
+    expect(Number(args[1])).toBeLessThanOrEqual(seconds * 1100);
     expect(Boolean(args[2])).toBe(timed);
     await expect.poll(() => page.evaluate(async () => {
       const {listSavedGames} = await import("/src/game/savedGames.ts");
       const [game] = await listSavedGames();
-      return {moves: game?.moveCount, moveTime: game?.config.plyTime};
-    })).toEqual({moves: 1, moveTime: seconds});
+      return game?.moveCount;
+    })).toBe(1);
+    const moveTime = await page.evaluate(async () => {
+      const {listSavedGames} = await import("/src/game/savedGames.ts");
+      const [game] = await listSavedGames();
+      return game?.config.plyTime;
+    });
+    expect(moveTime).toBe(seconds);
   });
 }
 

@@ -4,7 +4,7 @@ import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
 import { IoIosPerson } from "react-icons/io";
 import { LuTimer, LuTimerOff } from "react-icons/lu";
 import { GameConfig, OpponentType } from "../../game/game";
-import { moveTimePresets } from "../../game/types";
+import { moveTimeRange, moveTimeSliderSteps, moveTimeToSlider, sliderToMoveTime } from "../../game/types";
 import type { StateSetter } from "../../types";
 import { useLocale, useMessages } from "../../i18n";
 import { TimeControl } from "./TimeControl";
@@ -18,8 +18,6 @@ interface Props {
   side: SideChoice;
   setSide: (side: SideChoice) => void;
 }
-
-const levels = Object.keys(moveTimePresets) as (keyof typeof moveTimePresets)[];
 
 const totalRanges = [5, 10, 30, 60, 180, 360].map((minutes) => minutes * 60);
 const plyRanges = [0, 5, 10, 15, 20, 30, 60];
@@ -35,8 +33,8 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
   const locale = useLocale();
   const playsComputer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
-  const moveTime = config.plyTime ?? moveTimePresets.master;
-  const customMoveTime = !levels.some((level) => moveTimePresets[level] === moveTime);
+  const moveTime = config.plyTime ?? moveTimeRange.default;
+  const moveTimeText = `${moveTime.toLocaleString(locale, { maximumFractionDigits: 3 })} ${setup.seconds}`;
 
   return (
     <div className={styles.setupGrid}>
@@ -83,28 +81,26 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
           </fieldset>
         )}
 
-        <fieldset className={`field ${styles.fullWidth}`} aria-describedby="move-time-help">
-          <legend>{config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}</legend>
-          <div className={styles.presets}>
-            {levels.map((level) => {
-              const seconds = moveTimePresets[level];
-              return (
-                <button
-                  key={level}
-                  type="button"
-                  aria-pressed={moveTime === seconds}
-                  onClick={() => setConfig({ ...config, plyTime: seconds })}
-                >
-                  {setup.levels[level]} · {seconds.toLocaleString(locale)} {setup.seconds}
-                </button>
-              );
-            })}
+        <div className={`field ${styles.fullWidth}`}>
+          <div className={styles.moveTimeLabel}>
+            <label htmlFor="move-time">
+              {config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}
+            </label>
+            <output htmlFor="move-time">{moveTimeText}</output>
           </div>
-          {customMoveTime && (
-            <output>{setup.customMoveTime} · {moveTime.toLocaleString(locale, { maximumFractionDigits: 3 })} {setup.seconds}</output>
-          )}
+          <input
+            id="move-time"
+            type="range"
+            min={0}
+            max={moveTimeSliderSteps}
+            step={1}
+            value={moveTimeToSlider(moveTime)}
+            aria-describedby="move-time-help"
+            aria-valuetext={moveTimeText}
+            onChange={(event) => setConfig({ ...config, plyTime: sliderToMoveTime(event.currentTarget.valueAsNumber) })}
+          />
           <small id="move-time-help" className="muted">{setup.moveTimeHelp}</small>
-        </fieldset>
+        </div>
       </section>
 
       <section className={styles.setupSection} aria-labelledby="setup-clocks">

@@ -1,5 +1,5 @@
 import { GameConfig, OpponentType, UndoMove } from "../../game/game";
-import { moveTimePresets } from "../../game/types";
+import { moveTimeRange } from "../../game/types";
 import type { StateSetter } from "../../types";
 import { useMessages } from "../../i18n";
 import styles from "./index.module.css";
@@ -39,7 +39,7 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
         <input
           id="ply-time"
           type="number"
-          min={moveTimePresets.beginner}
+          min={moveTimeRange.min}
           max={24 * 60 * 60 - 1}
           step={0.001}
           value={config.plyTime ?? ""}
