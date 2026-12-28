@@ -1,0 +1,16 @@
+.footer {
+  padding-block: 1rem 0.25rem;
+  text-align: center;
+
+  a {
+    color: var(--muted);
+    font-size: 0.75rem;
+    text-decoration: none;
+    opacity: 0.65;
+
+    &:hover {
+      text-decoration: underline;
+      opacity: 1;
+    }
+  }
+}

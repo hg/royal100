@@ -11,6 +11,7 @@ export const ru: Messages = {
   or: "или",
   close: "Закрыть",
   closeNotice: "Закрыть уведомление",
+  sourceCode: "Исходный код",
   cancel: "Отмена",
   confirm: "Подтвердить",
   home: {

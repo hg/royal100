@@ -7,6 +7,7 @@ export const en = {
   or: "or",
   close: "Close",
   closeNotice: "Dismiss notification",
+  sourceCode: "Source code",
   cancel: "Cancel",
   confirm: "Confirm",
   home: {

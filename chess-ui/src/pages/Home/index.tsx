@@ -3,6 +3,7 @@ import { key2pos } from "chessgroundx/util.js";
 import { FaChessKnight } from "react-icons/fa";
 import { FiArrowRight, FiClock, FiMonitor } from "react-icons/fi";
 import { LanguageSelector } from "../../components/LanguageSelector";
+import { SourceFooter } from "../../components/SourceFooter";
 import { useMessages } from "../../i18n";
 import type { Connection } from "../../online/connection";
 import type { Listing } from "../../online/protocol";
@@ -109,6 +110,7 @@ export function Home({ state }: { state: State }) {
         {illustration}
       </section>
       <ActiveGames state={state} />
+      <SourceFooter />
     </main>
   );
 }
