@@ -1,34 +1,6 @@
-import { formatTimeInput, parseTimeInput } from "../../utils/time";
 import { useMessages } from "../../i18n";
 import type { Messages } from "../../i18n/en";
 import styles from "./index.module.css";
-
-interface DurationProps {
-  id: string;
-  value?: number;
-  required?: boolean;
-  onChange: (value: number | undefined) => void;
-}
-
-export function DurationInput({ id, value, required, onChange }: DurationProps) {
-  const { setup } = useMessages();
-  const time = value === undefined ? "" : formatTimeInput(value);
-  const [hours, minutes, seconds] = time.split(":");
-  return (
-    <div className={styles.duration}>
-      <input
-        id={id}
-        type="time"
-        step={1}
-        min={required ? "00:00:01" : undefined}
-        required={required}
-        value={time}
-        onChange={(event) => onChange(parseTimeInput(event.currentTarget.value))}
-      />
-      {time && <output htmlFor={id}>{hours} {setup.hours} {minutes} {setup.minutes} {seconds} {setup.seconds}</output>}
-    </div>
-  );
-}
 
 function presetLabel(seconds: number, setup: Messages["setup"]) {
   if (seconds === 0) return setup.noIncrement;

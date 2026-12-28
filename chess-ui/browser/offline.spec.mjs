@@ -12,9 +12,51 @@ test.beforeEach(async ({page}) => {
       choosePromotion: async () => "q",
       confirmPrincessPromotion: async () => choice,
     });
-    window.config = {...defaultConfig,depth:2,opponent:"Human"};
+    window.config = {...defaultConfig,depth:2,plyTime:undefined,opponent:"Human"};
   });
 });
+
+for (const [label, seconds, timed] of [["Grandmaster preset", 2, false], ["Custom budget", 0.125, true]]) {
+  test(`${label} starts an uncapped threaded search`, async ({page}) => {
+    await page.evaluate(() => Object.defineProperty(navigator, "hardwareConcurrency", {value: 4}));
+    const master = page.getByRole("button", {name: /^master ·/});
+    const grandmaster = page.getByRole("button", {name: /^grandmaster ·/});
+    await expect(master).toHaveAttribute("aria-pressed", "true");
+    await grandmaster.click();
+    await expect(grandmaster).toHaveAttribute("aria-pressed", "true");
+    if (timed) {
+      await page.getByText("Advanced settings", {exact: true}).click();
+      const input = page.getByRole("spinbutton", {name: "Search time per move (seconds)"});
+      await expect(input).toHaveValue("2");
+      await input.clear();
+      await expect(master).toHaveAttribute("aria-pressed", "true");
+      await input.fill(String(seconds));
+      await expect(page.getByText("Custom · 0.125 sec", {exact: true})).toBeVisible();
+    } else {
+      await page.getByRole("radio", {name: "Untimed", exact: true}).locator("..").click();
+    }
+    await page.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
+    const threads = page.waitForEvent("console", {
+      predicate: event => event.text() === "request: setoption name Threads value 4",
+    });
+    const search = page.waitForEvent("console", {
+      predicate: event => event.text().startsWith("request: go "),
+    });
+    await page.getByRole("button", {name: "Start game", exact: true}).click();
+    const [, request] = await Promise.all([threads, search]);
+    const command = request.text();
+    const args = /^request: go movetime (\d+)( wtime \d+ btime \d+ winc \d+ binc \d+)?$/.exec(command);
+    expect(args, command).not.toBeNull();
+    expect(Number(args[1])).toBeGreaterThan(seconds * 500);
+    expect(Number(args[1])).toBeLessThanOrEqual(seconds * 1000);
+    expect(Boolean(args[2])).toBe(timed);
+    await expect.poll(() => page.evaluate(async () => {
+      const {listSavedGames} = await import("/src/game/savedGames.ts");
+      const [game] = await listSavedGames();
+      return {moves: game?.moveCount, moveTime: game?.config.plyTime};
+    })).toEqual({moves: 1, moveTime: seconds});
+  });
+}
 
 for(const [name,base] of [["reconverging-history",3],["suppressed-coronation",2],["stale-coronation-right",2],["coronation-timeout",54]]) {
   test(`migrate and reload ${name}`,async ({page})=>{

@@ -15,6 +15,14 @@ export const UndoMove = {
 } as const;
 export type UndoMove = (typeof UndoMove)[keyof typeof UndoMove];
 
+export const moveTimePresets = {
+  beginner: 0.05,
+  amateur: 0.2,
+  master: 0.75,
+  grandmaster: 2,
+  champion: 4,
+} as const;
+
 export interface GameConfig {
   opponent: OpponentType;
   depth: number;
@@ -29,9 +37,10 @@ export interface GameConfig {
 
 export const defaultConfig: GameConfig = {
   myColor: "white",
-  depth: depth.default,
+  depth: depth.max + 1, // Saved-game value for uncapped depth.
   totalTime: 600,
   plyIncrement: 10,
+  plyTime: moveTimePresets.master,
   opponent: OpponentType.Computer,
   undo: UndoMove.Single,
   showAnalysis: true,

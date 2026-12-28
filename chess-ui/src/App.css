@@ -211,7 +211,7 @@ legend {
   min-inline-size: 0;
 }
 
-:where(input:is([type="time"], [type="text"]), select) {
+:where(input:is([type="number"], [type="text"]), select) {
   min-inline-size: 0;
   min-block-size: 2.65rem;
   max-inline-size: 100%;
@@ -222,7 +222,7 @@ legend {
   padding: 0.45rem 0.65rem;
 }
 
-input[type="time"] {
+input[type="number"] {
   inline-size: fit-content;
   font-family: var(--font-notation);
   font-variant-numeric: tabular-nums;

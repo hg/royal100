@@ -189,7 +189,7 @@ export function findLoops(start, moves, tableDrawPlies = 0) {
 async function saveLoop(game, searchDepth, selfPlay, outDir) {
   const path = resolve(outDir, `${Date.now()}.royal100`);
   const config = {
-    ...defaultConfig, opponent: OpponentType.Auto, depth: searchDepth,
+    ...defaultConfig, opponent: OpponentType.Auto, depth: searchDepth, plyTime: undefined,
     fen: game.start, totalTime: 0, plyIncrement: 0,
   };
   const save = {

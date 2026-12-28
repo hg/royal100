@@ -4,9 +4,9 @@ import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
 import { IoIosPerson } from "react-icons/io";
 import { LuTimer, LuTimerOff } from "react-icons/lu";
 import { GameConfig, OpponentType } from "../../game/game";
+import { moveTimePresets } from "../../game/types";
 import type { StateSetter } from "../../types";
-import { depth } from "../../utils/consts";
-import { useMessages } from "../../i18n";
+import { useLocale, useMessages } from "../../i18n";
 import { TimeControl } from "./TimeControl";
 import styles from "./index.module.css";
 
@@ -19,13 +19,7 @@ interface Props {
   setSide: (side: SideChoice) => void;
 }
 
-const levels = [
-  [depth.champion, "champion"],
-  [depth.grandmaster, "grandmaster"],
-  [depth.master, "master"],
-  [depth.amateur, "amateur"],
-  [depth.min, "beginner"],
-] as const;
+const levels = Object.keys(moveTimePresets) as (keyof typeof moveTimePresets)[];
 
 const totalRanges = [5, 10, 30, 60, 180, 360].map((minutes) => minutes * 60);
 const plyRanges = [0, 5, 10, 15, 20, 30, 60];
@@ -38,10 +32,11 @@ const modes = [
 
 export function Settings({ config, setConfig, side, setSide }: Props) {
   const { setup } = useMessages();
+  const locale = useLocale();
   const playsComputer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
-  const unlimitedDepth = config.depth > depth.max;
-  const level = setup.levels[levels.find(([minimum]) => config.depth >= minimum)?.[1] ?? "beginner"];
+  const moveTime = config.plyTime ?? moveTimePresets.master;
+  const customMoveTime = !levels.some((level) => moveTimePresets[level] === moveTime);
 
   return (
     <div className={styles.setupGrid}>
@@ -88,33 +83,28 @@ export function Settings({ config, setConfig, side, setSide }: Props) {
           </fieldset>
         )}
 
-        <div className={playsComputer ? "field" : `field ${styles.fullWidth}`}>
-          <div className={styles.rangeLabel}>
-            <label htmlFor="depth">
-              {config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}
-            </label>
-            <output htmlFor="depth">
-              {unlimitedDepth ? setup.unlimitedDepth : `${config.depth} · ${level}`}
-            </output>
+        <fieldset className={`field ${styles.fullWidth}`} aria-describedby="move-time-help">
+          <legend>{config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}</legend>
+          <div className={styles.presets}>
+            {levels.map((level) => {
+              const seconds = moveTimePresets[level];
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={moveTime === seconds}
+                  onClick={() => setConfig({ ...config, plyTime: seconds })}
+                >
+                  {setup.levels[level]} · {seconds.toLocaleString(locale)} {setup.seconds}
+                </button>
+              );
+            })}
           </div>
-          <input
-            id="depth"
-            type="range"
-            list="depth-levels"
-            min={depth.min}
-            max={depth.max + 1}
-            value={config.depth}
-            aria-valuetext={unlimitedDepth ? setup.unlimitedDepth : `${config.depth}, ${level}`}
-            onChange={(event) => setConfig({ ...config, depth: event.currentTarget.valueAsNumber })}
-          />
-          <datalist id="depth-levels">
-            {[depth.novice, depth.amateur, depth.master, depth.grandmaster, depth.champion, depth.max + 1]
-              .map((value) => <option key={value} value={value} />)}
-          </datalist>
-          {unlimitedDepth && (
-            <p className="muted">{setup.unlimitedDepthHelp}</p>
+          {customMoveTime && (
+            <output>{setup.customMoveTime} · {moveTime.toLocaleString(locale, { maximumFractionDigits: 3 })} {setup.seconds}</output>
           )}
-        </div>
+          <small id="move-time-help" className="muted">{setup.moveTimeHelp}</small>
+        </fieldset>
       </section>
 
       <section className={styles.setupSection} aria-labelledby="setup-clocks">

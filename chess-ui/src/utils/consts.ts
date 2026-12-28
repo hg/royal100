@@ -29,10 +29,4 @@ export const depth = {
   min: 1,
   max: 30,
   default: 12,
-
-  novice: 3,
-  amateur: 6,
-  master: 12,
-  grandmaster: 16,
-  champion: 21,
 };

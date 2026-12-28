@@ -130,17 +130,11 @@
   background: var(--control);
 }
 
-:is(.choices, .presets, .rangeLabel, .duration) {
+:is(.choices, .presets) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
-}
-
-.duration output {
-  color: var(--muted);
-  font: 0.8rem/1.4 var(--font-notation);
-  font-variant-numeric: tabular-nums;
 }
 
 .presets {
@@ -150,20 +144,6 @@
     min-block-size: 2rem;
     padding: 0.18rem 0.35rem;
     font: 0.8rem/1.4 var(--font-notation);
-  }
-}
-
-.rangeLabel {
-  justify-content: space-between;
-
-  label {
-    font-weight: 650;
-  }
-
-  output {
-    color: var(--accent);
-    font: 0.85rem/1.4 var(--font-notation);
-    font-variant-numeric: tabular-nums;
   }
 }
 

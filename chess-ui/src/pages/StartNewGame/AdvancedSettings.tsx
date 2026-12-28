@@ -1,7 +1,7 @@
 import { GameConfig, OpponentType, UndoMove } from "../../game/game";
+import { moveTimePresets } from "../../game/types";
 import type { StateSetter } from "../../types";
 import { useMessages } from "../../i18n";
-import { DurationInput } from "./TimeControl";
 import styles from "./index.module.css";
 
 interface Props {
@@ -36,12 +36,20 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
 
       <div className="field">
         <label htmlFor="ply-time">{setup.engineMoveTime}</label>
-        <DurationInput
+        <input
           id="ply-time"
-          value={config.plyTime}
-          onChange={(plyTime) => setConfig({ ...config, plyTime })}
+          type="number"
+          min={moveTimePresets.beginner}
+          max={24 * 60 * 60 - 1}
+          step={0.001}
+          value={config.plyTime ?? ""}
+          aria-describedby="custom-move-time-help"
+          onChange={(event) => {
+            const { value, valueAsNumber } = event.currentTarget;
+            setConfig({ ...config, plyTime: value ? valueAsNumber : undefined });
+          }}
         />
-        <small className="muted">{setup.engineMoveTimeHelp}</small>
+        <small id="custom-move-time-help" className="muted">{setup.engineMoveTimeHelp}</small>
       </div>
 
       <div className={`field ${styles.fen}`}>
