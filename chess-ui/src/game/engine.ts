@@ -168,6 +168,14 @@ export class Engine implements GameEngine {
     await this.bounded(session, async () => {});
   }
 
+  private searchThreads(options: EngineOptions) {
+    if (!this.threads) return undefined;
+    // Fixed-depth search waits for the main thread's result, so helpers only
+    // consume CPU time. With unlimited depth, timed or unbounded searches can
+    // end on a helper's result and benefit from the full thread pool.
+    return options.depth ? 1 : this.threads;
+  }
+
   async replay(input: Replay, verify: (states: RulesState[]) => boolean, allowPastInsufficientMaterial = false) {
     const session = this.session;
     assert(session);
@@ -367,8 +375,9 @@ export class Engine implements GameEngine {
       session.connection = connection;
       try {
         worker.addMessageListener(connection.onMessage);
-        if (this.threads) {
-          this.postCommand(worker, `setoption name Threads value ${this.threads}`);
+        const threads = this.searchThreads(session.options);
+        if (threads) {
+          this.postCommand(worker, `setoption name Threads value ${threads}`);
         }
         await this.send(session, ["ucinewgame", "isready"], (line) =>
           line === "readyok" ? true : undefined, this.timeLeft(until)

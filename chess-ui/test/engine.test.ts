@@ -98,7 +98,7 @@ test("sends engine options, normalizes rank ten and parses synchronous position 
   const engine = new Engine(clocks(), async () => worker, 3);
   t.after(() => engine.quit());
   await engine.newGame({ depth: 4 });
-  assert.deepEqual(worker.commands, ["setoption name Threads value 3", "ucinewgame", "isready"]);
+  assert.deepEqual(worker.commands, ["setoption name Threads value 1", "ucinewgame", "isready"]);
   const position = `${fens.start} moves b9a:q`;
   assert.equal((await engine.fen(position)).color, "white");
   assert.deepEqual(await engine.checkers(position), ["a:", "f6"]);
@@ -114,6 +114,31 @@ test("sends engine options, normalizes rank ten and parses synchronous position 
     .filter(({ arguments: args }) => args[0] === "request:")
     .map(({ arguments: args }) => args[1]);
   assert.deepEqual(loggedCommands, worker.commands);
+});
+
+test("uses one thread for fixed depth and all threads for uncapped timed or unbounded games", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const cases: [boolean, Parameters<Engine["newGame"]>[0], string][] = [
+    [false, { depth: 4 }, "setoption name Threads value 1"],
+    [true, { depth: 4 }, "setoption name Threads value 1"],
+    [true, { depth: 4, moveTime: 1 }, "setoption name Threads value 1"],
+    [true, { moveTime: 1 }, "setoption name Threads value 4"],
+    [true, {}, "setoption name Threads value 4"],
+    [false, { moveTime: 1 }, "setoption name Threads value 4"],
+    [false, {}, "setoption name Threads value 4"],
+  ];
+  for (const [used, options, expected] of cases) {
+    const workers: Worker[] = [];
+    const engine = new Engine(clocks(used), async () => {
+      const worker = new Worker(command => command === "isready" ? "readyok" : undefined);
+      workers.push(worker);
+      return worker;
+    }, 4);
+    await engine.newGame(options);
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].commands[0], expected, JSON.stringify({ used, options }));
+    engine.quit();
+  }
 });
 
 test("search sends milliseconds and live times; diagnostics cannot become the best move", async (t) => {
