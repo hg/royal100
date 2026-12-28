@@ -1,27 +1,30 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { read } from "chessgroundx/fen.js";
+import { key2pos } from "chessgroundx/util.js";
 import * as rules from "../src/game/rules.ts";
 import { defaultConfig, OpponentType } from "../src/game/types.ts";
 import { parseBestChoice, parseBestMove, parseFen } from "../src/utils/chess.ts";
-import { depth, fens } from "../src/utils/consts.ts";
+import { boardDimensions, depth, pieces } from "../src/utils/consts.ts";
 import { generate960 } from "../src/utils/variants.ts";
 
 const defaultEngine = fileURLToPath(new URL("../../engine/royal100", import.meta.url));
 
 function nativeEngine(path, searchDepth, signal) {
   const child = spawn(path, { stdio: ["pipe", "pipe", "inherit"], signal });
+  const closed = new Promise(resolve => child.once("close", resolve));
   let failure;
   child.on("error", error => { failure = error; });
   child.stdin.on("error", error => { failure ??= error; });
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let sequence = 0;
 
-  async function command(text, expected) {
+  async function command(text, expected, onLine) {
     signal.throwIfAborted();
     child.stdin.write(`${text}\n`);
     for (;;) {
@@ -30,6 +33,7 @@ function nativeEngine(path, searchDepth, signal) {
       if (done) throw new Error(`Engine exited while waiting for ${expected}`, { cause: failure });
       if (/^(error |Unknown command:|No such option:)/.test(line)) throw new Error(line);
       if (expected.test(line)) return line;
+      onLine?.(line);
     }
   }
 
@@ -43,8 +47,19 @@ function nativeEngine(path, searchDepth, signal) {
   }
 
   return {
+    async configureThreads(requested) {
+      let limits;
+      await command("uci", /^uciok$/, line => {
+        const option = /^option name Threads type spin default \d+ min (\d+) max (\d+)$/i.exec(line);
+        if (option) limits = [Number(option[1]), Number(option[2])];
+      });
+      const [min, max] = limits ?? [1, 1];
+      const threads = integer(requested ?? String(min), "threads", min, max);
+      if (limits) await command(`setoption name Threads value ${threads}\nisready`, /^readyok$/);
+      return threads;
+    },
     newGame() {
-      return command("setoption name Threads value 1\nucinewgame\nisready", /^readyok$/);
+      return command("ucinewgame\nisready", /^readyok$/);
     },
     async replay(input, verify) {
       const { states, id } = await request({ ...input, op: "replay" });
@@ -56,11 +71,16 @@ function nativeEngine(path, searchDepth, signal) {
       return states;
     },
     async search(choice) {
-      const line = await command(`go depth ${searchDepth}`, /^best(move|choice) /);
-      return choice ? parseBestChoice(line) : parseBestMove(line);
+      let tableDraw = false;
+      const line = await command(`go depth ${searchDepth}`, /^best(move|choice) /, info => {
+        if (info === "info string tablebase draw") tableDraw = true;
+      });
+      const best = choice ? parseBestChoice(line) : parseBestMove(line);
+      return { best, tableDraw };
     },
     close() {
       child.stdin.end();
+      return closed;
     },
   };
 }
@@ -70,10 +90,11 @@ async function play(engine, fen) {
   let branch = await rules.initial(engine, fen);
   const start = rules.current(branch).fen;
   const moves = [];
+  let tableDrawPlies = 0;
   let state = rules.current(branch);
   while (!state.result) {
     const choice = Boolean(state.pending);
-    const best = await engine.search(choice);
+    const { best, tableDraw } = await engine.search(choice);
     const action = choice ? best?.choice : best && rules.token(best);
     if (!state.legal.includes(action)) {
       throw new Error(`Engine returned ${action ?? "no action"} at ${state.fen}`);
@@ -82,8 +103,9 @@ async function play(engine, fen) {
     state = rules.current(branch);
     if (choice) moves[moves.length - 1] = rules.answered(moves.at(-1), state);
     else moves.push(rules.record(state));
+    tableDrawPlies = tableDraw && !choice ? tableDrawPlies + 1 : 0;
   }
-  return { start, moves, result: rules.outcome(state), checkpoint: branch.checkpoint };
+  return { start, moves, tableDrawPlies, result: rules.outcome(state), checkpoint: branch.checkpoint };
 }
 
 // Scattered traversals across a long reversible stretch are normal piece
@@ -112,13 +134,30 @@ function isShuffle(forward, back) {
   return false;
 }
 
-export function findLoops(start, moves) {
-  const { pieces, halfMoves } = parseFen(moves.at(-1)?.fen ?? start);
-  const material = pieces.replace(/[\d/]/g, "");
-  if (material === "Kk" || material === "kK") return { positions: [], shuffles: [] };
+function hasMatingMaterial(boardFen) {
+  const nonKings = boardFen.replace(/[\d/Kk]/g, "");
+  if (/^[bn]?$/i.test(nonKings)) return false;
+  if (!/^b+$/i.test(nonKings)) return true;
+
+  // Bishops confined to one square colour cannot cover the other escapes.
+  const bishopSquareColors = new Set();
+  for (const [square, piece] of read(boardFen, boardDimensions).pieces) {
+    if (piece.role !== pieces.bishop) continue;
+    const [file, rank] = key2pos(square);
+    bishopSquareColors.add((file + rank) % 2);
+  }
+  return bishopSquareColors.size > 1;
+}
+
+export function findLoops(start, moves, tableDrawPlies = 0) {
+  const { pieces: boardFen, halfMoves } = parseFen(moves.at(-1)?.fen ?? start);
 
   // Restrict detection to the reversible stretch leading to the result.
+  // A draw proven only after some of those moves may still be a missed win.
   const first = Math.max(0, moves.length - halfMoves);
+  if (tableDrawPlies >= moves.length - first || !hasMatingMaterial(boardFen))
+    return { positions: [], shuffles: [] };
+
   const positions = new Map();
   const shuffles = new Map();
 
@@ -147,8 +186,8 @@ export function findLoops(start, moves) {
   };
 }
 
-async function saveLoop(game, loops, searchDepth, enginePath, iteration, outDir) {
-  const path = resolve(outDir, `loop-${Date.now()}-${randomUUID()}.royal100`);
+async function saveLoop(game, searchDepth, selfPlay, outDir) {
+  const path = resolve(outDir, `${Date.now()}.royal100`);
   const config = {
     ...defaultConfig, opponent: OpponentType.Auto, depth: searchDepth,
     fen: game.start, totalTime: 0, plyIncrement: 0,
@@ -160,7 +199,7 @@ async function saveLoop(game, loops, searchDepth, enginePath, iteration, outDir)
       white: { remaining: 0, total: 0 },
       black: { remaining: 0, total: 0 },
     },
-    selfPlay: { engine: enginePath, iteration, loops },
+    selfPlay,
   };
   await mkdir(outDir, { recursive: true });
   await writeFile(path, JSON.stringify(save, null, 2) + "\n", { flag: "wx" });
@@ -180,6 +219,8 @@ async function main() {
     options: {
       fen: { type: "string" },
       depth: { type: "string", default: String(depth.default) },
+      threads: { type: "string" },
+      jobs: { type: "string" },
       iterations: { type: "string", default: "1" },
       engine: { type: "string", default: defaultEngine },
       "out-dir": { type: "string", default: "self-play-results" },
@@ -189,8 +230,10 @@ async function main() {
   if (values.help) {
     console.log(`Usage: node chess-ui/scripts/self-play.mjs [options]
   --fen FEN          Use this starting position for every game
-                     (default: standard first, random Royal 960 thereafter)
+                     (default: a random Royal 960 position for every game)
   --depth N          Fixed search depth for both sides (${depth.min}–${depth.max}, default: ${depth.default})
+  --threads N        Search threads per engine (default: 1)
+  --jobs N           Concurrent games (default: available CPUs divided by threads per engine)
   --iterations N     Games to play (default: 1; 0 runs until stopped)
   --engine PATH      Native engine binary (default: engine/royal100)
   --out-dir DIR      Directory for flagged saves (default: self-play-results)`);
@@ -198,39 +241,69 @@ async function main() {
   }
   const searchDepth = integer(values.depth, "depth", depth.min, depth.max);
   const iterations = integer(values.iterations, "iterations", 0, Number.MAX_SAFE_INTEGER);
+  const cpus = availableParallelism();
+  const requestedJobs = values.jobs === undefined ? undefined : integer(values.jobs, "jobs", 1, cpus);
   const enginePath = resolve(values.engine);
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  const engine = nativeEngine(enginePath, searchDepth, controller.signal);
+  const engines = [];
+  const workers = [];
+  let nextGame = 1;
   let completed = 0;
   let saved = 0;
-  try {
-    for (let i = 1; !iterations || i <= iterations; i++) {
-      const fen = values.fen ?? (i === 1 ? fens.start : generate960());
+
+  function startEngine() {
+    const engine = nativeEngine(enginePath, searchDepth, controller.signal);
+    engines.push(engine);
+    return engine;
+  }
+
+  async function playGames(engine, threads) {
+    while (!controller.signal.aborted && (!iterations || nextGame <= iterations)) {
+      const i = nextGame++;
+      const fen = values.fen ?? generate960();
       console.log(`Game ${i}: ${fen}`);
       const game = await play(engine, fen);
       completed++;
       if (game.result.reason === "HalfMoves") {
-        const loops = findLoops(game.start, game.moves);
+        const loops = findLoops(game.start, game.moves, game.tableDrawPlies);
         if (loops.positions.length || loops.shuffles.length) {
-          const path = await saveLoop(game, loops, searchDepth, enginePath, i, values["out-dir"]);
-          console.log(`Saved ${path} (${loops.positions.length} repeated positions, ${loops.shuffles.length} move pairs)`);
+          const path = await saveLoop(game, searchDepth, { engine: enginePath, threads, iteration: i, loops },
+                                      values["out-dir"]);
+          console.log(`Saved ${path} (game ${i}: ${loops.positions.length} repeated positions, ${loops.shuffles.length} move pairs)`);
           saved++;
           continue;
         }
       }
-      console.log(`Skipped: ${game.result.reason} after ${game.moves.length} plies`);
+      console.log(`Skipped game ${i}: ${game.result.reason} after ${game.moves.length} plies`);
     }
+  }
+
+  try {
+    const first = startEngine();
+    const threads = await first.configureThreads(values.threads);
+    const jobs = Math.min(iterations || Infinity, requestedJobs ?? Math.max(1, Math.floor(cpus / threads)));
+    console.log(`Concurrent games: ${jobs}; search threads per engine: ${threads}`);
+    workers.push(playGames(first, threads));
+    for (let i = 1; i < jobs; i++) {
+      const engine = startEngine();
+      workers.push(engine.configureThreads(values.threads).then(count => playGames(engine, count)));
+    }
+    await Promise.all(workers);
   } catch (error) {
-    if (!controller.signal.aborted) throw error;
-    console.log("Stopped; incomplete game discarded.");
+    if (!controller.signal.aborted) {
+      stop();
+      throw error;
+    }
   } finally {
-    engine.close();
+    await Promise.allSettled(workers);
+    await Promise.all(engines.map(engine => engine.close()));
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   }
+  if (controller.signal.aborted) console.log("Stopped; incomplete games discarded.");
   console.log(`${completed} completed, ${saved} saved.`);
 }
 

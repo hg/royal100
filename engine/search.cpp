@@ -4,12 +4,12 @@
 #include <iostream>
 #include <sstream>
 
+#include "endgame.h"
 #include "evaluate.h"
 #include "misc.h"
 #include "movegen.h"
 #include "movepick.h"
 #include "position.h"
-#include "queenmate.h"
 #include "search.h"
 #include "thread.h"
 #include "timeman.h"
@@ -28,6 +28,10 @@ namespace {
 
   // Different node types, used as a template parameter
   enum NodeType { NonPV, PV };
+
+  // At most two captures from a three-piece ending.
+  constexpr int SparseEndgameMaxPieces = 5;
+  Endgame::TradeTables tradeTables; // Set for this root before helper threads start.
 
   constexpr uint64_t TtHitAverageWindow     = 4096;
   constexpr uint64_t TtHitAverageResolution = 1024;
@@ -137,7 +141,15 @@ void MainThread::search() {
 
   Color us = rootPos.side_to_move();
   Time.init(Limits, us, rootPos.game_ply());
-  const bool queenEnding = QueenMate::covers(rootPos);
+  const bool clocked = Limits.movetime || Limits.time[us] || Limits.use_time_management();
+  const TimePoint moveBudget = Limits.movetime ? Limits.movetime : Time.optimum();
+  auto interrupted = [&] {
+      // Reserve time for normal search if the endgame table is still being built.
+      return Threads.stop.load(std::memory_order_relaxed) || Limits.npmsec
+          || (clocked && now() - Limits.startTime >= moveBudget / 2);
+  };
+  const bool solvedEnding = !rootMoves.empty() && Endgame::covers(rootPos)
+      && Endgame::prepare(rootPos, interrupted);
 
   if (rootMoves.empty())
   {
@@ -146,14 +158,14 @@ void MainThread::search() {
       sync_line() << "info depth 0 score "
                   << UCI::value(Rules::inspect(rootPos).result == Rules::Result::Mate ? -VALUE_MATE : VALUE_DRAW);
   }
-  else if (queenEnding)
+  else if (solvedEnding)
   {
       for (auto& rootMove : rootMoves)
       {
           StateInfo state;
           Move move = std::get<Move>(rootMove.pv.front());
           rootPos.do_move(move, state);
-          rootMove.score = -QueenMate::score(rootPos, 1);
+          rootMove.score = -Endgame::score(rootPos, 1);
           if (rootMove.score >= VALUE_MATE_IN_MAX_PLY)
           {
               // With equally fast mates, prefer the more direct king approach.
@@ -161,6 +173,8 @@ void MainThread::search() {
               Square defender = rootPos.square<KING>(~us);
               rootMove.tbRank = -distance<File>(king, defender) - distance<Rank>(king, defender);
           }
+          else if (rootMove.score == VALUE_DRAW && rootPos.captured_piece())
+              rootMove.tbRank = 1; // Take the free draw instead of waiting.
           rootPos.undo_move(move);
           rootMove.selDepth = 1;
       }
@@ -168,10 +182,15 @@ void MainThread::search() {
           return a.score != b.score ? a.score > b.score : a.tbRank > b.tbRank;
       });
       completedDepth = 1;
+      if (Limits.searchmoves.empty() && rootMoves.front().score == VALUE_DRAW)
+          sync_line() << "info string tablebase draw";
       sync_line() << UCI::pv(rootPos, 1, -VALUE_INFINITE, VALUE_INFINITE);
   }
   else
   {
+      const int pieces = rootPos.count<ALL_PIECES>();
+      tradeTables = pieces >= 4 && pieces <= SparseEndgameMaxPieces
+                  ? Endgame::prepare_trades(rootPos, interrupted) : Endgame::TradeTables{};
       Threads.start_searching(); // start non-main threads
       Thread::search();          // main thread start searching
   }
@@ -205,7 +224,7 @@ void MainThread::search() {
   if (Limits.npmsec)
       Time.availableNodes += Limits.inc[us] - Threads.nodes_searched();
 
-   Thread* bestThread = !queenEnding && completedDepth && Options["MultiPV"].as_int() == 1 && !Limits.depth
+  Thread* bestThread = !solvedEnding && completedDepth && Options["MultiPV"].as_int() == 1 && !Limits.depth
                      ? Threads.get_best_thread() : this;
 
   bestPreviousScore = bestThread->rootMoves[0].score;
@@ -495,6 +514,62 @@ namespace {
     return best;
   }
 
+  // Resolve captures and queen promotions before trusting the static evaluation.
+  // In check there is no stand-pat value, and every legal evasion matters.
+  template <NodeType NT>
+  Value quiescence(Position& pos, Stack* ss, Value alpha, Value beta) {
+    Thread& th = *pos.this_thread();
+    if (&th == Threads.main())
+        Threads.main()->check_time();
+    if (Threads.stop.load(std::memory_order_relaxed))
+        return value_draw(&th);
+
+    bool inCheck = pos.checkers();
+    if constexpr (NT == PV)
+        th.selDepth = std::max(th.selDepth, ss->ply + 1);
+
+    Value best = inCheck ? -VALUE_INFINITE : evaluate(pos);
+    if (ss->ply >= MAX_PLY)
+        return inCheck ? value_draw(&th) : best;
+    if (best >= beta) return best;
+    alpha = std::max(alpha, best);
+
+    Stack* child = ss + 1;
+    child->ply = ss->ply + 1;
+    if constexpr (NT == PV)
+        child->pv = &th.lines[child->ply];
+
+    const PieceToHistory* history[] = { (ss-1)->continuationHistory };
+    MovePicker moves(pos, MOVE_NONE, DEPTH_QS_NO_CHECKS, &th.mainHistory,
+                     &th.captureHistory, history, SQ_NONE);
+    for (Move move; (move = moves.next_move()) != MOVE_NONE;)
+    {
+        if (!pos.legal(move)) continue;
+        if (!inCheck && type_of(move) == NORMAL && !pos.see_ge(move, -PawnValueMg)
+            && !pos.gives_check(move))
+            continue;
+
+        ss->continuationHistory =
+            &Threads.continuation_history()[inCheck][pos.capture_or_promotion(move)]
+                                           [pos.moved_piece(move)][to_sq(move)];
+        StateInfo state;
+        pos.do_move(move, state);
+        Value value = -search<NT>(pos, child, -beta, -alpha, 0, false);
+        pos.undo_move(move);
+        if (Threads.stop.load(std::memory_order_relaxed)) return VALUE_ZERO;
+
+        best = std::max(best, value);
+        if (value > alpha)
+        {
+            if constexpr (NT == PV)
+                prepend(*ss->pv, move, child->pv);
+            if (value >= beta) break;
+            alpha = value;
+        }
+    }
+    return best;
+  }
+
   // search<>() is the main search function for both PV and non-PV nodes
 
   template <NodeType NT>
@@ -508,9 +583,18 @@ namespace {
         auto result = Rules::adjudicate(pos, hasLegalMove(pos));
         if (result == Rules::Result::Mate) return mated_in(ss->ply);
         if (result != Rules::Result::Live) return VALUE_DRAW;
+        if (tradeTables.any() && pos.count<ALL_PIECES>() == 3)
+        {
+            if (Value score = Endgame::probe_trade(pos, ss->ply, tradeTables); score != VALUE_NONE)
+                return score;
+        }
         if (pos.is_draw(ss->ply)) return value_draw(pos.this_thread());
     }
-    if (depth <= 0) return evaluate(pos);
+    if (depth <= 0) {
+        // An explicit depth-zero coronation probe only scores the choices.
+        if (ss->ply == 0) return evaluate(pos);
+        return quiescence<NT>(pos, ss, alpha, beta);
+    }
 
     assert(-VALUE_INFINITE <= alpha && alpha < beta && beta <= VALUE_INFINITE);
     assert(PvNode || (alpha == beta - 1));
@@ -676,7 +760,9 @@ moves_loop: // When in check, search starts from here
       newDepth = depth - 1;
 
       // Step 13. Pruning at shallow depth (~200 Elo)
+      // Do not prune evasions: a quiet king move may be the only way out of check.
       if (  !rootNode
+          && !ss->inCheck
           && pos.non_pawn_material(us)
           && bestValue > VALUE_TB_LOSS_IN_MAX_PLY)
       {
@@ -789,8 +875,11 @@ moves_loop: // When in check, search starts from here
 
       // Step 16. Reduced depth search (LMR, ~200 Elo). If the move fails high it will be
       // re-searched at full depth.
+      // Keep full depth near a mating net in a sparse pawnless ending.
       if (    depth >= 3
           &&  moveCount > 1 + 2 * rootNode
+          && !(pos.count<ALL_PIECES>() <= SparseEndgameMaxPieces && !pos.pieces(PAWN)
+               && distance(pos.square<KING>(WHITE), pos.square<KING>(BLACK)) <= 2)
           && (!rootNode || thisThread->best_move_count(move) == 0)
           && (  !captureOrPromotion
               || moveCountPruning

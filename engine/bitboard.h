@@ -58,7 +58,7 @@ constexpr Bitboard EPRanks     = Rank3BB | Rank4BB | Rank7BB | Rank8BB;
 
 constexpr Bitboard KingFlank[FILE_NB] = {
   QueenSide ^ FileDBB, QueenSide, QueenSide,
-  CenterFiles, CenterFiles,
+  CenterFiles, CenterFiles, CenterFiles, CenterFiles,
   KingSide, KingSide, KingSide ^ FileGBB
 };
 

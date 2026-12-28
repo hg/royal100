@@ -233,7 +233,7 @@ namespace {
     attackedBy2[Us] = dblAttackByPawn | (attackedBy[Us][KING] & attackedBy[Us][PAWN]);
 
     // Init our king safety tables
-    Square s = make_square(std::clamp(file_of(ksq), FILE_B, FILE_G),
+    Square s = make_square(std::clamp(file_of(ksq), FILE_B, FILE_I),
                            std::clamp(rank_of(ksq), RANK_2, RANK_9));
     kingRing[Us] = attacks_bb<KING>(s) | s;
 
@@ -491,9 +491,15 @@ namespace {
     // Penalty if king flank is under attack, potentially moving toward the king
     score -= FlankAttacks * kingFlankAttack;
 
-    // Keep the mating guidance for endings the bare-king evaluator leaves
-    // to the full evaluation, such as rook and pawn versus king.
-    if (pos.count<ALL_PIECES>(Us) == 1)
+    // Reward king activity and confinement when a slider has a clear
+    // material advantage. A lone pawn need not prevent that squeeze.
+    bool bareKing = pos.count<ALL_PIECES>(Us) == 1;
+    bool sparseAdvantage = pos.count<ALL_PIECES>() <= 6
+                        && pos.count<PAWN>() <= 1
+                        && pos.non_pawn_material(Them) - pos.non_pawn_material(Us)
+                           + PawnValueMg * (pos.count<PAWN>(Them) - pos.count<PAWN>(Us))
+                           >= RookValueMg - BishopValueMg;
+    if (bareKing || sparseAdvantage)
     {
         Bitboard sliders = pos.pieces(Them, ROOK, QUEEN);
         int progress = 0;
@@ -501,6 +507,20 @@ namespace {
             progress = std::max(progress, slider_mate_progress(pop_lsb(&sliders),
                                                                pos.square<KING>(Them), ksq));
         score -= make_score(progress, progress);
+
+        // Against a lone minor, material and mobility keep the royal and
+        // its king apart. Bring them both up to cut off the defender.
+        if (pos.count<ALL_PIECES>() == 4 && pos.count<BISHOP>() + pos.count<KNIGHT>() == 1
+            && pos.count<ALL_PIECES>(Them) == 2 && pos.pieces(Them, PRINCE, PRINCESS))
+        {
+            int edge = edge_distance(file_of(ksq)) + edge_distance(rank_of(ksq));
+            Square king = pos.square<KING>(Them);
+            Square royal = lsb(pos.pieces(Them, PRINCE, PRINCESS));
+            Bitboard covered = attackedBy[Them][ALL_PIECES] & attacks_bb<KING>(ksq);
+            int royalProgress = 70 * (8 - edge) - 55 * distance(king, ksq) - 80 * distance(royal, ksq)
+                              + 40 * popcount(covered);
+            score -= make_score(royalProgress, royalProgress);
+        }
     }
 
     if constexpr (T)
@@ -838,6 +858,41 @@ namespace {
         score = PieceValue[EG][pos.piece_on(slider)]
               + slider_mate_progress(slider, attackingKing, defendingKing);
     }
+    else if (strongCount == 3 && pos.count<BISHOP>(strong) == 2)
+    {
+        Bitboard bishops = pos.pieces(strong, BISHOP);
+        Square first = pop_lsb(&bishops);
+        Square second = lsb(bishops);
+        if (!opposite_colors(first, second))
+            return VALUE_DRAW;
+
+        int fileEdge = edge_distance(file_of(defendingKing));
+        int rankEdge = edge_distance(rank_of(defendingKing));
+        Bitboard covered = attacks_bb<BISHOP>(first, pos.pieces())
+                         | attacks_bb<BISHOP>(second, pos.pieces())
+                         | attacks_bb<KING>(attackingKing);
+        // Both colours of escape square can be covered, but only as the
+        // bishops and king work together to drive the defender to a corner.
+        score = 2 * BishopValueEg
+              + 100 * (8 - fileEdge - rankEdge)
+              - 40 * (distance<File>(attackingKing, defendingKing)
+                    + distance<Rank>(attackingKing, defendingKing))
+              + 20 * popcount(covered & attacks_bb<KING>(defendingKing));
+    }
+    else if (strongCount == 3 && pos.pieces(strong, BISHOP) && pos.pieces(strong, PAWN))
+    {
+        Square pawn = pos.square<PAWN>(strong);
+        File file = file_of(pawn);
+        Square corner = make_square(file, relative_rank(strong, RANK_10));
+        // The rook pawn can only promote in this corner. The wrong bishop
+        // cannot drive the defender out, even with support from its king.
+        if ((file == FILE_A || file == FILE_J)
+            && opposite_colors(pos.square<BISHOP>(strong), corner)
+            && distance(defendingKing, corner) <= 1)
+            return VALUE_DRAW;
+
+        return VALUE_NONE;
+    }
     else if (strongCount == 3 && pos.count<KNIGHT>(strong) == 2)
     {
         int fileEdge = edge_distance(file_of(defendingKing));
@@ -930,12 +985,15 @@ namespace {
     pe = Pawns::probe(pos);
     score += pe->pawn_score(WHITE) - pe->pawn_score(BLACK);
 
-    // Keep the full evaluation against a bare king. A promotion can cross
-    // the lazy threshold and drop the bonuses for the remaining passed pawns,
-    // making a stronger position score worse than keeping the pawn.
+    // In sparse endings, keep the positional terms that guide conversion
+    // even when the material advantage alone crosses the lazy threshold.
     Value v = (mg_value(score) + eg_value(score)) / 2;
-    if (abs(v) > LazyThreshold + pos.non_pawn_material() / 64
-        && pos.count<ALL_PIECES>(WHITE) > 1 && pos.count<ALL_PIECES>(BLACK) > 1)
+    Value material = pos.non_pawn_material();
+    bool royalEndgame = material < SpaceThreshold && pos.pieces(PRINCE, PRINCESS);
+    if (abs(v) > LazyThreshold + material / 64
+        && pos.count<ALL_PIECES>() > 6
+        && pos.count<ALL_PIECES>(WHITE) > 1 && pos.count<ALL_PIECES>(BLACK) > 1
+        && !royalEndgame)
        return pos.side_to_move() == WHITE ? v : -v;
 
     // Main evaluation begins here
@@ -947,7 +1005,9 @@ namespace {
     score +=  pieces<WHITE, KNIGHT>() - pieces<BLACK, KNIGHT>()
             + pieces<WHITE, BISHOP>() - pieces<BLACK, BISHOP>()
             + pieces<WHITE, ROOK  >() - pieces<BLACK, ROOK  >()
-            + pieces<WHITE, QUEEN >() - pieces<BLACK, QUEEN >();
+            + pieces<WHITE, QUEEN >() - pieces<BLACK, QUEEN >()
+            + pieces<WHITE, PRINCESS>() - pieces<BLACK, PRINCESS>()
+            + pieces<WHITE, PRINCE>() - pieces<BLACK, PRINCE>();
 
     score += mobility[WHITE] - mobility[BLACK];
 
@@ -956,6 +1016,23 @@ namespace {
             + threats<WHITE>() - threats<BLACK>()
             + passed< WHITE>() - passed< BLACK>()
             + space<  WHITE>() - space<  BLACK>();
+
+    if (!material && (shift<NORTH>(pos.pieces(WHITE, PAWN)) & pos.pieces(BLACK, PAWN)))
+    {
+        // With pawns blocking one another, the king has to approach the
+        // opposing pawns to break the blockade. Cap the bonus when one
+        // king starts far from the fight.
+        auto king_distance_to_pawn = [&](Color us) {
+            Square king = pos.square<KING>(us);
+            Bitboard pawns = pos.pieces(~us, PAWN);
+            int nearest = FILE_NB;
+            while (pawns)
+                nearest = std::min(nearest, distance(king, pop_lsb(&pawns)));
+            return nearest;
+        };
+        int lead = king_distance_to_pawn(BLACK) - king_distance_to_pawn(WHITE);
+        score += make_score(0, 64 * std::clamp(lead, -4, 4));
+    }
 
     // Derive single value from mg and eg parts of score
     v = winnable(score);
