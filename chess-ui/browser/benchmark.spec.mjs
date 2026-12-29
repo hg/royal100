@@ -1,14 +1,12 @@
 import { test } from "@playwright/test";
-import {readFileSync} from "node:fs";
-import {fens} from "../src/utils/consts.ts";
-import fixtures from "../test/data/coronation-rules.json" with {type:"json"};
+import {live as positions} from "../../bench/positions.mjs";
 
-test("two-thread release search benchmark",async ({page})=>{
+test("release search benchmark",async ({page})=>{
   test.skip(!process.env.BENCH);
   test.setTimeout(90000);
-  const {moves}=JSON.parse(readFileSync("test/data/coronation-timeout.royal100"));
+  const mode=process.env.ROYAL100_WASM_MODE || "auto";
+  await page.addInitScript(mode=>{window.__ROYAL100_WASM_MODE=mode},mode);
   await page.goto("/?play=offline");
-  const positions=[[fens.start], [moves[19].fen], [moves[53].fen,"j1c1"], [fixtures[4].startFen,"j2j8"]];
   const runs=await page.evaluate(async positions=>{
     const {Engine,offlineWorker}=await import("/src/game/engine.ts");
     const samples=positions.map(()=>[]);
@@ -26,10 +24,10 @@ test("two-thread release search benchmark",async ({page})=>{
         receive(line);
       });
       return worker;
-    },2);
+    },window.__ROYAL100_WASM_MODE==="single"?1:2);
     await engine.newGame({moveTime:1});
-    for(let round=0;round<7;round++) for(const [i,[fen,capture]] of positions.entries()) {
-      const input={position:{fen:fen.replace(/\s+/g," ")},actions:capture?[capture]:[]};
+    for(let round=0;round<8;round++) for(const [i,[fen,actions]] of positions.entries()) {
+      const input={position:{fen},actions:[...actions]};
       const states=await engine.replay(input,()=>true);
       if(!states) throw Error(fen);
        totals={nodes:0,ms:0};
@@ -48,6 +46,6 @@ test("two-thread release search benchmark",async ({page})=>{
   },positions);
   for(const run of runs) console.log([0,1].map(i=>{
     const series=run.map(r=>r[i]).sort((a,b)=>a-b);
-    return (series[2]+series[3])/2;
+    return series[3];
   }));
 });

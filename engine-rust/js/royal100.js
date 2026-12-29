@@ -14,11 +14,14 @@ const Royal100 = (() => {
       const file = options.locateFile || locate;
       const worker = new WorkerClass(file("royal100.worker.js"));
       const listeners = new Set();
+      const helpers = new Set();
       let live = true, ready = false;
       const stop = () => {
         live = false;
         listeners.clear();
-        return worker.terminate();
+        const closing = [...helpers,worker].map(w => w.terminate());
+        helpers.clear();
+        return Promise.all(closing);
       };
       const timeout = setTimeout(() => fail(Error("Engine initialization timed out")), 5000);
       function fail(error) {
@@ -28,10 +31,33 @@ const Royal100 = (() => {
         Promise.resolve(stop()).then(() => reject(error));
       }
       on(worker, "error", fail);
+      // Chromium may defer starting nested workers while their creator
+      // waits in Atomics.wait. Launch siblings from the async dispatcher.
+      function spawn(data) {
+        let helper;
+        const close = () => {
+          helpers.delete(helper);
+          helper?.terminate();
+        };
+        const failed = error => {
+          close();
+          if (Atomics.compareExchange(data.status,0,0,-1) === 0) Atomics.notify(data.status,0);
+          else if (Atomics.load(data.status,0) === 1) fail(error);
+        };
+        try {
+          helper = new WorkerClass(file("royal100.worker.js"),{name:"royal100-helper"});
+          helpers.add(helper);
+          on(helper,"error",failed);
+          on(helper,"message",reply => reply.error ? failed(Error(reply.error)) : close());
+          helper.postMessage(data);
+        } catch (error) { failed(error); }
+      }
       on(worker, "message", message => {
         if (!live) return;
         if (typeof message === "string") {
           for (const listener of listeners) listener(message);
+        } else if (message.id) {
+          spawn(message);
         } else if (message.error) {
           fail(Error(message.error));
         } else if (message.ready) {

@@ -11,7 +11,7 @@ const inProcessWasm = wasmScript && process.versions.deno
 const aPawnFen = "rnbskqtbnr/pppppppppp/55/55/55/P9/55/55/1PPPPPPPPP/RNBSKQTBNR b KQkq Ss - 0 1";
 const bPawnFen = "rnbskqtbnr/pppppppppp/55/55/55/1P8/55/55/P1PPPPPPPP/RNBSKQTBNR b KQkq Ss - 0 1";
 
-test("WASM: commands stay ordered during startup, pthread pool growth and shrink", wasmOnly, async t => {
+test("WASM: commands stay ordered during startup, pool growth and shrink", wasmOnly, async t => {
   const engine = launch(t);
   const startup = await engine.command([
     "position startpos moves a2a5",
@@ -36,6 +36,21 @@ test("WASM: commands stay ordered during startup, pthread pool growth and shrink
   assert.deepEqual(resized.filter(line => line.startsWith("fen: ")), [`fen: ${bPawnFen}`, `fen: ${startFen}`]);
   assert.match(resized.at(-1), /^bestmove b1c3(?: ponder \S+)?$/);
   await engine.exit();
+});
+
+test("WASM: reported capacity and actual pool size survive resize and stop", inProcessWasm, async t => {
+  const engine = await loadWasm(wasmScript);
+  t.after(() => engine.terminate());
+  const max = engine.mode === "single" ? 1 : 16;
+  const options = await messages(engine, ["uci"], /^uciok$/);
+  assert.ok(options.includes(`option name Threads type spin default 1 min 1 max ${max}`));
+  for (const requested of [1,4,1,3,max+1,128,1]) {
+    const lines = await messages(engine, [`setoption name Threads value ${requested}`, "threads"], /^threads:/);
+    assert.deepEqual(lines, [`threads: ${Math.min(max, requested)}`]);
+    const reply = await messages(engine, ["go infinite", "isready", "stop"], /^bestmove /);
+    assert.ok(reply.includes("readyok"));
+    assert.match(reply.at(-1), /^bestmove [a-j]/);
+  }
 });
 
 // Use the generated JS API directly here instead of the line protocol bridge.

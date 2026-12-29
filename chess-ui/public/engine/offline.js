@@ -1,13 +1,17 @@
-// A classic worker keeps Emscripten, its nested pthreads and synchronous
-// command handling away from the clock and watchdog on the UI thread.
+// Choose before fetching WASM. Fixed-depth sessions request one thread.
+// An explicit mode is reserved for the browser compatibility suites.
 importScripts("/engine/royal100.js");
-const ready = Royal100({
-  locateFile: name => `/engine/${name}`,
-  mainScriptUrlOrBlob: new URL("/engine/royal100.js", self.location.href).href,
-}).then(engine => {
-  engine.addMessageListener(line => self.postMessage(line));
-  return engine;
-});
+let ready;
 self.onmessage = event => {
+  const mode = self.name || "auto";
+  const threads = Number(/^setoption name Threads value (\d+)$/.exec(event.data)?.[1] || 1);
+  ready ??= Royal100({mode, threads}).then(engine => {
+    if (mode !== "auto" && mode !== engine.mode) {
+      engine.terminate();
+      throw Error("Unexpected engine mode");
+    }
+    engine.addMessageListener(line => self.postMessage(line));
+    return engine;
+  });
   ready.then(engine => engine.postMessage(event.data)).catch(() => self.postMessage("error worker"));
 };

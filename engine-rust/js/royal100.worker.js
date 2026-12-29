@@ -2,13 +2,10 @@
 // over the dispatcher's memory, then runs precisely one Rust thread.
 const node = typeof process === "object" && !!process.versions?.node;
 const port = node ? require("node:worker_threads").parentPort : self;
-const WorkerClass = node ? require("node:worker_threads").Worker : Worker;
-const script = node ? __filename : self.location.href;
 const send = value => port.postMessage(value);
 const decode = new TextDecoder();
 const encode = new TextEncoder();
 let moduleCode, memory, api, nextId = 1;
-const helpers = new Set();
 const view = () => new DataView(memory.buffer);
 // TextDecoder in browsers requires a non-shared view.
 const string = (ptr, length) => decode.decode(new Uint8Array(memory.buffer, ptr, length).slice());
@@ -16,31 +13,14 @@ const fail = error => send({ error: String(error?.stack || error) });
 
 function spawn(arg) {
   const id = ++nextId;
-  let helper;
   try {
     const status = new Int32Array(new SharedArrayBuffer(4));
-    helper = new WorkerClass(script);
-    const done = message => {
-      helpers.delete(helper);
-      helper.terminate();
-      if (message?.error) fail(message.error);
-    };
-    if (node) {
-      helper.on("error", fail);
-      helper.on("message", done);
-    } else {
-      helper.onerror = fail;
-      helper.onmessage = ({data}) => done(data);
-    }
-    helpers.add(helper);
-    helper.postMessage({id, arg, moduleCode, memory, status});
+    send({id, arg, moduleCode, memory, status});
     // The synchronous WASI ABI needs a definitive success/failure result.
     // Only the dedicated worker waits, never the browser's main thread.
     Atomics.wait(status, 0, 0, 2000);
-    if (Atomics.load(status, 0) === 1) return id;
+    if (Atomics.compareExchange(status, 0, 0, -1) === 1) return id;
   } catch { /* Report EAGAIN to Rust; the old pool remains valid. */ }
-  helpers.delete(helper);
-  helper?.terminate();
   return -6;
 }
 
@@ -104,12 +84,12 @@ async function message(data) {
     ({moduleCode,memory}=data);
     try {
       api = instantiate();
-      Atomics.store(data.status,0,1);
+      if (Atomics.compareExchange(data.status,0,0,1) !== 0) return send({done:data.id});
       Atomics.notify(data.status,0);
     } catch {
       Atomics.store(data.status,0,-1);
       Atomics.notify(data.status,0);
-      return;
+      return send({done:data.id});
     }
     api.wasi_thread_start(data.id,data.arg);
     send({done:data.id});

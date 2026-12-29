@@ -23,7 +23,7 @@ export interface EngineTransport {
 }
 
 export async function offlineWorker(): Promise<EngineTransport> {
-  const worker = new Worker("/engine/offline.js");
+  const worker = new Worker("/engine/offline.js", {name: window.__ROYAL100_WASM_MODE ?? "auto"});
   let receive: ((line: string) => void) | undefined;
   worker.onmessage = ({data}) => receive?.(data);
   worker.onerror = worker.onmessageerror = () => receive?.("error worker");
@@ -177,7 +177,7 @@ export class Engine implements GameEngine {
     // Fixed-depth search waits for the main thread's result, so helpers only
     // consume CPU time. With unlimited depth, timed or unbounded searches can
     // end on a helper's result and benefit from the full thread pool.
-    return options.depth ? 1 : this.threads;
+    return options.depth ? 1 : Math.min(16, Math.max(1, Math.floor(this.threads)));
   }
 
   async replay(input: Replay, verify: (states: RulesState[]) => boolean, allowPastInsufficientMaterial = false) {
