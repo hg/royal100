@@ -22,14 +22,20 @@ impl Colour {
     pub fn name(self) -> &'static str {
         if self == White { "white" } else { "black" }
     }
-    pub fn sign(self) -> i32 {
-        if self == White { 1 } else { -1 }
+    pub const fn sign(self) -> i32 {
+        match self {
+            White => 1,
+            Black => -1,
+        }
     }
     pub fn home(self) -> u8 {
         self as u8 * 90
     }
-    pub fn relative(self, rank: u8) -> u8 {
-        if self == White { rank } else { 9 - rank }
+    pub const fn relative(self, rank: u8) -> u8 {
+        match self {
+            White => rank,
+            Black => 9 - rank,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -56,10 +62,10 @@ impl Kind {
             ch.to_ascii_lowercase()
         }
     }
-    pub fn value(self) -> i32 {
+    pub const fn value(self) -> i32 {
         [0, 124, 781, 825, 1276, 2500, 2538, 5000, 3000][self as usize]
     }
-    pub fn end_value(self) -> i32 {
+    pub const fn end_value(self) -> i32 {
         [0, 206, 854, 915, 1380, 2500, 2682, 5000, 3000][self as usize]
     }
 }
@@ -124,21 +130,18 @@ impl Sq {
         } else {
             5
         };
-        ATTACKS[low.i()].rays[ray] & ATTACKS[high.i()].rays[ray + 2]
+        ray_from(low, ray) & ray_from(high, ray + 2)
     }
     #[inline(always)]
     fn ray(self, d: usize, occ: Bits) -> Bits {
-        let line = ATTACKS[self.i()].rays[d];
+        let line = ray_from(self, d);
         let blockers = line & occ;
-        if blockers == 0 {
-            return line;
-        }
         let first = if d & 2 == 0 {
             blockers.trailing_zeros()
         } else {
-            127 - blockers.leading_zeros()
+            blockers.leading_zeros()
         };
-        line ^ ATTACKS[first as usize].rays[d]
+        line ^ RAYS[d][first as usize]
     }
     #[inline]
     pub fn rook(self, occ: Bits) -> Bits {
@@ -177,14 +180,21 @@ pub fn last(b: Bits) -> Sq {
     debug_assert_ne!(b, 0);
     Sq(127 - b.leading_zeros() as u8)
 }
-pub fn squares(mut b: Bits) -> impl Iterator<Item = Sq> {
+pub fn squares(b: Bits) -> impl Iterator<Item = Sq> {
+    let mut low = b as u64;
+    let mut high = (b >> 64) as u64;
     std::iter::from_fn(move || {
-        if b == 0 {
-            return None;
+        if low != 0 {
+            let square = low.trailing_zeros() as u8;
+            low &= low - 1;
+            Some(Sq(square))
+        } else if high != 0 {
+            let square = 64 + high.trailing_zeros() as u8;
+            high &= high - 1;
+            Some(Sq(square))
+        } else {
+            None
         }
-        let sq = first(b);
-        b &= b - 1;
-        Some(sq)
     })
 }
 #[derive(Clone, Copy)]
@@ -194,7 +204,6 @@ struct Attacks {
     pawn: [Bits; 2],
     lines: [Bits; 2],
     royal: Bits,
-    rays: [Bits; 8],
     walls: [(Bits, Bits); 8],
 }
 const fn target(x: i32, y: i32) -> Bits {
@@ -204,6 +213,49 @@ const fn target(x: i32, y: i32) -> Bits {
         0
     }
 }
+const DIRECTIONS: [(i32, i32); 8] = [
+    (0, 1),
+    (1, 0),
+    (0, -1),
+    (-1, 0),
+    (1, 1),
+    (-1, 1),
+    (-1, -1),
+    (1, -1),
+];
+
+const fn ray_index(s: Sq, d: usize) -> usize {
+    if d & 2 == 0 { s.i() } else { 127 - s.i() }
+}
+
+#[inline(always)]
+fn ray_from(s: Sq, d: usize) -> Bits {
+    RAYS[d][ray_index(s, d)]
+}
+
+// Index the blocker lookup directly by trailing/leading zero count. An
+// empty ray intersection yields 128, whose entry leaves the ray intact.
+static RAYS: [[Bits; 129]; 8] = {
+    let mut table = [[0; 129]; 8];
+    let mut d = 0;
+    while d < 8 {
+        let (dx, dy) = DIRECTIONS[d];
+        let mut i = 0;
+        while i < 100 {
+            let (x, y) = (i % 10, i / 10);
+            let ray = &mut table[d][ray_index(Sq(i as u8), d)];
+            let mut step = 1;
+            while step < 10 {
+                *ray |= target(x + step * dx, y + step * dy);
+                step += 1;
+            }
+            i += 1;
+        }
+        d += 1;
+    }
+    table
+};
+
 static ATTACKS: [Attacks; 100] = {
     let mut table = [Attacks {
         king: 0,
@@ -211,7 +263,6 @@ static ATTACKS: [Attacks; 100] = {
         pawn: [0; 2],
         lines: [0; 2],
         royal: 0,
-        rays: [0; 8],
         walls: [(0, 0); 8],
     }; 100];
     let mut i = 0;
@@ -224,16 +275,7 @@ static ATTACKS: [Attacks; 100] = {
         ];
         let mut d = 0;
         while d < 8 {
-            let (dx, dy) = [
-                (0, 1),
-                (1, 0),
-                (0, -1),
-                (-1, 0),
-                (1, 1),
-                (-1, 1),
-                (-1, -1),
-                (1, -1),
-            ][d];
+            let (dx, dy) = DIRECTIONS[d];
             let (nx, ny) = [
                 (1, 2),
                 (2, 1),
@@ -253,12 +295,7 @@ static ATTACKS: [Attacks; 100] = {
             let dest = target(x + 2 * dx, y + 2 * dy);
             a.walls[d] = (through, dest);
             a.royal |= dest;
-            let mut step = 1;
-            while step < 10 {
-                a.rays[d] |= target(x + step * dx, y + step * dy);
-                step += 1;
-            }
-            a.lines[d / 4] |= a.rays[d];
+            a.lines[d / 4] |= RAYS[d][ray_index(Sq(i as u8), d)];
             d += 1;
         }
         a.royal |= a.king;
@@ -266,6 +303,25 @@ static ATTACKS: [Attacks; 100] = {
     }
     table
 };
+
+#[test]
+fn slider_rays_stop_at_first_blocker() {
+    for s in squares(ALL) {
+        for (d, (dx, dy)) in DIRECTIONS.into_iter().enumerate() {
+            let (x, y) = (s.file() as i32, s.rank() as i32);
+            let mut expected = 0;
+            for step in 1..10 {
+                let blocker = target(x + step * dx, y + step * dy);
+                if blocker == 0 {
+                    break;
+                }
+                expected |= blocker;
+                assert_eq!(s.ray(d, ALL & !expected | blocker), expected);
+            }
+            assert_eq!(s.ray(d, 0), expected);
+        }
+    }
+}
 
 #[test]
 fn boundaries_and_reverse_paths() {

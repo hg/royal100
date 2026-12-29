@@ -228,6 +228,7 @@ enum Phase {
 struct Frame {
     p: Position,
     key: u64,
+    checkers: Option<Bits>,
     ply: usize,
     depth: i32,
     alpha: i32,
@@ -266,6 +267,7 @@ impl Frame {
         Self {
             p,
             key: 0,
+            checkers: None,
             ply: 0,
             depth: 0,
             alpha: 0,
@@ -328,7 +330,9 @@ impl Frame {
     ) {
         let p = &self.p;
         self.key = p.key();
-        self.check = p.checkers() != 0;
+        let checkers = *self.checkers.get_or_insert_with(|| p.checkers());
+        let threats = p.king_threats(checkers);
+        self.check = checkers != 0;
         self.eval = 32002;
         self.improving = false;
         let root = ancestors.is_empty();
@@ -336,7 +340,7 @@ impl Frame {
         self.prev_count = ancestors.last().map_or(0, |f| f.index);
         self.primary_killer = killers[0];
         if !root && !p.pending {
-            match p.outcome(p.has_moves(), false) {
+            match p.outcome(p.has_moves_with(threats), false) {
                 Outcome::Live => {}
                 Outcome::Mate => return self.finish(-MATE + self.ply as i32),
                 _ => return self.finish(0),
@@ -378,11 +382,11 @@ impl Frame {
             return self.finish(if self.check && self.ply != 0 {
                 0
             } else {
-                cache.evaluate(p)
+                cache.evaluate_keyed(p, self.key)
             });
         }
         if !p.pending && !self.check {
-            self.eval = cache.evaluate(p);
+            self.eval = cache.evaluate_keyed(p, self.key);
             if self.depth <= 0 {
                 if self.eval >= self.beta {
                     return self.finish(self.eval);
@@ -416,19 +420,20 @@ impl Frame {
             self.rejected.clear();
             p.generate(
                 &mut self.moves,
+                threats,
                 self.depth <= 0 && !self.check,
                 Some(&mut self.rejected),
             );
         }
         if !p.pending {
-            self.contexts = [1, 2, 4, 6].map(|i| {
-                ancestors
-                    .iter()
-                    .rev()
-                    .filter(|f| !f.p.pending)
-                    .nth(i - 1)
-                    .map_or(usize::MAX, |f| f.context)
-            });
+            let mut previous = ancestors.iter().rev().filter(|f| !f.p.pending);
+            self.contexts = [
+                previous.next(),
+                previous.next(),
+                previous.nth(1),
+                previous.nth(1),
+            ]
+            .map(|frame| frame.map_or(usize::MAX, |f| f.context));
             self.order.clear();
             self.quiet.clear();
             let mut refutations = [None; 3];
@@ -583,6 +588,7 @@ impl Frame {
             let a = self.moves[self.index];
             self.index += 1;
             child.p = *p;
+            child.checkers = None;
             child.ply = self.ply;
             child.previous = self.previous;
             if !matches!(a, Play(_)) {
@@ -602,7 +608,13 @@ impl Frame {
             let late = pruning && count as i32 >= threshold;
             self.skip_quiets = depth > 0 && late;
             child.p.play(a);
-            let gives = p.get(!p.turn, Prince) == 0 && child.p.checkers() != 0;
+            let gives = if p.get(!p.turn, Prince) == 0 {
+                let checks = child.p.checkers();
+                child.checkers = Some(checks);
+                checks != 0
+            } else {
+                false
+            };
             let dest = destination(p, m);
             self.context = dest + 1600 * (capture as usize + 2 * self.check as usize);
             let reduction = job.shared.reduce(self.improving, depth, count);

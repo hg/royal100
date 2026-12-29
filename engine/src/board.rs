@@ -75,6 +75,12 @@ pub enum Outcome {
     InsufficientMaterial,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct KingThreats {
+    checkers: Bits,
+    mandatory: bool,
+}
+
 // Each predecessor is an owned value. Updating a child only touches changed
 // squares; undo drops the child, including any derived state and special rights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +88,7 @@ pub struct Position {
     board: [Kind; 100],
     pieces: [Bits; 9],
     colours: [Bits; 2],
+    kings: [Sq; 2],
     pub turn: Colour,
     pub castle: [[Option<Sq>; 2]; 2],
     rights: [bool; 2],
@@ -91,15 +98,68 @@ pub struct Position {
     pub full: u32,
     board_key: u64,
     pub pawn_key: u64,
-    material_key: u64,
     pub psq: [i32; 2],
     pub non_pawn: [i32; 2],
 }
-fn mix(mut x: u64) -> u64 {
+const fn mix(mut x: u64) -> u64 {
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
     x ^ (x >> 31)
 }
+static NO_CASTLE_OR_EP: [u64; 16] = {
+    let mut keys = [0; 16];
+    let mut i = 0;
+    while i < keys.len() {
+        keys[i] = mix(i as u64 * 11_u64.pow(4));
+        i += 1;
+    }
+    keys
+};
+
+#[derive(Clone, Copy)]
+struct PieceSquare {
+    hash: u64,
+    mg: i32,
+    eg: i32,
+}
+
+static PIECE_SQUARES: [[[PieceSquare; 100]; 9]; 2] = {
+    let mut table = [[[PieceSquare {
+        hash: 0,
+        mg: 0,
+        eg: 0,
+    }; 100]; 9]; 2];
+    let mut colour = 0;
+    while colour < 2 {
+        let c = [White, Black][colour];
+        let mut piece = 0;
+        while piece < PIECES.len() {
+            let k = PIECES[piece];
+            let mut index = 0;
+            while index < 100 {
+                let s = Sq(index as u8);
+                let rank = c.relative(s.rank()) as usize;
+                let file = s.file() as usize;
+                let (mg, eg) = if piece == 0 {
+                    psqt::PAWNS[10 * rank + file]
+                } else {
+                    let edge = if file < 5 { file } else { 9 - file };
+                    psqt::BONUS[piece - 1][5 * rank + edge]
+                };
+                table[colour][k as usize][index] = PieceSquare {
+                    hash: mix(((colour * 10 + k as usize) * 100 + index) as u64),
+                    mg: c.sign() * (k.value() + mg),
+                    eg: c.sign() * (k.end_value() + eg),
+                };
+                index += 1;
+            }
+            piece += 1;
+        }
+        colour += 1;
+    }
+    table
+};
+
 impl Position {
     pub fn all(&self) -> Bits {
         self.colours[0] | self.colours[1]
@@ -124,7 +184,7 @@ impl Position {
         }
     }
     pub fn king(&self, c: Colour) -> Sq {
-        first(self.get(c, King))
+        self.kings[c as usize]
     }
     pub fn can_castle(&self) -> bool {
         self.castle != [[None; 2]; 2]
@@ -134,6 +194,9 @@ impl Position {
             | (self.pending as u64) << 1
             | (self.rights[0] as u64) << 2
             | (self.rights[1] as u64) << 3;
+        if !self.can_castle() && self.ep.is_none() {
+            return self.board_key ^ NO_CASTLE_OR_EP[flags as usize];
+        }
         for sq in self.castle.iter().flatten() {
             flags = flags * 11 + sq.map_or(0, |s| s.file() + 1) as u64
         }
@@ -148,23 +211,37 @@ impl Position {
         self.board[s.i()] = if add { k } else { Empty };
         self.colours[c as usize] ^= s.bit();
         self.pieces[k as usize] ^= s.bit();
-        let tag = (c as u64 * 10 + k as u64) * 100;
-        let hash = mix(tag + s.0 as u64);
+        let PieceSquare { hash, mg, eg } = PIECE_SQUARES[c as usize][k as usize][s.i()];
         self.board_key ^= hash;
-        self.material_key ^= mix(tag + self.get(c, k).count_ones() as u64 + u64::from(!add));
-        let rank = c.relative(s.rank()) as usize;
-        let file = s.file() as usize;
-        let (mg, eg) = if k == Pawn {
+        if k == Pawn {
             self.pawn_key ^= hash;
-            psqt::PAWNS[10 * rank + file]
-        } else {
-            if k != King {
-                self.non_pawn[c as usize] += sign * k.value()
+        } else if k == King {
+            if add {
+                self.kings[c as usize] = s;
             }
-            psqt::BONUS[k as usize - 2][5 * rank + file.min(9 - file)]
-        };
-        self.psq[0] += sign * c.sign() * (k.value() + mg);
-        self.psq[1] += sign * c.sign() * (k.end_value() + eg);
+        } else {
+            self.non_pawn[c as usize] += sign * k.value()
+        }
+        self.psq[0] += sign * mg;
+        self.psq[1] += sign * eg;
+    }
+    fn relocate(&mut self, m: Move, c: Colour, k: Kind) {
+        let squares = m.from.bit() | m.to.bit();
+        self.board[m.from.i()] = Empty;
+        self.board[m.to.i()] = k;
+        self.colours[c as usize] ^= squares;
+        self.pieces[k as usize] ^= squares;
+        let entries = &PIECE_SQUARES[c as usize][k as usize];
+        let (from, to) = (entries[m.from.i()], entries[m.to.i()]);
+        let hash = from.hash ^ to.hash;
+        self.board_key ^= hash;
+        if k == Pawn {
+            self.pawn_key ^= hash;
+        } else if k == King {
+            self.kings[c as usize] = m.to;
+        }
+        self.psq[0] += to.mg - from.mg;
+        self.psq[1] += to.eg - from.eg;
     }
     pub fn parse(text: &str) -> Option<Self> {
         if text.len() > 160 || !text.is_ascii() {
@@ -202,6 +279,7 @@ impl Position {
             board: [Empty; 100],
             pieces: [0; 9],
             colours: [0; 2],
+            kings: [Sq(0); 2],
             turn,
             castle: [[None; 2]; 2],
             rights,
@@ -211,7 +289,6 @@ impl Position {
             full,
             board_key: 0,
             pawn_key: 0,
-            material_key: 0,
             psq: [0; 2],
             non_pawn: [0; 2],
         };
@@ -427,6 +504,12 @@ impl Position {
             self.checking(!self.turn)
         }
     }
+    pub(crate) fn king_threats(&self, checkers: Bits) -> KingThreats {
+        KingThreats {
+            checkers,
+            mandatory: self.checking(self.turn) != 0,
+        }
+    }
     pub fn pins(&self, c: Colour) -> Bits {
         self.blockers(c).0
     }
@@ -533,7 +616,12 @@ impl Position {
             self.ep = Some(push)
         }
     }
-    fn visit(&self, tactical: bool, mut emit: impl FnMut(Move, bool) -> bool) -> bool {
+    fn visit(
+        &self,
+        threats: KingThreats,
+        tactical: bool,
+        mut emit: impl FnMut(Move, bool) -> bool,
+    ) -> bool {
         if self.pending {
             return false;
         }
@@ -542,8 +630,10 @@ impl Position {
         let enemy = self.king(!us);
         let occ = self.all();
         let prince = self.get(us, Prince) != 0;
-        let checks = self.checkers();
-        let mandatory = self.checking(us) != 0;
+        let KingThreats {
+            checkers: checks,
+            mandatory,
+        } = threats;
         let mut target = ALL & !self.side(us);
         if mandatory {
             target &= enemy.bit()
@@ -737,14 +827,18 @@ impl Position {
             .is_some_and(|push| self.ep_moves(push, |m| emit(m, true)))
     }
     pub fn has_moves(&self) -> bool {
-        self.visit(false, |_, legal| legal)
+        self.has_moves_with(self.king_threats(self.checkers()))
+    }
+    pub(crate) fn has_moves_with(&self, threats: KingThreats) -> bool {
+        self.visit(threats, false, |_, legal| legal)
     }
     pub fn moves(&self, out: &mut Vec<Action>) {
-        self.generate(out, false, None)
+        self.generate(out, self.king_threats(self.checkers()), false, None)
     }
-    pub fn generate(
+    pub(crate) fn generate(
         &self,
         out: &mut Vec<Action>,
+        threats: KingThreats,
         tactical: bool,
         mut rejected: Option<&mut Vec<Action>>,
     ) {
@@ -753,7 +847,7 @@ impl Position {
             out.extend([Accept, Decline]);
             return;
         }
-        self.visit(tactical, |m, legal| {
+        self.visit(threats, tactical, |m, legal| {
             if !legal {
                 let Some(moves) = &mut rejected else {
                     return false;
@@ -812,7 +906,6 @@ impl Position {
         };
         let k = self.at(m.from);
         let victim = self.captured(m);
-        self.toggle(m.from, us, k, false);
         if victim != Empty {
             let square = if m.special == EnPassant {
                 self.ep.unwrap().to
@@ -838,18 +931,19 @@ impl Position {
                 *rook = None
             }
         }
-        if m.special == Castle {
-            let (kt, rt) = m.castle_squares();
-            self.toggle(m.to, us, Rook, false);
-            self.toggle(kt, us, King, true);
-            self.toggle(rt, us, Rook, true);
-        } else {
-            self.toggle(
-                m.to,
-                us,
-                if let Promote(p) = m.special { p } else { k },
-                true,
-            );
+        match m.special {
+            Normal | EnPassant => self.relocate(m, us, k),
+            Promote(p) => {
+                self.toggle(m.from, us, k, false);
+                self.toggle(m.to, us, p, true);
+            }
+            Castle => {
+                let (kt, rt) = m.castle_squares();
+                self.toggle(m.from, us, King, false);
+                self.toggle(m.to, us, Rook, false);
+                self.toggle(kt, us, King, true);
+                self.toggle(rt, us, Rook, true);
+            }
         }
         self.half = if victim != Empty || k == Pawn {
             0
@@ -869,7 +963,7 @@ impl Position {
             return 1;
         }
         let mut count = 0;
-        self.visit(false, |m, legal| {
+        self.visit(self.king_threats(self.checkers()), false, |m, legal| {
             if !legal {
                 return false;
             }

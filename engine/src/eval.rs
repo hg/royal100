@@ -168,8 +168,9 @@ pub struct Evaluator {
     shelters: Vec<[Shelter; 2]>,
     // Static evaluation is a pure function of the position and clock.
     // Cache the untapered value only; no search scores, moves or bounds.
-    scores: Vec<Option<(u64, i32)>>,
+    scores: Vec<(u64, i32)>,
 }
+const NO_SCORE: i32 = i32::MIN;
 impl Evaluator {
     pub fn new() -> Result<Self, ()> {
         let mut data = Vec::new();
@@ -179,8 +180,13 @@ impl Evaluator {
         shelters.try_reserve_exact(4096).map_err(|_| ())?;
         shelters.resize(4096, Default::default());
         let mut scores = Vec::new();
-        scores.try_reserve_exact(32768).map_err(|_| ())?;
-        scores.resize(32768, None);
+        let score_slots = if cfg!(target_arch = "wasm32") {
+            32768
+        } else {
+            65536
+        };
+        scores.try_reserve_exact(score_slots).map_err(|_| ())?;
+        scores.resize(score_slots, (0, NO_SCORE));
         Ok(Self {
             pawns: data,
             shelters,
@@ -195,22 +201,21 @@ impl Evaluator {
         entry.1
     }
     pub fn evaluate(&mut self, p: &Position) -> i32 {
-        let key = p.key();
+        self.evaluate_keyed(p, p.key())
+    }
+    pub(crate) fn evaluate_keyed(&mut self, p: &Position, key: u64) -> i32 {
         let slot = key as usize & (self.scores.len() - 1);
-        let value = if let Some((stored, score)) = self.scores[slot]
-            && stored == key
-        {
-            score
-        } else {
-            let score = if let Some(v) = special(p) {
+        let (stored, mut score) = self.scores[slot];
+        if stored != key || score == NO_SCORE {
+            score = if let Some(v) = special(p) {
                 v * p.turn.sign()
             } else {
                 self.classical(p)
-            };
-            self.scores[slot] = Some((key, score));
-            score
-        };
-        value.clamp(-31000, 31000) * (100 - p.half as i32).max(0) / 100
+            }
+            .clamp(-31000, 31000);
+            self.scores[slot] = (key, score);
+        }
+        score * (100 - p.half as i32).max(0) / 100
     }
     fn classical(&mut self, p: &Position) -> i32 {
         let pawns = self.probe(p);

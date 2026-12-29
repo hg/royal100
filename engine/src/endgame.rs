@@ -138,7 +138,7 @@ const ANCHORS: [Sq; 15] = [
     Sq(34),
     Sq(44),
 ];
-static VIEWS: [(usize, u8); 100] = {
+static VIEWS: [(u8, u8); 100] = {
     let mut a = [(0, 0); 100];
     let mut i = 0;
     while i < 100 {
@@ -149,10 +149,7 @@ static VIEWS: [(usize, u8); 100] = {
             v += 4
         }
         let t = transform(s, v);
-        a[i] = (
-            t.file() as usize * (t.file() as usize + 1) / 2 + t.rank() as usize,
-            v,
-        );
+        a[i] = (t.file() * (t.file() + 1) / 2 + t.rank(), v);
         i += 1;
     }
     a
@@ -178,15 +175,25 @@ impl State {
     }
     fn key(self, table: Table) -> usize {
         let (slot, view) = VIEWS[self.a.i()];
-        self.index(table, slot, view)
+        self.index(table, slot as usize, view)
     }
     #[inline]
     fn index(self, table: Table, slot: usize, view: u8) -> usize {
-        let mut key = slot * 100 + transform(self.k, view).i();
+        // Most predecessors keep the primary piece on its canonical square.
+        let (k, b, d) = if view == 0 {
+            (self.k, self.b, self.d)
+        } else {
+            (
+                transform(self.k, view),
+                transform(self.b, view),
+                transform(self.d, view),
+            )
+        };
+        let mut key = slot * 100 + k.i();
         if !table.single() {
-            key = key * 100 + transform(self.b, view).i()
+            key = key * 100 + b.i()
         }
-        (key * 100 + transform(self.d, view).i()) * 2 + self.attack as usize
+        (key * 100 + d.i()) * 2 + self.attack as usize
     }
     fn decode(mut key: usize, table: Table) -> Self {
         let attack = key % 2 == 1;
@@ -391,7 +398,7 @@ impl Builder {
         // Each predecessor can also insert its diagonal reflection.
         reserve_frontier(&mut self.next, (end - self.cursor) * 84)?;
         while self.cursor < end {
-            self.expand(State::decode(self.current[self.cursor] as usize, self.t));
+            self.expand(self.current[self.cursor] as usize);
             self.cursor += 1;
         }
         if self.cursor == self.current.len() {
@@ -467,8 +474,7 @@ impl Builder {
         }
     }
     #[inline]
-    fn parent(&mut self, s: State) {
-        let i = s.key(self.t);
+    fn parent(&mut self, s: State, i: usize) {
         let cell = &mut self.cells[i];
         if *cell != 0 && *cell < ESC {
             return;
@@ -488,33 +494,39 @@ impl Builder {
         *cell = self.dist + 2;
         self.next.push(i as u32);
         let (slot, v) = VIEWS[s.a.i()];
-        let anchor = ANCHORS[slot];
+        let anchor = ANCHORS[slot as usize];
         if anchor.file() == anchor.rank() {
-            let mirror = s.index(self.t, slot, v ^ 4);
+            let mirror = s.index(self.t, slot as usize, v ^ 4);
             if mirror != i {
                 self.cells[mirror] = self.dist + 2;
                 self.next.push(mirror as u32)
             }
         }
     }
-    fn expand(&mut self, s: State) {
+    fn expand(&mut self, index: usize) {
+        let s = State::decode(index, self.t);
         let State { a, k, b, d, attack } = s;
         let parent = State {
             attack: !attack,
             ..s
         };
         let second = if self.t.single() { 0 } else { b.bit() };
+        // The queue stores canonical states. When the primary piece stays
+        // put, flip the turn bit and replace only the moved square's digit.
+        let parent_index = index ^ 1;
+        let second_base = parent_index - 200 * b.i();
         if attack {
             if self.t.duel() {
                 for from in squares(b.knight() & !(k.bit() | d.bit() | a.bit() | k.knight())) {
-                    self.parent(State { b: from, ..parent });
+                    self.parent(State { b: from, ..parent }, second_base + 200 * from.i());
                 }
                 if k.knight() & second != 0 {
                     return;
                 }
             }
+            let defender_base = parent_index - 2 * d.i();
             for from in squares(d.king() & !(k.king() | k.bit() | a.bit() | second)) {
-                self.parent(State { d: from, ..parent })
+                self.parent(State { d: from, ..parent }, defender_base + 2 * from.i())
             }
             return;
         }
@@ -528,20 +540,26 @@ impl Builder {
             for from in
                 squares(a.attacks(x, occupied) & !(occupied | d.attacks(x, k.bit() | second)))
             {
-                self.parent(State { a: from, ..parent })
+                let state = State { a: from, ..parent };
+                self.parent(state, state.key(self.t))
             }
         }
+        let king_stride = if self.t.single() { 200 } else { 20_000 };
+        let king_base = parent_index - king_stride * k.i();
         for from in squares(k.king() & !(d.king() | d.bit() | a.bit() | second)) {
             if (a.attacks(x, from.bit() | second) | b.attacks(y, from.bit() | a.bit())) & d.bit()
                 == 0
             {
-                self.parent(State { k: from, ..parent })
+                self.parent(
+                    State { k: from, ..parent },
+                    king_base + king_stride * from.i(),
+                )
             }
         }
         let occupied = k.bit() | a.bit() | d.bit();
         for from in squares(b.attacks(y, occupied) & !(occupied | checks)) {
             if a.attacks(x, k.bit() | from.bit()) & d.bit() == 0 {
-                self.parent(State { b: from, ..parent })
+                self.parent(State { b: from, ..parent }, second_base + 200 * from.i())
             }
         }
     }

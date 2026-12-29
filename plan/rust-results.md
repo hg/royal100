@@ -192,6 +192,66 @@ The cold bishop-and-knight table remains slower despite faster symmetry
 indexing. The verified answers match. These are individual cold samples,
 including host scheduling, and should be repeated before tuning further.
 
+### Native `perf` follow-up
+
+On the same Ryzen 7 7700, the saved native C++ build and Rust at `5d32ea0`
+were the references. `bench/compare.mjs` used one thread on one pinned
+physical core, alternating engine order, with seven one-second samples per
+root after warm-up. Throughput is in thousands of nodes/second.
+
+| Build | Opening | Prefix | Middlegame | Repetition | Geometric mean vs C++ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C++ (baseline run) | 1137 | 1154 | 1183 | 1673 | 100% |
+| Rust at `5d32ea0` | 1073 | 1104 | 1164 | 1351 | 92.0% |
+| C++ (follow-up run) | 1157 | 1168 | 1196 | 1694 | 100% |
+| Rust with native tuning | 1175 | 1218 | 1289 | 1566 | 101.4% |
+
+The follow-up used the ordinary `make worker` build. The build with
+profiling symbols measured 101.7% in a separate run. At fixed depth 16,
+all four Rust roots matched every iteration's nodes,
+score, PV and final answer. Across three alternating runs, the geometric
+mean of host-time speedups was 1.11×. The median `perf stat` counters for
+the four searches together (including the benchmark driver) fell from
+14.43 to 13.05 billion user cycles and 48.86 to 42.50 billion instructions.
+The native black-box suite passed (51 passed, three WASM-only skips), as
+did the 2,899-transition differential replay.
+
+Flat `cycles:u` samples showed roughly 28% in Rust's `Search::step`
+(including inlined search work), 26% in activity and static evaluation,
+10% in the standalone slider routines and 6% in piece-square updates.
+The changes use direction-indexed rays with an empty-blocker entry,
+single-word bit scans, precomputed piece-square updates, and reuse of
+computed position keys and king attacks during search. Compact entries
+also let the native static evaluation cache double its slots for 256 KiB
+more per worker. The repetition root remains the largest throughput gap
+(8%). The next live-search target is move picking: `Search::step` still
+accounts for about 36% of samples there, with board legality and move
+generation also prominent.
+Profile quiet ordering and continuation-history reads separately, and
+measure the benefit of deferring quiet move generation. An LLVM PGO trial
+trained on independent match positions regressed overall throughput.
+
+The cold bishop-and-knight table spent 24% of its baseline samples in
+`State::key` alone. Offsetting the already-canonical frontier index when
+the primary piece stays put helped reduce the cold median from 2.62 s
+to 2.03 s (C++: 1.78 s; three fresh processes each). All nine completed
+Rust tables (151,700,000 bytes) matched the earlier build byte for byte. For
+further cold-table work, look at locality of the random cell accesses in
+predecessor expansion.
+
+To repeat on Linux, point `CPP_NATIVE` at the saved native executable and
+set `CPU` to an idle logical CPU:
+
+```sh
+make -C engine worker
+taskset -c "$CPU" node bench/compare.mjs "$CPP_NATIVE" engine/royal100 1 speed
+CARGO_PROFILE_RELEASE_DEBUG=1 make -C engine worker
+perf record -e cycles:u -F 1999 -o royal100-native.data -- \
+  taskset -c "$CPU" node bench/compare.mjs "$CPP_NATIVE" engine/royal100 1 speed
+perf report --stdio --sort comm,symbol -i royal100-native.data
+taskset -c "$CPU" node bench/compare.mjs "$CPP_NATIVE" engine/royal100 1 endings
+```
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.
