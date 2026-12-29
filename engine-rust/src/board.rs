@@ -379,6 +379,24 @@ impl Position {
         .unwrap();
         result
     }
+    pub fn flipped(&self) -> Self {
+        let mirror = |s: Sq| Sq(10 * (9 - s.rank()) + s.file());
+        let mut other = *self;
+        for s in squares(self.all()) {
+            other.toggle(s, self.colour(s), self.at(s), false);
+        }
+        for s in squares(self.all()) {
+            other.toggle(mirror(s), !self.colour(s), self.at(s), true);
+        }
+        other.turn = !self.turn;
+        other.rights.reverse();
+        other.castle.reverse();
+        for rook in other.castle.iter_mut().flatten().flatten() {
+            *rook = mirror(*rook)
+        }
+        other.ep = self.ep.map(|m| Move::new(mirror(m.from), mirror(m.to)));
+        other
+    }
     pub fn attackers(&self, s: Sq, c: Colour, occ: Bits, exclude: Bits) -> Bits {
         let them = self.side(c) & occ & !exclude;
         let mut hits = (s.pawn(!c) & self.of(Pawn))
@@ -410,17 +428,24 @@ impl Position {
         }
     }
     pub fn pins(&self, c: Colour) -> Bits {
+        self.blockers(c).0
+    }
+    fn blockers(&self, c: Colour) -> (Bits, Bits) {
         if self.get(c, Prince) != 0 {
-            return 0;
+            return (0, 0);
         }
         let king = self.king(c);
         let snipers = self.side(!c)
             & ((king.lines(true) & (self.of(Bishop) | self.of(Queen)))
                 | (king.lines(false) & (self.of(Rook) | self.of(Queen))));
         let mut pins = 0;
+        let mut pinners = 0;
         for s in squares(snipers) {
             let between = s.between(king) & self.all() & !snipers;
             if between.is_power_of_two() {
+                if between & self.side(c) != 0 {
+                    pinners |= s.bit()
+                }
                 pins |= between
             }
         }
@@ -428,11 +453,14 @@ impl Position {
         if royals != 0 {
             for &(wall, dest) in king.walls() {
                 if dest & royals != 0 && wall & !self.all() == 0 {
+                    if wall.is_power_of_two() && wall & self.side(c) != 0 {
+                        pinners |= dest
+                    }
                     pins |= wall
                 }
             }
         }
-        pins
+        (pins, pinners)
     }
     pub fn see(&self, m: Move, threshold: i32) -> bool {
         if m.special != Normal {
@@ -455,7 +483,12 @@ impl Position {
             if candidates == 0 {
                 break;
             }
-            candidates &= !self.pins(c);
+            // A slider which has already moved or been exchanged no longer
+            // prevents the blocker from recapturing.
+            let (blockers, pinners) = self.blockers(c);
+            if pinners & occ != 0 {
+                candidates &= !blockers;
+            }
             if candidates == 0 {
                 break;
             }
@@ -500,7 +533,7 @@ impl Position {
             self.ep = Some(push)
         }
     }
-    fn visit(&self, tactical: bool, mut emit: impl FnMut(Move) -> bool) -> bool {
+    fn visit(&self, tactical: bool, mut emit: impl FnMut(Move, bool) -> bool) -> bool {
         if self.pending {
             return false;
         }
@@ -562,7 +595,7 @@ impl Position {
             if pinned {
                 let diag = king.file() != from.file() && king.rank() != from.rank();
                 if (king.lines(diag) & from.lines(diag) & to.bit()) == 0 {
-                    return false;
+                    return emit(m, false);
                 }
             }
             let unsafe_check = prince && {
@@ -577,7 +610,7 @@ impl Position {
             if (unsafe_check || !prince && (k == King || pinned || checks != 0))
                 && self.attackers(our_king, !us, after, to.bit()) != 0
             {
-                return false;
+                return emit(m, false);
             }
             if !prince
                 && self.at(to) == Queen
@@ -586,7 +619,7 @@ impl Position {
             {
                 return false;
             }
-            emit(m)
+            emit(m, true)
         };
         if checks != 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to))) {
             return true;
@@ -685,21 +718,33 @@ impl Position {
                 }
             }
         }
-        self.ep.is_some_and(|push| self.ep_moves(push, emit))
+        self.ep
+            .is_some_and(|push| self.ep_moves(push, |m| emit(m, true)))
     }
     pub fn has_moves(&self) -> bool {
-        self.visit(false, |_| true)
+        self.visit(false, |_, legal| legal)
     }
     pub fn moves(&self, out: &mut Vec<Action>) {
-        self.generate(out, false)
+        self.generate(out, false, None)
     }
-    pub fn generate(&self, out: &mut Vec<Action>, tactical: bool) {
+    pub fn generate(
+        &self,
+        out: &mut Vec<Action>,
+        tactical: bool,
+        mut rejected: Option<&mut Vec<Action>>,
+    ) {
         out.clear();
         if self.pending {
             out.extend([Accept, Decline]);
             return;
         }
-        self.visit(tactical, |m| {
+        self.visit(tactical, |m, legal| {
+            if !legal {
+                let Some(moves) = &mut rejected else {
+                    return false;
+                };
+                moves.push(Play(m));
+            }
             out.push(Play(m));
             false
         });
@@ -809,7 +854,10 @@ impl Position {
             return 1;
         }
         let mut count = 0;
-        self.visit(false, |m| {
+        self.visit(false, |m, legal| {
+            if !legal {
+                return false;
+            }
             if depth == 1 {
                 count += 1
             } else {

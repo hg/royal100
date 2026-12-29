@@ -317,6 +317,7 @@ impl Engine {
                 Err(e) => out(format!("error {e}")),
             },
             "fen" => out(format!("fen: {}", p.fen())),
+            "flip" if !self.active() => self.root = Game::new(p.flipped()),
             "checkers" => out(format!(
                 "checkers: {}",
                 squares(p.checkers())
