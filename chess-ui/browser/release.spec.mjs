@@ -9,8 +9,9 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
 import {getCACertificates,setDefaultCACertificates} from "node:tls";
-import fixtures from "../test/data/coronation-rules.json" with {type:"json"};
-import {fens} from "../src/utils/consts.ts";
+// Opening, pending capture, pre-capture and promotion snapshots saved by
+// the pre-migration worker. Never seed a recovery test from the new worker.
+import replies from "../test/data/worker-afb9728.json" with {type:"json"};
 
 const origin="https://127.0.0.1:14200";
 const listener="127.0.0.1:14201";
@@ -35,15 +36,6 @@ function seed(file){
     db.prepare("INSERT INTO accounts VALUES(?,?,NULL,0,'')").run(name,name==="black"?"SilverFox32":name.toUpperCase());
     db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(digest(cookie),name,token(),now+86400e6,Number(name==="revoked"));
   }
-  const requests=[
-    {op:"inspect",position:{fen:fens.start}},
-    {op:"apply",position:{fen:fixtures[4].startFen},action:fixtures[4].capture},
-    {op:"inspect",position:{fen:fixtures[4].startFen}},
-    {op:"inspect",position:{fen:"1q7k/P9/9s/55/55/55/55/55/55/K9 w - s - 0 1"}},
-  ];
-  const replies=execFileSync(worker,["--rules"],{
-    input:requests.map((r,i)=>JSON.stringify({id:String(i),...r})).join("\n")+"\n",encoding:"utf8",
-  }).trim().split("\n").slice(1).map(line=>JSON.parse(line).state);
   for(const [kind,ID] of Object.entries(id)){
     const Status=["choice","promotion"].includes(kind)?"playing":kind;
     const lobby=["waiting","open"].includes(kind),ended=["finished","void"].includes(kind);

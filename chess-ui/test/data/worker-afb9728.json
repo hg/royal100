@@ -1,0 +1,133 @@
+[
+  {
+    "checkers": [],
+    "fen": "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR w KQkq Ss - 0 1",
+    "halfMoves": 0,
+    "legal": [
+      "a2a3",
+      "b2b3",
+      "c2c3",
+      "d2d3",
+      "e2e3",
+      "f2f3",
+      "g2g3",
+      "h2h3",
+      "i2i3",
+      "j2j3",
+      "a2a4",
+      "b2b4",
+      "c2c4",
+      "d2d4",
+      "e2e4",
+      "f2f4",
+      "g2g4",
+      "h2h4",
+      "i2i4",
+      "j2j4",
+      "a2a5",
+      "b2b5",
+      "c2c5",
+      "d2d5",
+      "e2e5",
+      "f2f5",
+      "g2g5",
+      "h2h5",
+      "i2i5",
+      "j2j5",
+      "b1a3",
+      "b1c3",
+      "i1h3",
+      "i1j3"
+    ],
+    "pending": null,
+    "record": null,
+    "result": null,
+    "turn": "white"
+  },
+  {
+    "checkers": [
+      "j8"
+    ],
+    "fen": "9k/s9/9R/55/55/55/55/55/55/3K4R1 b - s - 0 1",
+    "halfMoves": 0,
+    "legal": [
+      "accept",
+      "decline"
+    ],
+    "pending": {
+      "before": "9k/s9/9q/55/55/55/55/55/9R/3K4R1 w - s - 0 1",
+      "capture": "j2j8"
+    },
+    "record": {
+      "action": "j2j8",
+      "captured": "q",
+      "moving": "R"
+    },
+    "result": null,
+    "turn": "black"
+  },
+  {
+    "checkers": [],
+    "fen": "9k/s9/9q/55/55/55/55/55/9R/3K4R1 w - s - 0 1",
+    "halfMoves": 0,
+    "legal": [
+      "i1e1",
+      "i1f1",
+      "i1g1",
+      "i1h1",
+      "i1j1",
+      "i1i2",
+      "i1i3",
+      "i1i4",
+      "i1i5",
+      "i1i6",
+      "i1i7",
+      "i1i8",
+      "i1i9",
+      "i1i10",
+      "j2j1",
+      "j2a2",
+      "j2b2",
+      "j2c2",
+      "j2d2",
+      "j2e2",
+      "j2f2",
+      "j2g2",
+      "j2h2",
+      "j2i2",
+      "j2j3",
+      "j2j4",
+      "j2j5",
+      "j2j6",
+      "j2j7",
+      "j2j8",
+      "d1e2",
+      "d1e1",
+      "d1c2"
+    ],
+    "pending": null,
+    "record": null,
+    "result": null,
+    "turn": "white"
+  },
+  {
+    "checkers": [],
+    "fen": "1q7k/P9/9s/55/55/55/55/55/55/K9 w - s - 0 1",
+    "halfMoves": 0,
+    "legal": [
+      "a9b10q",
+      "a9b10r",
+      "a9b10b",
+      "a9b10n",
+      "a9a10q",
+      "a9a10r",
+      "a9a10b",
+      "a9a10n",
+      "a1a2"
+    ],
+    "pending": null,
+    "record": null,
+    "result": null,
+    "turn": "white"
+  }
+]
