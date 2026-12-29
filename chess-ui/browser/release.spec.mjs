@@ -122,7 +122,8 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     const site=read("../deploy/chess.conf").replace("www.royalchess100.com, royalchess100.com",origin)
       .replace("import common","bind 127.0.0.1\n\ttls server.pem server.key\n\timport common")
       .replace("/var/www/chess",resolve("build")).replace("127.0.0.1:8081",listener);
-    writeFileSync(join(dir,"Caddyfile"),"{\n\tadmin off\n\tauto_https off\n}\n"+read("../Caddyfile").replace("import deploy/chess.conf",site));
+    writeFileSync(join(dir,"Caddyfile"),"{\n\tadmin off\n\tauto_https off\n}\n"+
+      "(common) {\n\tencode zstd gzip\n\theader {\n\t\tStrict-Transport-Security \"max-age=63072000; includeSubDomains; preload\"\n\t\tX-Content-Type-Options nosniff\n\t\tX-Frame-Options DENY\n\t\tCross-Origin-Embedder-Policy require-corp\n\t\tCross-Origin-Opener-Policy same-origin\n\t}\n}\n\n"+site);
     launch("caddy",["run","--config","Caddyfile"]);
     await wait(origin);
     let proc=await start();
