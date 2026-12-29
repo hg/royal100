@@ -239,24 +239,48 @@ Depth-8 wall times in ms: single 58.50,35.38,16.38,18.42 /
 
 ### Playing strength
 
-Pilot only, seed 100960, 250 ms per turn and 25 ms grace. Two opening
-pairs per configuration (one standard prefix, one Royal 960), fresh
-processes for each game, colours reversed. The two runs were pinned to
-disjoint physical cores. Stats in the last three columns are C++ / Rust.
+The agreed exploratory sample used 10 opening pairs per native configuration
+at `7bf0d99`. Seed 100960 gave the same five six-ply standard prefixes and
+five Royal 960 starts in both runs. Each opening was played twice with
+colours reversed and fresh processes for each game. The one-thread run used
+CPU 7 and the two-thread run used CPUs 0 and 1. Each turn had 250 ms and
+one 25 ms grace period, including any coronation decision and reply.
+Stats in the last three columns are C++ / Rust.
 
 | Threads | Rust W/D/L | Score | Pair bootstrap 95% CI | Search seconds | Turns over 250 ms / total | Forfeits |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 3/0/1 | 75% | 50–100% | 42.46 / 42.74 | 169 of 175 / 37 of 176 | 0 / 0 |
-| 2 | 3/0/1 | 75% | 50–100% | 69.76 / 69.38 | 278 of 283 / 48 of 284 | 0 / 0 |
+| [1](rust-matches/royal-10-single.jsonl) | 13/1/6 | 67.5% | 45–90% | 306.31 / 306.30 | 1215 of 1256 / 123 of 1260 | 0 / 0 |
+| [2](rust-matches/royal-10-threaded.jsonl) | 14/2/4 | 75% | 52.5–92.5% | 319.32 / 319.15 | 1270 of 1351 / 188 of 1355 | 0 / 0 |
 
-Two pairs cannot establish the proposed strength floor. Keep the pilot
-separate from the 400-pair trials. For a full run, set `LOG` to a persistent
-directory and run each configuration with an idle CPU allocation:
+The percentile intervals use 10,000 resamples of whole opening pairs,
+seed 100960. The lower bound equals the proposed 45% floor at one thread
+and exceeds it at two. With only ten independent pairs each, the intervals
+are wide. These exploratory results do not establish release strength.
+The earlier two-pair pilots (3/0/1 each) are excluded. The 400-pair trials
+are deferred.
+
+The saved C++ and packaged AVX2 Rust workers independently replayed all
+5,402 actions across the 40 games, including opening moves. They agreed on
+37 mates, two insufficient-material draws and one fifty-move draw. The
+longest measured turn was 252.79 ms. All five `bench/match.test.mjs`
+tests passed, including the independent replay and paired bootstrap tests.
+
+Replay the recorded games with a local worker, without timed searches:
 
 ```sh
+for file in plan/rust-matches/*.jsonl; do
+  node bench/replay-match.mjs "$file" engine/royal100
+done
+```
+
+For a new comparison, set `LOG` to a fresh persistent directory and run
+each configuration on idle cores. Use `PAIRS=400` for the full sample.
+
+```sh
+PAIRS=${PAIRS:-10}
 for threads in 1 2; do
-  node bench/match.mjs "$CPP/royal100" engine/royal100 400 "$threads" 100960 \
-    "$LOG/match-$threads.jsonl" > "$LOG/summary-$threads.log"
+  node bench/match.mjs "$CPP/royal100" engine/royal100 "$PAIRS" "$threads" 100960 \
+    "$LOG/match-$PAIRS-$threads.jsonl" > "$LOG/summary-$PAIRS-$threads.log"
 done
 ```
 

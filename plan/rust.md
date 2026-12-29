@@ -50,8 +50,8 @@ An optimized `cdylib` built with `--target wasm32-wasip1-threads` and
 159 and Node 26.15.1. The same root worker ran 1 → 4 → 1 → 3 threads. Each
 thread allocated memory and advanced its own shared counter before the host
 signalled stop. All helpers joined and their workers were terminated. This
-verified the toolchain and host mechanism; engine integration and speed still
-need testing.
+verified the toolchain and host mechanism. The full engine checks and
+timings are in [the migration report](rust-results.md).
 
 The [threaded target](https://doc.rust-lang.org/stable/rustc/platform-support/wasm32-wasip1-threads.html)
 ships on stable, but its WASI threads interface is experimental. Keep the host
@@ -232,8 +232,10 @@ Checked items record completed work on `rust-migration`. See
   including split turns, time losses and paired confidence intervals.
 - [x] Recheck the optimized engine from a fresh checkout and on `chess`.
   Stress two-CPU WASM scheduling with 16 search threads and 2,070 stops.
-- [ ] Run the agreed exploratory strength trials (10 pairs per configuration)
-  and evaluate the confidence intervals.
+- [x] Run the agreed exploratory strength trials (10 pairs per configuration)
+  and evaluate the confidence intervals. Both workers verified all 40 games.
+  See [scores and journals](rust-results.md#playing-strength). The 400-pair
+  release trial remains deferred.
 - [x] Verify the static package on `chess` with `--check`.
 
 ### Correctness and release checks
