@@ -163,6 +163,23 @@ test("search recognises a hanging queen instead of choosing a losing check", asy
   assert.equal(ordinaryMove(lines, ["a9j9", "a9b9"]).move, "a9b9");
 });
 
+test("search looks past the queen shuffle", async t => {
+  const engine = launch(t);
+  const rules = rulesClient(engine, true);
+  await ready(engine, ["setoption name Threads value 1"]);
+
+  // Start just after 33.d5, then replay two laps and the start of the third.
+  const fen = "1r8/2k3p2p/2t7/3r1n1p2/pp3P4/3P2P1P1/1QP1q5/7N2/P6PK1/1R3T3R b - - - 0 33";
+  const lap = ["e4i4", "i2h1", "i4e4", "h1i2"];
+  const root = await install(rules, { fen }, [...lap, ...lap, "e4i4", "i2h1"]);
+  assert.equal(root.result, null);
+
+  const shuffle = await engine.command("go depth 12 searchmoves i4e4", bestLine);
+  score(shuffle, /^info depth 12\b.*\bscore cp -[1-9]\d*\b/);
+  const lines = await engine.command("go depth 12", bestLine);
+  assert.notEqual(ordinaryMove(lines, root.legal).move, "i4e4");
+});
+
 test("search finds mate on the 100th halfmove for both colours", async t => {
   const engine = launch(t);
   const rules = rulesClient(engine, true);

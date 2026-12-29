@@ -1339,13 +1339,25 @@ bool Position::see_ge(Move m, Value threshold) const {
 }
 
 
-/// Search-only repetition. Rules::adjudicate handles automatic draws.
+/// Should this repetition cut off the search? Rules::adjudicate handles game results.
 
-bool Position::is_draw(int ply) const {
+bool Position::has_search_cycle(int ply) const {
 
-  // Repetition isn't a game result. Break cycles within the search line,
-  // but search positions from the game history normally.
-  return st->repetition && st->repetition <= ply;
+  if (!st->repetition || st->repetition > ply)
+      return false;
+
+  // Follow equal positions back to the root or game history. If the position
+  // already recurred in the played game, search through it rather than
+  // repeatedly preferring a line scored as an artificial draw.
+  const StateInfo* occurrence = st;
+  do
+  {
+      int distance = occurrence->repetition;
+      ply -= distance;
+      for (int i = 0; i < distance; ++i)
+          occurrence = occurrence->previous;
+  } while (ply > 0 && occurrence->repetition);
+  return !occurrence->repetition;
 }
 
 /*

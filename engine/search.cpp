@@ -588,7 +588,7 @@ namespace {
             if (Value score = Endgame::probe_trade(pos, ss->ply, tradeTables); score != VALUE_NONE)
                 return score;
         }
-        if (pos.is_draw(ss->ply)) return value_draw(pos.this_thread());
+        if (pos.has_search_cycle(ss->ply)) return value_draw(pos.this_thread());
     }
     if (depth <= 0) {
         // An explicit depth-zero coronation probe only scores the choices.
