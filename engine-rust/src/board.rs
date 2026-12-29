@@ -500,7 +500,7 @@ impl Position {
             self.ep = Some(push)
         }
     }
-    fn visit(&self, mut emit: impl FnMut(Move) -> bool) -> bool {
+    fn visit(&self, tactical: bool, mut emit: impl FnMut(Move) -> bool) -> bool {
         if self.pending {
             return false;
         }
@@ -519,6 +519,9 @@ impl Position {
             target &= !enemy.bit()
         }
         let mut evasion = target;
+        if tactical {
+            target &= self.side(!us)
+        }
         if checks != 0 {
             let s = first(checks);
             let mut block = s.bit();
@@ -585,19 +588,48 @@ impl Position {
             }
             emit(m)
         };
+        if checks != 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to))) {
+            return true;
+        }
         if evasion != 0 {
-            for from in squares(self.get(us, Pawn)) {
-                let mut dest = from.pawn(us) & self.side(!us);
-                let mut to = from;
-                for _ in 0..4u8.saturating_sub(us.relative(from.rank())).max(1) {
-                    to = to.push(us);
-                    if occ & to.bit() != 0 {
-                        break;
+            let pawns = self.get(us, Pawn);
+            let promote = pawns & (1023 << (10 * us.relative(8)));
+            let ordinary = pawns ^ promote;
+            let up = |b: Bits| if us == White { b << 10 } else { b >> 10 };
+            if !tactical && ordinary != 0 {
+                let one = up(ordinary) & !occ;
+                let two =
+                    up(one & ((1023 << (10 * us.relative(2))) | (1023 << (10 * us.relative(3)))))
+                        & !occ;
+                let three = up(two & (1023 << (10 * us.relative(3)))) & !occ;
+                for (i, pushes) in [one, two, three].into_iter().enumerate() {
+                    for to in squares(pushes & evasion) {
+                        let from = Sq((to.0 as i32 - us.sign() * 10 * (i as i32 + 1)) as u8);
+                        if try_move(Move::new(from, to)) {
+                            return true;
+                        }
                     }
-                    dest |= to.bit();
                 }
-                for to in squares(dest & evasion) {
-                    if us.relative(to.rank()) == 9 {
+            }
+            let captures = |pawns: Bits| {
+                let left = (up(pawns) & !FILE_A) >> 1;
+                let right = (up(pawns) & !(FILE_A << 9)) << 1;
+                if us == White {
+                    [(right, 11), (left, 9)]
+                } else {
+                    [(left, -11), (right, -9)]
+                }
+            };
+            if promote != 0 {
+                let [right, left] = captures(promote);
+                for (targets, step) in [right, left, (up(promote), 10 * us.sign())] {
+                    let allowed = if step.abs() == 10 {
+                        !occ
+                    } else {
+                        self.side(!us)
+                    };
+                    for to in squares(targets & allowed & evasion) {
+                        let from = Sq((to.0 as i32 - step) as u8);
                         for k in [Queen, Rook, Bishop, Knight] {
                             if try_move(Move {
                                 from,
@@ -606,11 +638,22 @@ impl Position {
                             }) {
                                 return true;
                             }
+                            if tactical {
+                                break;
+                            }
                         }
-                    } else if try_move(Move::new(from, to)) {
+                    }
+                }
+            }
+            for (targets, step) in captures(ordinary) {
+                for to in squares(targets & evasion & self.side(!us)) {
+                    if try_move(Move::new(Sq((to.0 as i32 - step) as u8), to)) {
                         return true;
                     }
                 }
+            }
+            if tactical {
+                evasion &= self.side(!us)
             }
             for k in [Knight, Bishop, Rook, Princess, Prince, Queen] {
                 for from in squares(self.get(us, k)) {
@@ -622,12 +665,10 @@ impl Position {
                 }
             }
         }
-        for to in squares(king.king() & target) {
-            if try_move(Move::new(king, to)) {
-                return true;
-            }
+        if checks == 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to))) {
+            return true;
         }
-        if checks == 0 && !mandatory {
+        if checks == 0 && !mandatory && !tactical {
             for &rook in self.castle[us as usize].iter().flatten() {
                 let m = Move {
                     from: king,
@@ -647,15 +688,18 @@ impl Position {
         self.ep.is_some_and(|push| self.ep_moves(push, emit))
     }
     pub fn has_moves(&self) -> bool {
-        self.visit(|_| true)
+        self.visit(false, |_| true)
     }
     pub fn moves(&self, out: &mut Vec<Action>) {
+        self.generate(out, false)
+    }
+    pub fn generate(&self, out: &mut Vec<Action>, tactical: bool) {
         out.clear();
         if self.pending {
             out.extend([Accept, Decline]);
             return;
         }
-        self.visit(|m| {
+        self.visit(tactical, |m| {
             out.push(Play(m));
             false
         });
@@ -765,7 +809,7 @@ impl Position {
             return 1;
         }
         let mut count = 0;
-        self.visit(|m| {
+        self.visit(false, |m| {
             if depth == 1 {
                 count += 1
             } else {

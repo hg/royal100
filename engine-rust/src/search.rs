@@ -196,6 +196,10 @@ struct Frame {
     prev_stat: i32,
     prev_count: usize,
     initial_alpha: i32,
+    counter: Option<Move>,
+    root_winners: Vec<Action>,
+    primary_killer: Option<Move>,
+    reduced: bool,
 }
 impl Frame {
     fn new(p: Position) -> Self {
@@ -225,6 +229,10 @@ impl Frame {
             prev_stat: 0,
             prev_count: 0,
             initial_alpha: 0,
+            counter: None,
+            root_winners: vec![],
+            primary_killer: None,
+            reduced: false,
         }
     }
     fn reset(&mut self, depth: i32, alpha: i32, beta: i32, cut: bool) {
@@ -258,7 +266,7 @@ impl Frame {
         let root = ancestors.is_empty();
         self.prev_stat = ancestors.last().map_or(0, |f| f.stat);
         self.prev_count = ancestors.last().map_or(0, |f| f.index);
-        self.stat = 0;
+        self.primary_killer = killers[0];
         if !root && !p.pending {
             match p.outcome(p.has_moves(), false) {
                 Outcome::Live => {}
@@ -331,10 +339,7 @@ impl Frame {
             }
         }
         if !root {
-            p.moves(&mut self.moves);
-            if self.depth <= 0 && !self.check && !p.pending {
-                self.moves.retain(|a|matches!(a,Play(m) if m.special==Promote(Queen) || p.captured(*m)!=Empty && !matches!(m.special,Promote(_))));
-            }
+            p.generate(&mut self.moves, self.depth <= 0 && !self.check);
         }
         if !p.pending {
             self.contexts = [1, 2, 4, 6].map(|i| {
@@ -366,6 +371,8 @@ impl Frame {
                     -500000
                 } else if Some(m) == killers[1] {
                     -400000
+                } else if Some(m) == self.counter {
+                    -300000
                 } else {
                     let [a, b, c, d] = self
                         .contexts
@@ -404,7 +411,13 @@ impl Frame {
                 !root && !self.check && p.non_pawn[p.turn as usize] != 0 && self.best > -31508;
             let threshold = (3 + depth * depth) / (2 - i32::from(self.improving));
             let late = pruning && count as i32 >= threshold;
-            if depth > 0 && late && !capture && count as i32 > threshold.max(2) {
+            if depth > 0
+                && late
+                && !capture
+                && count as i32 > threshold.max(2)
+                && Some(m) != self.counter
+                && Some(m) != self.primary_killer
+            {
                 continue;
             }
             child.p.play(a);
@@ -455,16 +468,22 @@ impl Frame {
                 2
             } else {
                 i32::from(
-                    gives && p.see(m, 0)
+                    gives && (p.see(m, 0) || p.pins(!p.turn) & m.from.bit() != 0)
                         || m.special == Castle
+                        || Some(m) == self.primary_killer
+                            && p.at(m.from) == Pawn
+                            && p.turn.relative(m.from.rank()) > 3
+                            && child.p.get(!p.turn, Pawn) == 0
                         || self.previous.end_value() > 206
                             && p.non_pawn.iter().sum::<i32>() <= 2552,
                 )
             };
             self.child_depth = (depth - 1 + extension).max(0);
             let mut d = self.child_depth;
+            self.reduced = false;
             if depth >= 3
                 && count > if root { 3 } else { 1 }
+                && (!root || !self.root_winners.contains(&a))
                 && !(child.p.all().count_ones() <= 5
                     && child.p.of(Pawn) == 0
                     && child.p.king(White).dist(child.p.king(Black)) <= 2)
@@ -488,10 +507,14 @@ impl Frame {
                         r += 1
                     }
                     r -= self.stat / 14615;
-                } else if depth < 8 && count > 2 {
-                    r += 1
+                } else {
+                    r += i32::from(depth < 8 && count > 2);
+                    r += i32::from(
+                        !gives && self.eval + victim.end_value() + 211 * depth <= self.alpha,
+                    )
                 }
-                d = (d - r).clamp(1, d)
+                d = (d - r).clamp(1, d);
+                self.reduced = d < self.child_depth;
             }
             if count == 1 || depth <= 0 {
                 self.phase = Phase::Full;
@@ -518,13 +541,26 @@ impl Frame {
         }
         self.phase = Phase::Done;
     }
-    fn accept(&mut self, child: &mut Frame) {
+    fn accept(&mut self, child: &mut Frame, shared: &Shared) {
         let a = self.moves[self.index - 1];
         let score = if self.p.pending {
             child.best
         } else {
             -child.best
         };
+        if self.phase == Phase::Scout
+            && self.reduced
+            && let Play(m) = a
+            && self.p.captured(m) == Empty
+        {
+            let mut gain = bonus(self.child_depth) * if score > self.alpha { 1 } else { -1 };
+            if Some(m) == self.primary_killer {
+                gain += gain / 4
+            }
+            for &prev in &self.contexts[..if self.check { 2 } else { 4 }] {
+                shared.reward(prev, self.context % 1600, gain)
+            }
+        }
         if score > self.alpha {
             if self.phase == Phase::Reduced {
                 self.phase = Phase::Scout;
@@ -540,15 +576,16 @@ impl Frame {
                 return;
             }
         }
+        if score <= self.alpha
+            && self.depth > 0
+            && let Play(m) = a
+        {
+            self.searched.push(m)
+        }
         if score > self.best {
             self.best = score;
             prepend(&mut self.pv, a, &child.pv);
             self.alpha = self.alpha.max(score);
-        }
-        if self.depth > 0
-            && let Play(m) = a
-        {
-            self.searched.push(m)
         }
         if self.alpha >= self.beta {
             self.phase = Phase::Done;
@@ -582,7 +619,7 @@ impl Frame {
                 )
             }
         }
-        for &m in &self.searched {
+        for &m in self.searched.iter().chain(std::iter::once(&best)) {
             let key = destination(&self.p, m);
             if !quiet(m) {
                 update(
@@ -614,6 +651,7 @@ pub struct Search {
     nodes: u64,
     delta: i32,
     fail_high: i32,
+    counters: Vec<Option<Move>>,
 }
 impl Search {
     pub fn new(job: Job, id: usize) -> Self {
@@ -633,6 +671,7 @@ impl Search {
             nodes: 0,
             delta: 19,
             fail_high: 0,
+            counters: vec![None; 1600],
         };
         s.begin();
         s
@@ -675,12 +714,15 @@ impl Search {
                 root.moves[..=i].rotate_right(1)
             }
             self.delta += self.delta / 4 + 5;
-            root.reset(self.depth, alpha, beta, false);
+            root.reset((self.depth - self.fail_high).max(1), alpha, beta, false);
             return false;
         }
         let mut line = root.pv.clone();
         if line.is_empty() {
             line.push(root.moves[0])
+        }
+        if !root.root_winners.contains(&line[0]) {
+            root.root_winners.push(line[0])
         }
         self.partial.push(Answer {
             depth: self.depth,
@@ -717,8 +759,15 @@ impl Search {
         let mut completed = false;
         while self.nodes - old < count {
             let i = self.top;
-            if self.stack.len() == i + 1 {
+            while self.stack.len() < i + 5 {
                 self.stack.push(Frame::new(self.job.game.pos))
+            }
+            if self.stack[i].phase == Phase::Enter && self.stack[i].depth > 0 {
+                let ply = self.stack[i].ply;
+                if ply + 2 <= MAX_PLY {
+                    self.killers[ply + 2] = [None; 2]
+                }
+                self.stack[i + if i == 0 { 4 } else { 2 }].stat = 0;
             }
             let (ancestors, tail) = self.stack.split_at_mut(i);
             let [frame, child, ..] = tail else {
@@ -728,6 +777,11 @@ impl Search {
             match frame.phase {
                 Phase::Enter => {
                     self.nodes += 1;
+                    frame.counter = ancestors
+                        .last()
+                        .and_then(|f| self.counters.get(f.context % 1600))
+                        .copied()
+                        .flatten();
                     frame.enter(ancestors, &self.job, cache, killers)
                 }
                 Phase::Pick => {
@@ -738,6 +792,41 @@ impl Search {
                 }
                 Phase::Done => {
                     frame.reward(shared, killers);
+                    if frame.depth > 0
+                        && let Some(parent) = ancestors.last()
+                        && !parent.p.pending
+                        && !frame.p.pending
+                    {
+                        let ctx = parent.context % 1600;
+                        let gain = if frame.best > frame.initial_alpha {
+                            if let Some(&Play(best)) = frame.pv.first()
+                                && frame.p.captured(best) == Empty
+                            {
+                                self.counters[ctx] = Some(best)
+                            }
+                            if parent.index == 1
+                                || parent.primary_killer.map(Play)
+                                    == Some(parent.moves[parent.index - 1])
+                            {
+                                -bonus(frame.depth + 1)
+                            } else {
+                                0
+                            }
+                        } else if frame.depth >= 3 || frame.beta > frame.initial_alpha + 1 {
+                            bonus(frame.depth)
+                        } else {
+                            0
+                        };
+                        if gain != 0
+                            && frame.previous == Empty
+                            && frame.phase == Phase::Done
+                            && !frame.searched.is_empty()
+                        {
+                            for &prev in &parent.contexts[..if parent.check { 2 } else { 4 }] {
+                                shared.reward(prev, ctx, gain)
+                            }
+                        }
+                    }
                     if i == 0 {
                         completed = true;
                         break;
@@ -745,7 +834,7 @@ impl Search {
                     self.top -= 1;
                 }
                 _ => {
-                    frame.accept(child);
+                    frame.accept(child, shared);
                     if child.phase == Phase::Enter {
                         self.top += 1
                     }
