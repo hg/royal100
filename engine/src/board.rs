@@ -581,8 +581,23 @@ impl Position {
             }
         }
         let pins = if prince { 0 } else { self.pins(us) };
+        // If the king is safe even with every intervening piece removed,
+        // moving another piece cannot expose it. This is common while both
+        // princes are still present and many quiet moves are available.
+        let exposed = prince
+            && self.side(!us)
+                & (king.pawn(us) & self.of(Pawn)
+                    | king.knight() & self.of(Knight)
+                    | king.king() & self.of(King)
+                    | king.lines(true) & (self.of(Bishop) | self.of(Queen))
+                    | king.lines(false) & (self.of(Rook) | self.of(Queen))
+                    | king.royal() & (self.of(Prince) | self.of(Princess)))
+                != 0;
         let mut try_move = |m: Move| {
             let from = m.from;
+            if prince && !exposed && from != king {
+                return emit(m, true);
+            }
             let to = if m.special == Castle {
                 m.castle_squares().0
             } else {

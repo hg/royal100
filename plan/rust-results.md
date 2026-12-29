@@ -97,3 +97,37 @@ shims shadowing Arch's installed rustfmt and Clippy.
   checksums and obtained schema 1, zero replacements and the expected tree
   ID `c7cf139897522a6f8cba3c77c34ff651448998c1` from `chess` on port 18081.
   Temporary staging was removed; no production files were published.
+
+### Throughput investigation
+
+Initial short native probes were near 70% of reference NPS. Linux `perf`
+identified piece activity, shelter and per-move king safety checks as
+significant costs. The engine specializes activity by piece type, counts
+bishop-colour pawns by mask, caches shelter separately by pawn key, king
+square and castling rights, and skips exposure checks when a prince is
+present and the king has no possible attacker even on an open board.
+All four depth-10 searches retained their PVs, scores and node counts
+against the pre-optimization Rust build. Differential replay still matched
+2,899 transitions. A precomputed symmetry map also reduced the cost of
+indexing four-piece endgames.
+
+Reproduce with stable Rust 1.101.0, `make -C engine worker rules install-wasm`
+and `CPP` pointing at the directory of saved executables:
+
+```sh
+node bench/compare.mjs "$CPP/royal100" engine/royal100
+node bench/compare.mjs "$CPP/avx2/royal100" engine/rules
+for mode in single threaded; do
+  threads=1
+  if [ "$mode" = threaded ]; then threads=2; fi
+  ROYAL100_WASM_MODE="$mode" node bench/compare.mjs "$CPP/royal100.js" engine/royal100.js "$threads" rules
+  ROYAL100_WASM_MODE="$mode" BENCH=1 ROYAL100_REFERENCE_WASM="$CPP" \
+    pnpm --dir chess-ui exec playwright test browser/benchmark.spec.mjs
+done
+```
+
+`bench/positions.mjs` freezes the four live roots. The coronation capture
+leaves five pieces, so it is excluded. Each run alternates engine order,
+discards the first round and uses the fourth sorted sample of seven. Rules
+requests use seed 424242, one outstanding request and the 950th sorted
+round trip of 1,000 after 100 warm-ups, checking every response.

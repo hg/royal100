@@ -148,6 +148,7 @@ impl Sq {
     pub fn bishop(self, occ: Bits) -> Bits {
         self.ray(4, occ) | self.ray(5, occ) | self.ray(6, occ) | self.ray(7, occ)
     }
+    #[inline(always)]
     pub fn attacks(self, k: Kind, occ: Bits) -> Bits {
         match k {
             Knight => self.knight(),

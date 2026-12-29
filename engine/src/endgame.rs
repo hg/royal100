@@ -105,6 +105,18 @@ impl Table {
 // Reflect the first piece to the lower left triangle. Diagonal anchors
 // have two equivalent orientations; mark both when discovering a win.
 const fn transform(s: Sq, v: u8) -> Sq {
+    const MAP: [[Sq; 100]; 8] = {
+        let mut map = [[Sq(0); 100]; 8];
+        let mut i = 0;
+        while i < 800 {
+            map[i / 100][i % 100] = reflect(Sq((i % 100) as u8), (i / 100) as u8);
+            i += 1;
+        }
+        map
+    };
+    MAP[v as usize][s.i()]
+}
+const fn reflect(s: Sq, v: u8) -> Sq {
     let x = if v & 1 != 0 { 9 - s.file() } else { s.file() };
     let y = if v & 2 != 0 { 9 - s.rank() } else { s.rank() };
     Sq(if v & 4 != 0 { 10 * x + y } else { 10 * y + x })
@@ -166,12 +178,15 @@ impl State {
     }
     fn key(self, table: Table) -> usize {
         let (slot, view) = VIEWS[self.a.i()];
-        let s = self.view(view);
-        let mut key = slot * 100 + s.k.i();
+        self.index(table, slot, view)
+    }
+    #[inline]
+    fn index(self, table: Table, slot: usize, view: u8) -> usize {
+        let mut key = slot * 100 + transform(self.k, view).i();
         if !table.single() {
-            key = key * 100 + s.b.i()
+            key = key * 100 + transform(self.b, view).i()
         }
-        (key * 100 + s.d.i()) * 2 + s.attack as usize
+        (key * 100 + transform(self.d, view).i()) * 2 + self.attack as usize
     }
     fn decode(mut key: usize, table: Table) -> Self {
         let attack = key % 2 == 1;
@@ -475,7 +490,7 @@ impl Builder {
         let (slot, v) = VIEWS[s.a.i()];
         let anchor = ANCHORS[slot];
         if anchor.file() == anchor.rank() {
-            let mirror = s.view(v ^ 4).key(self.t);
+            let mirror = s.index(self.t, slot, v ^ 4);
             if mirror != i {
                 self.cells[mirror] = self.dist + 2;
                 self.next.push(mirror as u32)

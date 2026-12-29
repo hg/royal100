@@ -223,6 +223,8 @@ Checked items record completed work on `rust-migration`. See
 
 - [x] Implement the paired match runner and test the split-turn clock boundaries.
 - [x] Run the clean checkout and packaged release checks below.
+- [x] Freeze the four live throughput positions and add interleaved Linux,
+  Node and Chromium comparisons. Keep the five-piece coronation as a replay fixture.
 - [ ] Measure interleaved throughput, rules latency and endgames.
 - [ ] Run the agreed strength trials and evaluate the confidence intervals.
 - [x] Verify the static package on `chess` with `--check`.

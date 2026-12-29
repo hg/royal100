@@ -51,6 +51,8 @@ fn doubled(c: Colour, b: Bits) -> Bits {
     ((a & !FILE_A) >> 1) & ((a & !(FILE_A << 9)) << 1)
 }
 const CENTER: Bits = FILE_A * 0b0001111000;
+// Repeat two ranks of alternating square colours five times.
+const EVEN: Bits = (ALL / ((1 << 20) - 1)) * 0b1010101010_0101010101;
 
 #[derive(Default, Clone, Copy)]
 struct Pawns {
@@ -129,16 +131,34 @@ impl Pawns {
         a
     }
 }
-pub struct PawnCache(Vec<(u64, [Pawns; 2])>);
+#[derive(Default, Clone, Copy)]
+struct Shelter {
+    key: u64,
+    king: Option<Sq>,
+    castle: [Option<Sq>; 2],
+    score: Score,
+}
+pub struct PawnCache {
+    pawns: Vec<(u64, [Pawns; 2])>,
+    // Shelter needs additional keys and must never be reused solely on
+    // the basis of the pawn hash.
+    shelters: Vec<[Shelter; 2]>,
+}
 impl PawnCache {
     pub fn new() -> Result<Self, ()> {
         let mut data = Vec::new();
         data.try_reserve_exact(32768).map_err(|_| ())?;
         data.resize(32768, Default::default());
-        Ok(Self(data))
+        let mut shelters = Vec::new();
+        shelters.try_reserve_exact(4096).map_err(|_| ())?;
+        shelters.resize(4096, Default::default());
+        Ok(Self {
+            pawns: data,
+            shelters,
+        })
     }
     fn probe(&mut self, p: &Position) -> [Pawns; 2] {
-        let entry = &mut self.0[p.pawn_key as usize & 32767];
+        let entry = &mut self.pawns[p.pawn_key as usize & 32767];
         if entry.0 != p.pawn_key {
             *entry = (p.pawn_key, [Pawns::new(p, White), Pawns::new(p, Black)])
         }
@@ -173,8 +193,22 @@ impl PawnCache {
         if material < 12222 {
             blocked = -1
         }
+        let shelters = &mut self.shelters[p.pawn_key as usize & 4095];
         for (us, them) in [(&white, &black), (&black, &white)] {
-            score.add(us.evaluate(p, them, blocked).pair(), us.c.sign())
+            let entry = &mut shelters[us.c as usize];
+            let castle = p.castle[us.c as usize];
+            if entry.key != p.pawn_key || entry.king != Some(us.king) || entry.castle != castle {
+                *entry = Shelter {
+                    key: p.pawn_key,
+                    king: Some(us.king),
+                    castle,
+                    score: us.best_shelter(p, them),
+                };
+            }
+            score.add(
+                us.evaluate(p, them, blocked, entry.score).pair(),
+                us.c.sign(),
+            )
         }
         let w = white.king;
         let b = black.king;
@@ -330,135 +364,147 @@ impl Activity {
         let low = rank(c.relative(1)) | rank(c.relative(2));
         let area =
             ALL & !(blocked | own & low | king.bit() | p.get(c, Queen) | pins | enemy.attacks);
-        let mut all = king.king() | pawns.attacks;
-        let mut double = doubled(c, own) | (king.king() & pawns.attacks);
         let mut by = [0; 9];
         by[King as usize] = king.king();
         by[Pawn as usize] = pawns.attacks;
-        let mut attackers = n(ring(target) & pawns.attacks);
         let enemy_ring = ring(target) & !doubled(!c, p.get(!c, Pawn));
-        let mut weight = 0;
-        let mut hits = 0;
-        let mut mobility = Score::default();
-        let mut score = Score::default();
+        let mut activity = Self {
+            c,
+            king,
+            pawns,
+            area,
+            pins,
+            by,
+            ring: ring(king) & !doubled(c, own),
+            all: king.king() | pawns.attacks,
+            double: doubled(c, own) | (king.king() & pawns.attacks),
+            attackers: n(ring(target) & pawns.attacks),
+            weight: 0,
+            hits: 0,
+            mobility: Score::default(),
+            score: Score::default(),
+        };
+        activity.pieces(p, Knight, &enemy, enemy_ring);
+        activity.pieces(p, Bishop, &enemy, enemy_ring);
+        activity.pieces(p, Rook, &enemy, enemy_ring);
+        activity.pieces(p, Queen, &enemy, enemy_ring);
+        activity.pieces(p, Princess, &enemy, enemy_ring);
+        activity.pieces(p, Prince, &enemy, enemy_ring);
+        activity.score.add(activity.mobility.pair(), 1);
+        activity
+    }
+    // Specialize the inner loop for each piece and its attack generator.
+    #[inline(always)]
+    fn pieces(&mut self, p: &Position, kind: Kind, enemy: &Pawns, enemy_ring: Bits) {
+        let Self {
+            c,
+            king,
+            pawns,
+            area,
+            pins,
+            ..
+        } = *self;
+        let target = p.king(!c);
+        let own = p.get(c, Pawn);
+        let blocked = own & advance(!c, p.all());
+        let score = &mut self.score;
         let outposts = (if c == White {
             rank(3) | rank(4) | rank(5)
         } else {
             rank(4) | rank(3) | rank(2)
         }) & pawns.attacks
             & !enemy.span;
-        for kind in [Knight, Bishop, Rook, Queen, Princess, Prince] {
-            for s in squares(p.get(c, kind)) {
-                let mut b = match kind {
-                    Bishop => s.bishop(p.all() ^ p.of(Queen)),
-                    Rook => s.rook(p.all() ^ p.of(Queen) ^ p.get(c, Rook)),
-                    _ => s.attacks(kind, p.all()),
-                };
-                if pins & s.bit() != 0 {
-                    let diag = s.lines(true) & king.bit() != 0;
-                    b &= (king.lines(diag) & s.lines(diag)) | king.bit();
-                }
-                double |= all & b;
-                all |= b;
-                by[kind as usize] |= b;
-                if b & enemy_ring != 0 {
-                    attackers += 1;
-                    weight += [0, 0, 81, 52, 44, 0, 10, 0][kind as usize];
-                    hits += n(b & target.king())
-                } else if kind == Rook && file(s) & enemy_ring != 0 {
-                    score.0 += 16
-                } else if kind == Bishop && s.bishop(p.of(Pawn)) & enemy_ring != 0 {
-                    score.0 += 24
-                }
-                let mob = n(b & area) as usize;
-                mobility.add(MOBILITY[(kind as usize - 2).min(3)][mob.min(27)], 1);
-                match kind {
-                    Knight | Bishop => {
-                        if outposts & s.bit() != 0 {
-                            score.add(if kind == Knight { (56, 36) } else { (30, 23) }, 1)
-                        } else if kind == Knight && outposts & b & !p.side(c) != 0 {
-                            score.add((31, 22), 1)
-                        }
-                        if advance(!c, p.of(Pawn)) & s.bit() != 0 {
-                            score.add((18, 3), 1)
-                        }
-                        score.add(if kind == Knight { (8, 9) } else { (6, 9) }, -dist(king, s));
-                        if kind == Bishop {
-                            let same =
-                                squares(own).filter(|t| t.parity() == s.parity()).count() as i32;
-                            score.add(
-                                (3, 7),
-                                -same
-                                    * (i32::from(pawns.attacks & s.bit() == 0)
-                                        + n(blocked & CENTER)),
-                            );
-                            score.add((4, 5), -n(s.lines(true) & p.get(!c, Pawn)));
-                            score.0 += 45;
-                        }
-                    }
-                    Rook => {
-                        if file(s) & p.of(Queen) != 0 {
-                            score.add((6, 11), 1)
-                        }
-                        if file(s) & own == 0 {
-                            score.add(
-                                if file(s) & p.get(!c, Pawn) == 0 {
-                                    (48, 29)
-                                } else {
-                                    (19, 7)
-                                },
-                                1,
-                            )
-                        } else if mob <= 3 && (king.file() < 4) == (s.file() < king.file()) {
-                            score.add((55, 13), -1 - i32::from(p.castle[c as usize] == [None; 2]))
-                        }
-                    }
-                    Queen => {
-                        let sliders =
-                            s.lines(true) & p.get(!c, Bishop) | s.lines(false) & p.get(!c, Rook);
-                        // The reference also counts a fully occupied royal
-                        // path, even when the royal belongs to the queen's side.
-                        let royals = s.royal() & (p.of(Prince) | p.of(Princess));
-                        if royals & !s.attacks(Prince, p.all()) != 0
-                            || squares(sliders)
-                                .any(|t| (s.between(t) & p.all() & !sliders).is_power_of_two())
-                        {
-                            score.add((56, 15), -1)
-                        }
-                        if c.relative(s.rank()) > 3 && enemy.span & s.bit() == 0 {
-                            score.add((-2, 14), 1)
-                        }
-                    }
-                    _ => {}
-                }
+        for s in squares(p.get(c, kind)) {
+            let mut b = match kind {
+                Bishop => s.bishop(p.all() ^ p.of(Queen)),
+                Rook => s.rook(p.all() ^ p.of(Queen) ^ p.get(c, Rook)),
+                _ => s.attacks(kind, p.all()),
+            };
+            if pins & s.bit() != 0 {
+                let diag = s.lines(true) & king.bit() != 0;
+                b &= (king.lines(diag) & s.lines(diag)) | king.bit();
             }
-        }
-        score.add(mobility.pair(), 1);
-        Self {
-            c,
-            king,
-            pawns,
-            ring: ring(king) & !doubled(c, own),
-            area,
-            pins,
-            all,
-            double,
-            by,
-            mobility,
-            score,
-            attackers,
-            weight,
-            hits,
+            self.double |= self.all & b;
+            self.all |= b;
+            self.by[kind as usize] |= b;
+            if b & enemy_ring != 0 {
+                self.attackers += 1;
+                self.weight += [0, 0, 81, 52, 44, 0, 10, 0][kind as usize];
+                self.hits += n(b & target.king())
+            } else if kind == Rook && file(s) & enemy_ring != 0 {
+                score.0 += 16
+            } else if kind == Bishop && s.bishop(p.of(Pawn)) & enemy_ring != 0 {
+                score.0 += 24
+            }
+            let mob = n(b & area) as usize;
+            self.mobility
+                .add(MOBILITY[(kind as usize - 2).min(3)][mob.min(27)], 1);
+            match kind {
+                Knight | Bishop => {
+                    if outposts & s.bit() != 0 {
+                        score.add(if kind == Knight { (56, 36) } else { (30, 23) }, 1)
+                    } else if kind == Knight && outposts & b & !p.side(c) != 0 {
+                        score.add((31, 22), 1)
+                    }
+                    if advance(!c, p.of(Pawn)) & s.bit() != 0 {
+                        score.add((18, 3), 1)
+                    }
+                    score.add(if kind == Knight { (8, 9) } else { (6, 9) }, -dist(king, s));
+                    if kind == Bishop {
+                        let same = n(own & if s.parity() == 0 { EVEN } else { !EVEN });
+                        score.add(
+                            (3, 7),
+                            -same * (i32::from(pawns.attacks & s.bit() == 0) + n(blocked & CENTER)),
+                        );
+                        score.add((4, 5), -n(s.lines(true) & p.get(!c, Pawn)));
+                        score.0 += 45;
+                    }
+                }
+                Rook => {
+                    if file(s) & p.of(Queen) != 0 {
+                        score.add((6, 11), 1)
+                    }
+                    if file(s) & own == 0 {
+                        score.add(
+                            if file(s) & p.get(!c, Pawn) == 0 {
+                                (48, 29)
+                            } else {
+                                (19, 7)
+                            },
+                            1,
+                        )
+                    } else if mob <= 3 && (king.file() < 4) == (s.file() < king.file()) {
+                        score.add((55, 13), -1 - i32::from(p.castle[c as usize] == [None; 2]))
+                    }
+                }
+                Queen => {
+                    let sliders =
+                        s.lines(true) & p.get(!c, Bishop) | s.lines(false) & p.get(!c, Rook);
+                    // The reference also counts a fully occupied royal
+                    // path, even when the royal belongs to the queen's side.
+                    let royals = s.royal() & (p.of(Prince) | p.of(Princess));
+                    if royals & !s.attacks(Prince, p.all()) != 0
+                        || squares(sliders)
+                            .any(|t| (s.between(t) & p.all() & !sliders).is_power_of_two())
+                    {
+                        score.add((56, 15), -1)
+                    }
+                    if c.relative(s.rank()) > 3 && enemy.span & s.bit() == 0 {
+                        score.add((-2, 14), 1)
+                    }
+                }
+                _ => {}
+            }
         }
     }
     fn attacks(&self, k: Kind) -> Bits {
         self.by[k as usize]
     }
-    fn evaluate(&self, p: &Position, e: &Self, blocked: i32) -> Score {
+    fn evaluate(&self, p: &Position, e: &Self, blocked: i32, shelter: Score) -> Score {
         let mut score = self.score;
         let c = self.c;
         let own = p.get(c, Pawn);
-        self.king_safety(p, e, &mut score);
+        self.king_safety(p, e, &mut score, shelter);
         let pieces = p.side(!c) & !p.of(Pawn);
         let protected = e.pawns.attacks | (e.double & !self.double);
         let weak = p.side(!c) & !protected & self.all;
@@ -582,7 +628,7 @@ impl Activity {
         }
         score
     }
-    fn king_safety(&self, p: &Position, e: &Self, score: &mut Score) {
+    fn best_shelter(&self, p: &Position, e: &Self) -> Score {
         let k = self.king;
         let c = self.c;
         let mut shelter = self.shelter(p, e, k);
@@ -595,6 +641,11 @@ impl Activity {
             }
         }
         shelter.1 -= 16 * squares(p.get(c, Pawn)).fold(6, |a, s| a.min(dist(k, s)));
+        shelter
+    }
+    fn king_safety(&self, p: &Position, e: &Self, score: &mut Score, shelter: Score) {
+        let k = self.king;
+        let c = self.c;
         score.add(shelter.pair(), 1);
         let weak = e.all & !self.double & (!self.all | k.king() | self.attacks(Queen));
         let safe = !p.side(!c) & (!self.all | weak & e.double);

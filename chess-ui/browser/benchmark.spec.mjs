@@ -1,51 +1,75 @@
-import { test } from "@playwright/test";
-import {live as positions} from "../../bench/positions.mjs";
+import {expect,test} from "@playwright/test";
+import {resolve} from "node:path";
+import {throughput} from "../../bench/positions.mjs";
 
-test("release search benchmark",async ({page})=>{
-  test.skip(!process.env.BENCH);
-  test.setTimeout(90000);
-  const mode=process.env.ROYAL100_WASM_MODE || "auto";
-  await page.addInitScript(mode=>{window.__ROYAL100_WASM_MODE=mode},mode);
-  await page.goto("/?play=offline");
-  const runs=await page.evaluate(async positions=>{
-    const {Engine,offlineWorker}=await import("/src/game/engine.ts");
-    const samples=positions.map(()=>[]);
-    let totals;
-    const engine=new Engine({used:false},async()=>{
-      const worker=await offlineWorker();
-      const listen=worker.addMessageListener;
-      worker.addMessageListener=receive=>listen(line=>{
-        const m=/info string completed (\d+) nodes (\d+) ms (\d+)/.exec(line);
-        if (m) {
-          totals.depth??=+m[1];
-          totals.nodes+=+m[2];
-          totals.ms+=+m[3];
-        }
-        receive(line);
-      });
-      return worker;
-    },window.__ROYAL100_WASM_MODE==="single"?1:2);
-    await engine.newGame({moveTime:1});
-    for(let round=0;round<8;round++) for(const [i,[fen,actions]] of positions.entries()) {
-      const input={position:{fen},actions:[...actions]};
-      const states=await engine.replay(input,()=>true);
-      if(!states) throw Error(fen);
-       totals={nodes:0,ms:0};
-       const deadline=performance.now()+1000;
-      const answer=await engine.search(!!states.at(-1).pending,deadline);
-      if(answer.choice) {
-        input.actions.push(answer.choice);
-        const resolved=await engine.replay(input,()=>true);
-        if (!resolved.at(-1).result) await engine.search(false,deadline);
-      }
-       if(!totals.ms)throw Error("Missing search exit statistics");
-       if(round) samples[i].push([totals.depth,totals.nodes/totals.ms/1000]);
+async function start(page,mode,threads,reference) {
+  if(reference) {
+    for(const name of ["royal100.js","royal100.wasm"]) {
+      await page.route(`**/baseline/${name}`,route=>route.fulfill({path:resolve(reference,name)}));
     }
-    engine.quit();
-    return samples;
-  },positions);
-  for(const run of runs) console.log([0,1].map(i=>{
-    const series=run.map(r=>r[i]).sort((a,b)=>a-b);
-    return series[3];
-  }));
+  }
+  await page.goto("/?play=offline");
+  await page.addScriptTag({url:reference?"/baseline/royal100.js":"/engine/royal100.js"});
+  const info=await page.evaluate(async({mode,threads,legacy})=>{
+    const begin=performance.now();
+    const worker=await Royal100(legacy?{}:{mode,threads});
+    const query=(command,end)=>new Promise((resolve,reject)=>{
+      const lines=[];
+      function receive(line){
+        lines.push(line);
+        if(/^(error|Unknown command|No such option)/.test(line))reject(Error(line));
+        else if(!end.test(line))return;
+        worker.removeMessageListener(receive);
+        resolve(lines);
+      }
+      worker.addMessageListener(receive);
+      for(const line of command.split("\n"))worker.postMessage(line);
+    });
+    await query(`setoption name Threads value ${threads}\nucinewgame\nisready`,/^readyok$/);
+    const count=legacy?threads:Number((await query("threads",/^threads:/))[0].split(" ")[1]);
+    window.measure=async([fen,actions])=>{
+      const rpc=async request=>JSON.parse((await query("rules "+JSON.stringify(request),/^rules: /))[0].slice(7));
+      const {states}=await rpc({op:"replay",id:"1",position:{fen},actions});
+      if(states?.length!==actions.length+1 || states.at(-1).result ||
+          !(await rpc({op:"install",id:"2",verified:"1"})).installed)throw Error(fen);
+      const start=performance.now();
+      const lines=await query("go movetime 1000",/^bestmove /);
+      const wall=performance.now()-start;
+      const exit=lines.find(l=>l.startsWith("info string completed"));
+      const [,depth,nodes,ms]=exit.match(/completed (\d+) nodes (\d+) ms (\d+)/).map(Number);
+      if(!ms || !nodes)throw Error(exit);
+      return {depth,nodes,ms,wall};
+    };
+    window.finish=()=>worker.terminate();
+    return {mode:legacy?"reference":worker.mode,count,startup:performance.now()-begin};
+  },{mode,threads,legacy:!!reference});
+  console.log(info);
+  expect(info.count).toBe(threads);
+  if(!reference && mode!=="auto")expect(info.mode).toBe(mode);
+  return page;
+}
+
+test("release search benchmark",async ({page,context})=>{
+  test.skip(!process.env.BENCH);
+  test.setTimeout(120000);
+  const mode=process.env.ROYAL100_WASM_MODE || "auto";
+  const threads=mode==="single"?1:2;
+  const reference=process.env.ROYAL100_REFERENCE_WASM;
+  const pages=[await start(page,mode,threads)];
+  if(reference)pages.push(await start(await context.newPage(),mode,threads,reference));
+  const samples=throughput.map(()=>pages.map(()=>[]));
+  for(let round=0;round<8;round++)for(const [i,root] of throughput.entries()){
+    const order=pages.map((_,j)=>j);
+    if((round+i)%2)order.reverse();
+    for(const j of order){
+      const sample=await pages[j].evaluate(root=>window.measure(root),root);
+      console.log(JSON.stringify({round,i,j,...sample}));
+      if(round)samples[i][j].push(sample);
+    }
+  }
+  for(const p of pages)await p.evaluate(()=>window.finish());
+  const medians=samples.map(row=>row.map(runs=>
+    runs.map(({nodes,ms})=>nodes/ms).sort((a,b)=>a-b)[3]));
+  const geomean=reference?medians.reduce((p,[rust,cpp])=>p*rust/cpp,1)**(1/medians.length):undefined;
+  console.log(JSON.stringify({mode,threads,medians,geomean}));
 });
