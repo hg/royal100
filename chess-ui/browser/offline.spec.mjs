@@ -16,6 +16,81 @@ test.beforeEach(async ({page}) => {
   });
 });
 
+test("Grandmaster uses measured WASM search speed to set the move time", async ({page}) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "hardwareConcurrency", {value: 2});
+    window.calibrationSamples = [];
+    Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", ({data}) => {
+          const stats = /^info string completed \d+ nodes (\d+) ms (\d+)$/.exec(data);
+          if (stats) window.calibrationSamples.push([Number(stats[1]), Number(stats[2])]);
+        });
+      }
+    };
+  });
+
+  const grandmaster = page.getByRole("button", {name: "Grandmaster", exact: true});
+  await grandmaster.click();
+  await expect(grandmaster).toHaveAttribute("aria-pressed", "true");
+
+  const {samples, sliderValue, seconds} = await page.evaluate(async () => {
+    const {moveTimeToSlider, sliderToMoveTime} = await import("/src/game/types.ts");
+    const samples = window.calibrationSamples;
+    const nodes = samples.reduce((sum, [count]) => sum + count, 0);
+    const ms = samples.reduce((sum, [, time]) => sum + time, 0);
+    const sliderValue = moveTimeToSlider(6000 * ms / nodes);
+    return {samples, sliderValue, seconds: sliderToMoveTime(sliderValue)};
+  });
+  expect(samples).toHaveLength(2);
+  for (const [nodes, milliseconds] of samples) {
+    expect(nodes).toBeGreaterThan(0);
+    expect(milliseconds).toBeGreaterThan(0);
+  }
+  const slider = page.getByRole("slider", {name: "Computer level"});
+  await expect(slider).toHaveValue(String(sliderValue));
+  await expect(slider).toHaveAttribute("aria-valuetext", `${seconds} sec`);
+  await expect(page.getByRole("group", {name: "Difficulty presets"}).getByRole("status")).toBeEmpty();
+  await expect(page.getByRole("button", {name: "Start game", exact: true})).toBeEnabled();
+  await page.getByText("Advanced settings", {exact: true}).click();
+  const customTime = page.getByRole("spinbutton", {name: "Search time per move (seconds)"});
+  await expect(customTime).toHaveValue(String(seconds));
+  await customTime.fill("1.125");
+  await expect(slider).toHaveAttribute("aria-valuetext", "1.125 sec");
+  await expect(grandmaster).toHaveAttribute("aria-pressed", "false");
+});
+
+test("manual adjustment cancels calibration and a failed retry keeps the chosen time", async ({page}) => {
+  let fail = false;
+  await page.route("**/engine/offline.js", route => route.fulfill({
+    contentType: "application/javascript",
+    headers: {"Cross-Origin-Embedder-Policy": "require-corp"},
+    body: `self.onmessage = ({data}) => {
+      if (data === "isready") postMessage("readyok");
+      if (${fail} && data.startsWith("go ")) postMessage("error worker");
+    };`,
+  }));
+  const master = page.getByRole("button", {name: "Master", exact: true});
+  const start = page.getByRole("button", {name: "Start game", exact: true});
+  const slider = page.getByRole("slider", {name: "Computer level"});
+
+  const search = page.waitForEvent("console", {predicate: event => event.text() === "request: go movetime 350"});
+  await master.click();
+  await search;
+  await expect(page.getByText("Calibrating Master on this device…")).toBeVisible();
+  await expect(start).toBeDisabled();
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "1.25 sec");
+  await expect(start).toBeEnabled();
+
+  fail = true;
+  await master.click();
+  await expect(page.getByText("Could not calibrate the engine. Try again or set the time manually.")).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "1.25 sec");
+  await expect(start).toBeEnabled();
+});
+
 for (const [label, seconds, timed] of [["Slider budget", 2, false], ["Custom budget", 0.125, true]]) {
   test(`${label} starts an uncapped threaded search`, async ({page}) => {
     await page.evaluate(() => Object.defineProperty(navigator, "hardwareConcurrency", {value: 4}));

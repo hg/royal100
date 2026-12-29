@@ -15,8 +15,8 @@ export const UndoMove = {
 } as const;
 export type UndoMove = (typeof UndoMove)[keyof typeof UndoMove];
 
-// Search time per move in seconds; the same on every device. The setup
-// slider moves through human-friendly stops rather than millisecond-level
+// Search time per move in seconds. The setup slider moves through
+// human-friendly stops rather than millisecond-level
 // values; Advanced settings still accepts arbitrary or longer times.
 // The 20s cap lets a device ~17x slower than a fast desktop (0.2M vs 3.2M
 // nodes/s in Chromium) reach the depth a fast device hits at the 1s default.

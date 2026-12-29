@@ -8,6 +8,7 @@ interface Props {
   config: GameConfig;
   setConfig: StateSetter<GameConfig>;
   invalidFen: boolean;
+  onMoveTimeChange: (seconds: number | undefined) => void;
 }
 
 const undoOptions = [
@@ -16,7 +17,7 @@ const undoOptions = [
   [UndoMove.Full, "undoFull"],
 ] as const;
 
-export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
+export function AdvancedSettings({ config, setConfig, invalidFen, onMoveTimeChange }: Props) {
   const { setup } = useMessages();
   const isAuto = config.opponent === OpponentType.Auto;
   return (
@@ -27,7 +28,10 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
           <select
             id="undo"
             value={config.undo}
-            onChange={(event) => setConfig({ ...config, undo: event.currentTarget.value as UndoMove })}
+            onChange={(event) => {
+              const undo = event.currentTarget.value as UndoMove;
+              setConfig(current => ({ ...current, undo }));
+            }}
           >
             {undoOptions.map(([value, label]) => <option key={value} value={value}>{setup[label]}</option>)}
           </select>
@@ -46,7 +50,7 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
           aria-describedby="custom-move-time-help"
           onChange={(event) => {
             const { value, valueAsNumber } = event.currentTarget;
-            setConfig({ ...config, plyTime: value ? valueAsNumber : undefined });
+            onMoveTimeChange(value ? valueAsNumber : undefined);
           }}
         />
         <small id="custom-move-time-help" className="muted">{setup.engineMoveTimeHelp}</small>
@@ -63,7 +67,10 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
           value={config.fen ?? ""}
           aria-invalid={invalidFen || undefined}
           aria-describedby={invalidFen ? "fen-error" : undefined}
-          onChange={(event) => setConfig({ ...config, fen: event.currentTarget.value })}
+          onChange={(event) => {
+            const fen = event.currentTarget.value;
+            setConfig(current => ({ ...current, fen }));
+          }}
         />
         {invalidFen && <small className="field-error" id="fen-error">{setup.invalidFen}</small>}
       </div>
@@ -72,7 +79,10 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
         <input
           type="checkbox"
           checked={config.showAnalysis}
-          onChange={(event) => setConfig({ ...config, showAnalysis: event.currentTarget.checked })}
+          onChange={(event) => {
+            const showAnalysis = event.currentTarget.checked;
+            setConfig(current => ({ ...current, showAnalysis }));
+          }}
         />
         {isAuto ? setup.showEngineEvaluation : setup.showAnalysis}
       </label>

@@ -107,6 +107,10 @@ function readBestMove(line: string): BestMove | null | undefined {
   return /^bestmove (?:\(none\)|none|0000)(?:\s|$)/.test(line) ? null : parseBestMove(line);
 }
 
+function positionCommand(fen: string) {
+  return `position fen ${fen.replaceAll(":", "10")}`;
+}
+
 function searchCommand(options: EngineOptions, clocks: Clocks, remaining?: number): string {
   const args: string[] = [];
   if (options.depth) {
@@ -244,6 +248,27 @@ export class Engine implements GameEngine {
     }
   }
 
+  measureSearch(position: string, moveTimeMs: number) {
+    const session = this.session;
+    assert(session);
+    return this.bounded(session, async (until) => {
+      let sample: { nodes: number; milliseconds: number } | undefined;
+      return this.send(session, [positionCommand(position), `go movetime ${moveTimeMs}`], line => {
+        const stats = /^info string completed \d+ nodes (\d+) ms (\d+)$/.exec(line);
+        if (stats) {
+          const [nodes, milliseconds] = [Number(stats[1]), Number(stats[2])];
+          if (Number.isSafeInteger(nodes) && nodes > 0 && Number.isSafeInteger(milliseconds) && milliseconds > 0) {
+            sample = { nodes, milliseconds };
+          }
+        }
+        const move = readBestMove(line);
+        if (move === undefined) return;
+        if (!move || !sample) throw new Error("Missing search statistics");
+        return sample;
+      }, this.timeLeft(until));
+    });
+  }
+
   checkers(position: string) {
     return this.query(position, "checkers", parseCheckersResponse);
   }
@@ -312,7 +337,7 @@ export class Engine implements GameEngine {
   ): Promise<T> {
     const session = this.session;
     assert(session);
-    const setPosition = `position fen ${position.replaceAll(":", "10")}`;
+    const setPosition = positionCommand(position);
     const run = (until: number) => this.send(session,
       [setPosition, typeof command === "string" ? command : command(session.options)],
       readReply, search ? 0 : this.timeLeft(until), search);
