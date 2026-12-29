@@ -1,0 +1,8 @@
+royal100
+royal100.js
+royal100.wasm
+royal100.worker.js
+*.o
+.depend
+.native/
+.wasm/

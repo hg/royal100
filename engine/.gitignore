@@ -1,9 +1,5 @@
-royal100
-royal100.js
-royal100.wasm
-royal100.worker.js
-*.o
-.depend
-.native/
-.wasm/
-
+/target/
+/royal100
+/rules
+/royal100*.wasm
+/royal100*.js

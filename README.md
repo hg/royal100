@@ -2,7 +2,7 @@
 
 Вариация шахмат на доске 10×10 клеток.
 
-Работает в браузере через WASM на форкнутом/доработанном движке Stockfish.
+Движок на основе Stockfish перенесён на Rust и работает в браузере через WASM.
 
 Движок распространяется под GPLv3, см. [engine/COPYRIGHT](engine/COPYRIGHT).
 
@@ -12,11 +12,30 @@
 
 A chess variant played on a 10×10 board.
 
-Runs in the browser via WASM on a forked/modified Stockfish engine.
+The Stockfish-derived engine runs on Linux and in browsers through WebAssembly.
 
-The engine is under GPLv3, see [engine/COPYRIGHT](engine/COPYRIGHT).
+The engine is under GPL-3.0-or-later, see [engine/COPYRIGHT](engine/COPYRIGHT).
 
 The online version is available at https://royalchess100.com
+
+## Build the Rust engine
+
+Use stable Rust on Linux with GNU Make. With rustup:
+
+```sh
+rustup update stable
+rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
+make -C engine worker        # engine/royal100, optimized for this CPU
+make -C engine rules         # engine/rules, x86-64 with AVX2
+make -C engine install-wasm  # build and install both modules and JS into the UI
+```
+
+`make -C engine build ARCH=wasm` leaves the bundle in `engine/`. Use
+`wasm-single` or `wasm-threaded` to build just one module. Cargo builds use
+the committed lockfile. `BUILD_ID` defaults to `local`; pass an absolute
+`NATIVE_EXE` to stage a native executable elsewhere. The C++ archive in
+`engine-cpp/` is outside the build. See [engine notes](engine/README.md)
+and the [migration report](plan/rust-results.md).
 
 ## Test a compiled engine binary
 
@@ -35,35 +54,23 @@ The generated combinations tests mix rules that rarely occur together, then expl
 
 ### WebAssembly
 
-The standard WASM build supports both Node.js and browsers. Point the suite at its `royal100.js` loader with the matching `royal100.wasm` next to it:
+The bundle supports Node.js and browsers. Keep `royal100.js`, `royal100.worker.js`, `royal100.wasm` and `royal100.threaded.wasm` together:
 
 ```sh
-ROYAL100_WASM=engine/royal100.js node --test engine/tests/blackbox/*.test.mjs
+for mode in single threaded; do
+  ROYAL100_WASM_MODE="$mode" ROYAL100_WASM=engine/royal100.js node --test engine/tests/blackbox/*.test.mjs
+done
 ```
 
-In this mode the shared rules cases use `rules <json>` over the WASM message interface. Two additional tests cover command ordering during pthread startup and resizing, plus listener removal and replacing a running module.
+The suite uses `rules <json>` and checks command ordering, pool sizing, listener removal and replacing a running module. Offline games use single-thread WASM for fixed depths and as a fallback when shared memory or helper startup is unavailable.
 
-For browser integration, install the UI dependencies and put the built WASM pair in `chess-ui/public/engine/`. With the native worker also built, run the existing Playwright tests (set `CHROMIUM` if using a system browser):
+For browser integration, install the UI dependencies and run `make -C engine worker install-wasm`. Then run Playwright (set `CHROMIUM` if using a system browser):
 
 ```sh
 pnpm --dir chess-ui exec playwright test browser/rules.spec.mjs browser/offline.spec.mjs
 ```
 
-### Optional additional verification with Deno and Bun
-
-Node.js and Chromium via Playwright are the primary test targets. For extra black-box coverage, run from the repository root:
-
-```sh
-# Native engine
-deno test -A --no-check engine/tests/blackbox/*.test.mjs
-bun test engine/tests/blackbox
-
-# WASM engine
-ROYAL100_WASM=engine/royal100.js deno test -A --no-check engine/tests/blackbox/*.test.mjs
-ROYAL100_WASM=engine/royal100.js bun test engine/tests/blackbox
-```
-
-Deno skips the in-process WASM module replacement test because the generated pthread loader fails inside Deno's test process. The WASM tests that load the module in a subprocess still run.
+`bash deploy/verify.sh` runs the release checks locally with a full Git history, Rust, Go with SQLite build prerequisites, Node 26, pnpm, Chromium and Caddy. It builds and tests `dist/bin/royal100` (Go) and `dist/bin/rules` (Rust) with the same Git revision.
 
 ## Find engine loops with self-play
 
@@ -80,6 +87,6 @@ The runner saves only 50-move draws with detected loops. It skips endings proven
 
 ## Deploy from the desktop
 
-Run `./deploy/chess.sh` to build locally and deploy directly over `ssh chess` without GitHub CI. The script uses the current working tree; `git add` any new source files first. It expects the desktop toolchain, Emscripten at `~/src/emsdk` (or set `EMSDK_ENV` to its `emsdk_env.sh`), and non-interactive SSH and sudo on `chess`.
+Run `./deploy/chess.sh` to build locally and deploy directly over `ssh chess` without GitHub CI. The script uses the current working tree; `git add` any new source files first. It expects both Rust WASM targets, static Linux libraries, Go, pnpm, binutils, zstd, rsync and non-interactive SSH and sudo on `chess`.
 
 Use `./deploy/chess.sh --check` to build, upload and verify startup against a temporary database without publishing. A live deployment backs up the previous release on `chess` and restores it if deployment checks fail.

@@ -181,7 +181,7 @@ Checked items record completed work on `rust-migration`. See
 
 ### 5. Switch every consumer together
 
-- [ ] Move the tracked C++ tree to `engine-cpp/`, promote `engine-rust/` to
+- [x] Move the tracked C++ tree to `engine-cpp/`, promote `engine-rust/` to
   `engine/` and keep `engine/tests/blackbox/` as the single active JS suite.
   Remove stale generated artifacts and check public symlinks. Carry forward
   Stockfish attribution and GPL-3.0-or-later notices. Update README, component
@@ -205,13 +205,13 @@ Checked items record completed work on `rust-migration`. See
   and allocation and helper failures at startup and during idle growth. Check
   the actual thread count, worker cleanup and a subsequent legal search.
    Keep fixed-depth games single-threaded.
-- [ ] Verify
+- [x] Verify
   `chess-ui/scripts/self-play.mjs`, its engine override and loop detection.
 - [ ] Verify Go's default worker path, pool startup, timeouts, replacement,
   mismatch rejection and recovery of stored games, including pending decisions.
   Test with snapshots saved by C++ before the swap. Preserve the schema and
   service paths: `bin/royal100` is Go; `bin/rules` is the Rust AVX2 executable.
-- [ ] Update `deploy/package.sh`, `deploy/chess.sh` and `.github/workflows/deploy.yml`
+- [x] Update `deploy/package.sh`, `deploy/chess.sh` and `.github/workflows/deploy.yml`
   to use stable Rust and both WASM targets, package matching build IDs,
   and stage the complete bundle via `make -C engine install-wasm` before the UI
   build. Replace the Emscripten steps. Keep all build inputs in the desktop

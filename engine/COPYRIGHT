@@ -1,12 +1,8 @@
-Royal Chess 100 engine, a modified fork of Stockfish (a UCI chess playing
-engine derived from Glaurung 2.1), likely based on Stockfish commit
-ab5cd8340f2f7, with modifications for Royal Chess 100 from 2021-2026.
+Royal Chess 100, a Rust port of a modified fork of Stockfish ab5cd8340f2f7
 
-Copyright (C) 2004-2008 Tord Romstad (Glaurung author)
-Copyright (C) 2008-2015 Marco Costalba, Joona Kiiski, Tord Romstad
-Copyright (C) 2015-2020 Marco Costalba, Joona Kiiski, Gary Linscott, Tord Romstad
-Copyright (C) 2020-2021 Michael Whiteley
-Copyright (C) 2021-2026 Kirill Isakov
+Copyright (C) 2026 Kirill Isakov
+
+See license for original engine in ../engine-cpp/COPYRIGHT
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -21,5 +17,4 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-Exception: json11.cpp and json11.hpp are from Dropbox's json11 library,
-Copyright (c) 2013 Dropbox, Inc., distributed under the MIT license.
+The historical C++ sources and their additional notices are in engine-cpp/.

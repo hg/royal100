@@ -1,112 +1,33 @@
-# Two builds are supported:
-#
-#   make -j worker              native gcc worker tuned for this machine
-#   make -j ARCH=wasm build     Emscripten WebAssembly build (default)
-
 .DEFAULT_GOAL := build
-
-SRCS = endgame.cpp benchmark.cpp bitboard.cpp evaluate.cpp main.cpp rules.cpp codec.cpp json11.cpp \
-	misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp \
-	search.cpp thread.cpp timeman.cpp uci.cpp ucioption.cpp
-
-# WebAssembly build
-
 ARCH ?= wasm
-ifneq ($(ARCH),wasm)
-$(error Unsupported ARCH=$(ARCH); use 'make ARCH=wasm build' or 'make worker')
-endif
-
-EMXX ?= em++
-EMFLAGS = -s MODULARIZE=1 -s EXPORT_NAME="Royal100" -s ENVIRONMENT=web,worker,node -s PTHREAD_POOL_SIZE=1
-# Recursive search keeps move lists on the stack; Emscripten defaults to 64 KiB.
-EMFLAGS += -s DEFAULT_PTHREAD_STACK_SIZE=2097152
-EMFLAGS += -s EXIT_RUNTIME=0 -s EXPORTED_RUNTIME_METHODS=ccall --pre-js pre.js
-EMFLAGS += -s INCOMING_MODULE_JS_API=print,postRun,locateFile,mainScriptUrlOrBlob
-EMFLAGS += -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=71303168 -s MAXIMUM_MEMORY=2147483648
-EMFLAGS += -s FILESYSTEM=0 --closure 1
-EMFLAGS += -s STRICT=1 -s ASSERTIONS=0
-
-WASM_CXXFLAGS = -pthread -Wall -Wcast-qual -fno-exceptions -std=c++20 -DNDEBUG -O3 \
-	-DIS_64BIT -DNO_PREFETCH -DUSE_POPCNT -DROYAL_WASM -flto
-WASM_LDFLAGS = $(WASM_CXXFLAGS) $(EMFLAGS) -lpthread
-
-WASM_DIR = .wasm
-WASM_OBJS = $(addprefix $(WASM_DIR)/,$(SRCS:.cpp=.o))
-WASM_JS = royal100.js
-
-$(WASM_DIR)/%.o: %.cpp Makefile
-	@mkdir -p $(@D)
-	$(EMXX) $(WASM_CXXFLAGS) -MMD -MP -c $< -o $@
-
-$(WASM_JS): $(WASM_OBJS) pre.js
-	$(EMXX) -o $@ $(WASM_OBJS) $(WASM_LDFLAGS)
-
--include $(WASM_OBJS:.o=.d)
-
-# Native worker
-
 BUILD_ID ?= local
-NATIVE_FLAGS = -pthread -std=c++20 -DIS_64BIT -DNO_PREFETCH -DBUILD_ID='"$(BUILD_ID)"'
-ifeq ($(origin NATIVE_CPU_FLAGS),undefined)
-# On x86-64, GCC generates faster bitboard code without AVX-512.
-NATIVE_CPU_FLAGS := -march=native -mtune=native \
-	$(if $(filter x86_64%,$(shell g++ -dumpmachine 2>/dev/null)),-mno-avx512f)
-endif
-NATIVE_OPT ?= -O3 -DNDEBUG
+export BUILD_ID
 NATIVE_EXE ?= royal100
+RULES_EXE ?= $(if $(filter command% environment,$(origin NATIVE_EXE)),$(NATIVE_EXE),rules)
+TRIPLE := x86_64-unknown-linux-gnu
+STATIC := $(if $(filter 1,$(ROYAL100_STATIC)),-C target-feature=+crt-static)
+WASM := royal100.js royal100.worker.js royal100.wasm royal100.threaded.wasm
 
-# Keep deployment and local objects separate even when they share a build ID.
-NATIVE_CONFIG := $(firstword $(shell printf '%s\n' '$(NATIVE_CPU_FLAGS)' '$(NATIVE_OPT)' | cksum))
-NATIVE_DIR = .native/$(BUILD_ID)/$(NATIVE_CONFIG)
-NATIVE_OBJS = $(addprefix $(NATIVE_DIR)/,$(SRCS:.cpp=.o))
+.PHONY: worker rules wasm-single wasm-threaded install-wasm build all clean
+worker rules:
+	RUSTFLAGS="-C $(if $(filter worker,$@),target-cpu=native,target-cpu=x86-64 -C target-feature=+avx2) $(STATIC)" cargo build --locked --release --target $(TRIPLE) --target-dir target/$@ --bin royal100
+	install -m755 target/$@/$(TRIPLE)/release/royal100 "$(if $(filter worker,$@),$(NATIVE_EXE),$(RULES_EXE))"
 
-$(NATIVE_DIR)/%.o: %.cpp Makefile
-	@mkdir -p $(@D)
-	g++ $(NATIVE_FLAGS) $(NATIVE_OPT) $(NATIVE_CPU_FLAGS) -MMD -MP -c $< -o $@
+all build: wasm-single wasm-threaded
 
--include $(NATIVE_OBJS:.o=.d)
-
-worker: $(NATIVE_OBJS)
-	g++ -pthread $(NATIVE_OPT) $(NATIVE_CPU_FLAGS) $^ -o "$(NATIVE_EXE)"
-
-rules-test: worker
-	node ../chess-ui/browser/rules.mjs
-
-rules-asan:
-	$(MAKE) worker BUILD_ID=asan NATIVE_OPT="-O1 -g -fsanitize=address -fno-omit-frame-pointer"
-	node ../chess-ui/browser/rules.mjs
-	node ../chess-ui/browser/search.mjs
-	g++ $(NATIVE_FLAGS) $(NATIVE_CPU_FLAGS) -fsanitize=address tests/pv.cpp -o .native/pv
-	.native/pv
-
-search-tsan:
-	$(MAKE) worker BUILD_ID=tsan NATIVE_OPT="-O1 -g -fsanitize=thread -fno-omit-frame-pointer"
-	TSAN_OPTIONS=halt_on_error=1 node ../chess-ui/browser/search.mjs
-
-# Public targets
-
-.PHONY: build all worker rules-test rules-asan search-tsan clean help
-
-build: $(WASM_JS)
-all: $(WASM_JS)
-
+royal100%.js: js/royal100%.js
+	cp $< $@
+royal100.js: js/royal100.js
+	cp $< $@
+wasm-single: royal100.js royal100.worker.js
+	cargo build --locked --profile wasm --target wasm32-unknown-unknown --lib
+	cp target/wasm32-unknown-unknown/wasm/royal100.wasm royal100.wasm
+wasm-threaded: royal100.js royal100.worker.js
+	RUSTFLAGS="-C link-arg=--max-memory=2147483648" cargo build --locked --profile wasm --target wasm32-wasip1-threads --lib
+	cp target/wasm32-wasip1-threads/wasm/royal100.wasm royal100.threaded.wasm
+install-wasm: build
+	rm -f $(addprefix ../chess-ui/public/engine/,$(WASM))
+	install -m644 $(WASM) ../chess-ui/public/engine/
 clean:
-	@rm -rf $(WASM_DIR) .native
-	@rm -f $(WASM_JS) royal100.wasm royal100.worker.js *.o .depend *~ core
-
-help:
-	@echo ""
-	@echo "Supported targets:"
-	@echo ""
-	@echo "build / all             > WebAssembly build (ARCH=wasm, default)"
-	@echo "worker                  > Native engine tuned for the build machine (NATIVE_CPU_FLAGS to override)"
-	@echo "rules-test              > Build worker and run browser/rules.mjs"
-	@echo "rules-asan              > Build ASan worker and run rules, search and PV tests"
-	@echo "search-tsan             > Build TSan worker and run browser/search.mjs"
-	@echo "clean                   > Remove build outputs"
-	@echo ""
-	@echo "Examples:"
-	@echo ""
-	@echo "make -j worker"
-	@echo "make -j ARCH=wasm build"
-	@echo ""
+	cargo clean
+	rm -f royal100 rules $(WASM)

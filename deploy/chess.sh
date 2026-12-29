@@ -40,13 +40,7 @@ git archive "$build" deploy/package.sh engine server chess-ui | tar -x -C "$stag
 
 echo "Building $build on this desktop"
 ROYAL100_STATIC=1 bash "$stage/deploy/package.sh" "$build" "$stage/bin"
-(
-  export EMSDK_QUIET=1
-  # shellcheck disable=SC1090
-  source "${EMSDK_ENV:-$HOME/src/emsdk/emsdk_env.sh}"
-  make -C "$stage/engine" -j"$(nproc)" ARCH=wasm build
-)
-cp "$stage/engine/royal100.js" "$stage/engine/royal100.wasm" "$stage/chess-ui/public/engine/"
+make -C "$stage/engine" install-wasm BUILD_ID="$build"
 pnpm --dir "$stage/chess-ui" install --frozen-lockfile
 pnpm --dir "$stage/chess-ui" build
 mv "$stage/chess-ui/build" "$stage/web"

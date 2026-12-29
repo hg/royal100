@@ -64,3 +64,14 @@ Chromium passed `browser/wasm.spec.mjs`, including 128 simulated logical
 CPUs, a failed third helper and a real allocation failure with a 24 MiB
 memory ceiling. Both failures cleaned up partial pools, fell back at startup
 and left an existing two-thread pool able to search after failed growth.
+
+## Consumer switch
+
+`engine/` now builds Rust; `engine-cpp/` is archived. `deploy/verify.sh`
+is the CI verification entry point. The desktop build uses stable GNU/Linux
+`+crt-static` with `readelf` checks for both executables. The compiler may
+warn that it drops the unused `cdylib` for this static binary target.
+The Go timeout test stopped a real worker, checked the deadline and exercised
+both the surviving worker and its replacement. Native self-play at depth 2
+completed one game through the default path (182 plies) and one through
+`--engine engine/rules` (111 plies). The UI loop-detector tests passed.
