@@ -416,8 +416,12 @@ impl Activity {
                     Queen => {
                         let sliders =
                             s.lines(true) & p.get(!c, Bishop) | s.lines(false) & p.get(!c, Rook);
-                        if squares(sliders)
-                            .any(|t| (s.between(t) & p.all() & !sliders).is_power_of_two())
+                        // The reference also counts a fully occupied royal
+                        // path, even when the royal belongs to the queen's side.
+                        let royals = s.royal() & (p.of(Prince) | p.of(Princess));
+                        if royals & !s.attacks(Prince, p.all()) != 0
+                            || squares(sliders)
+                                .any(|t| (s.between(t) & p.all() & !sliders).is_power_of_two())
                         {
                             score.add((56, 15), -1)
                         }

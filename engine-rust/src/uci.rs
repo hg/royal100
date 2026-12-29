@@ -12,7 +12,12 @@ use std::thread;
 pub const MAX_THREADS: usize = if cfg!(target_os = "unknown") {
     1
 } else if cfg!(target_arch = "wasm32") {
-    16
+    // MiB: shared tables, scratch and histories; per-search-thread budget;
+    // allocator and resize headroom. See plan/rust-results.md.
+    const SHARED: usize = 896;
+    const PER_THREAD: usize = 24;
+    const HEADROOM: usize = 768;
+    (2048 - SHARED - HEADROOM) / PER_THREAD
 } else {
     512
 };

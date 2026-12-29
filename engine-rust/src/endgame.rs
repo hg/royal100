@@ -319,6 +319,22 @@ struct Builder {
     cursor: usize,
     dist: u8,
 }
+// Two queues per table can remain live across interruptions. Bound each
+// to 32 MiB, including Vec growth, and fail before mutating a batch.
+fn reserve_frontier(queue: &mut Vec<u32>, extra: usize) -> Result<(), ()> {
+    const LIMIT: usize = (32 << 20) / size_of::<u32>();
+    let needed = queue.len() + extra;
+    if needed > LIMIT {
+        return Err(());
+    }
+    if needed > queue.capacity() {
+        let capacity = needed.next_power_of_two();
+        queue
+            .try_reserve_exact(capacity - queue.len())
+            .map_err(|_| ())?;
+    }
+    Ok(())
+}
 impl Builder {
     fn new(t: Table) -> Result<Self, ()> {
         let mut cells = vec![];
@@ -345,8 +361,8 @@ impl Builder {
             return Ok(self.seed == 40);
         }
         if self.seed < 1500 {
-            self.current.try_reserve(10_000).map_err(|_| ())?;
-            self.next.try_reserve(10_000).map_err(|_| ())?;
+            reserve_frontier(&mut self.current, 10_000)?;
+            reserve_frontier(&mut self.next, 10_000)?;
             self.seed_mates(
                 ANCHORS[self.seed / 100],
                 Sq((self.seed % 100) as u8),
@@ -356,9 +372,9 @@ impl Builder {
             return Ok(false);
         }
         let end = (self.cursor + 2048).min(self.current.len());
-        self.next
-            .try_reserve((end - self.cursor) * 72)
-            .map_err(|_| ())?;
+        // At most two bishops (2×17) and a king (8) can move back.
+        // Each predecessor can also insert its diagonal reflection.
+        reserve_frontier(&mut self.next, (end - self.cursor) * 84)?;
         while self.cursor < end {
             self.expand(State::decode(self.current[self.cursor] as usize, self.t));
             self.cursor += 1;

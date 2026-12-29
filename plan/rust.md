@@ -99,8 +99,8 @@ Checked items record completed work on `rust-migration`. See
   helper, cancellation, joins and teardown without blocking the browser UI.
 - [x] Exercise the threaded prototype with realistic stacks, pawn caches and
    shared tables.
-- [ ] Measure peak linear memory during pool growth, deep search
-  and cold table construction. Repeat with the ported engine before release.
+- [x] Measure peak linear memory during pool growth, deep search
+  and cold table construction with the ported engine.
 
 ### 2. Port positions, moves and adjudication
 
@@ -141,13 +141,13 @@ Checked items record completed work on `rust-migration`. See
 - [x] Port the UCI command loop, options, transactional `position`, `fen`,
   `checkers`, `valid_moves`, `go perft`, diagnostics and shutdown. Run rules
    and perft suites and native browser fixtures.
-- [ ] Run Go worker integration before accepting the replacement.
+- [x] Run Go worker integration before accepting the replacement.
 
 ### 4. Port evaluation, search and endgame tables
 
 - [x] Start with deterministic single-thread search. Port piece-square and pawn
    evaluation, activity, specialized endings and halfmove scaling.
-- [ ] Compare static scores on known positions. Preserve integer rounding and explicit wrapping
+- [x] Compare static scores on known positions. Preserve integer rounding and explicit wrapping
   where required. Keep pawn-cache entries dependent only on pawn locations.
 - [x] Port iterative deepening, move ordering, history, static exchange evaluation,
   pruning, reductions, quiescence and principal variations (PVs). Preserve legal
@@ -167,9 +167,9 @@ Checked items record completed work on `rust-migration`. See
   and safe idle resizing and shutdown.
   Keep input responsive. Preserve main-thread selection for fixed depth and
    helper selection for eligible timed searches.
-- [ ] Stress repeated start/stop,
+- [x] Stress repeated start/stop,
   immediate cancellation, thread changes, memory use and deep search.
-- [ ] Bound the threaded WASM pool by its 2 GiB linear-memory limit. Advertise
+- [x] Bound the threaded WASM pool by its 2 GiB linear-memory limit. Advertise
   and enforce a `Threads` maximum that satisfies
   `shared peak + threads × per-thread peak + headroom ≤ 2 GiB`.
   Count the main search thread, stacks, caches,
@@ -201,7 +201,7 @@ Checked items record completed work on `rust-migration`. See
   actual build's capabilities. Exercise startup ordering and cancellation in
   both modes, real pool resizing in threaded mode, and offline play without
    `SharedArrayBuffer`.
-- [ ] Simulate 128 logical CPUs, requests just above the cap,
+- [x] Simulate 128 logical CPUs, requests just above the cap,
   and allocation and helper failures at startup and during idle growth. Check
   the actual thread count, worker cleanup and a subsequent legal search.
    Keep fixed-depth games single-threaded.

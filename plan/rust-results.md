@@ -33,3 +33,34 @@ Two consecutive `make rules` builds with `BUILD_ID=stage-a` and `stage-b`
 returned the respective IDs in their `--rules` handshakes. Browser tests
 exercised startup failure, automatic fallback and continued play after a
 failed resize. Acceptance of the release and playing strength is pending.
+
+The real Go `TestWorkers` passed in an isolated copy with the Rust executable
+at the default path. Six white-relative `eval` scores from the reference are
+now assertions in `tests/protocol.rs`. The middlegame with the previous d-pawn
+push exposed a missing queen penalty for a blocked path from d10 to f10;
+including royal pieces of both colours restored 1.69 from 1.53.
+
+## WASM memory and failure handling
+
+Run `ROYAL100_WASM_MODE=threaded node bench/memory.mjs` and repeat with
+`single`. Node 26.15.1 linear-memory high water marks (MiB, rounded):
+
+| Module | Initial | After 70 immediate stops and resizes | Depth 10 | Cold BN after R | All nine tables, shrink and regrow |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Single | 5.75 | 5.88 | 6.63 | 56.75 | 158.69 |
+| Threaded | 8.56 | 106.31 | 108.19 | 152.44 | 256.44 |
+
+The 2,048 MiB maximum budgets 896 MiB shared, 16 × 24 MiB per search
+thread (including the main thread) and 768 MiB for allocator fragmentation,
+transient copies and growth. Shared storage includes 151,700,000 bytes for
+cells, up to 18 × 32 MiB for paused frontier queues, one queue reallocation,
+under 21 MiB of atomic histories and space for the host, replay and parser.
+Each additional idle helper measured 6.5 MiB (4.5 MiB cache and 2 MiB
+stack); the balance covers search frames, move lists, root copies and PVs.
+Resizes retain existing helpers and allocate only the difference. The
+numbers measure WASM pages, excluding the JS VM and OS worker overhead.
+
+Chromium passed `browser/wasm.spec.mjs`, including 128 simulated logical
+CPUs, a failed third helper and a real allocation failure with a 24 MiB
+memory ceiling. Both failures cleaned up partial pools, fell back at startup
+and left an existing two-thread pool able to search after failed growth.
