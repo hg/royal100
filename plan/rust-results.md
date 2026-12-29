@@ -19,6 +19,7 @@ snapshots for the upgrade rehearsal. Run comparisons with the saved binaries,
 e.g. `node bench/differential.mjs "$CPP/royal100" engine/royal100`. Seed
 100960 produced 2,899 matching transitions, including the starting snapshots,
 invalid actions and full replays. Legal actions and checkers are compared as sets.
+The same differential replay passed with the packaged AVX2 worker at `7bf0d99`.
 
 ## Implementation checks
 
@@ -30,7 +31,9 @@ It also delays quiet scoring until captures and refutations have been searched.
 The depth-12 queen shuffle and depth-eight mating nets use the original assertions.
 
 Two consecutive `make rules` builds with `BUILD_ID=stage-a` and `stage-b`
-returned the respective IDs in their `--rules` handshakes. Browser tests
+returned the respective IDs in their `--rules` handshakes. Rebuilding
+`make worker` twice at the same absolute `NATIVE_EXE` with `stage-1` and
+`stage-2` also returned the new ID each time. Browser tests
 exercised startup failure, automatic fallback and continued play after a
 failed resize. Production publication remains separate from the rehearsal.
 
@@ -263,3 +266,10 @@ for each colour. The runner verifies both engines after each action, uses
 the UI's irreversible-move checkpoints to stay within the protocol limit,
 and reports statistics for completed pairs only. An interrupted game is
 replayed from its opening; a mismatched configuration or journal fails.
+
+`node bench/replay-match.mjs JOURNAL [WORKER]` verifies a completed journal
+with `inspect` and `apply`, starting from each game's original FEN. It
+checks action legality, the side charged for each turn, the grace period,
+termination, scores and reversed colours, then recomputes the paired interval
+without running search. Both pilot journals passed. The verifier defaults
+to `engine/royal100`; a packaged `dist/bin/rules` works too.

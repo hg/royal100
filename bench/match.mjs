@@ -43,7 +43,7 @@ async function timed(engine,ms,deadline) {
     return match.slice(1);
   } finally {clearTimeout(timer)}
 }
-function summary(pairs,seed) {
+export function summary(pairs,seed) {
   const games=pairs.flat();
   const score=games.reduce((a,b)=>a+b,0)/games.length;
   const rng=random(seed);

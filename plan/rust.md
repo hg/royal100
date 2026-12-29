@@ -228,6 +228,8 @@ Checked items record completed work on `rust-migration`. See
 - [x] Measure interleaved throughput, rules latency and endgames.
 - [x] Add restartable journals for long matches and smoke-test both thread
   configurations with standard and Royal 960 openings.
+- [x] Verify completed journals independently against a rules worker,
+  including split turns, time losses and paired confidence intervals.
 - [x] Recheck the optimized engine from a fresh checkout and on `chess`.
   Stress two-CPU WASM scheduling with 16 search threads and 2,070 stops.
 - [ ] Run the agreed exploratory strength trials (10 pairs per configuration)

@@ -3,7 +3,27 @@ import assert from "node:assert/strict";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {turn,journal} from "./match.mjs";
+import {turn,journal,summary} from "./match.mjs";
+import {verifyGame} from "./replay-match.mjs";
+
+test("confidence intervals resample both colours together",()=>{
+  const result=summary([[1,0],[0,1],[.5,.5]],100960);
+  assert.deepEqual(result,{wins:2,draws:2,losses:2,score:.5,ci95:[.5,.5]});
+});
+
+test("journal verification counts a split turn once, including time losses",async()=>{
+  const result={state:"Win",side:"black",reason:"Mate"};
+  const game={fen:"start",opening:[],white:0,actions:["accept","a1a2"],times:[[1,275]],result,score:1};
+  const request=async({action})=>({state:{
+    turn:action==="a1a2"?"white":"black",
+    legal:action?["a1a2"]:["accept"],record:{action},result:action==="a1a2"?result:null,
+  }});
+  assert.equal(await verifyGame(request,game,275),1);
+  const late={...game,actions:["accept"],times:[[1,275.1]],result:"time",score:0};
+  assert.equal(await verifyGame(request,late,275),0);
+  await assert.rejects(verifyGame(request,{...late,times:[[1,275]]},275));
+  await assert.rejects(verifyGame(request,{...game,score:0},275));
+});
 
 test("a match resumes between colours and rejects changed binaries or openings",async t=>{
   const dir=mkdtempSync(join(tmpdir(),"royal-match-"));
