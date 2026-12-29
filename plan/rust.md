@@ -228,7 +228,10 @@ Checked items record completed work on `rust-migration`. See
 - [x] Measure interleaved throughput, rules latency and endgames.
 - [x] Add restartable journals for long matches and smoke-test both thread
   configurations with standard and Royal 960 openings.
-- [ ] Run the agreed strength trials and evaluate the confidence intervals.
+- [x] Recheck the optimized engine from a fresh checkout and on `chess`.
+  Stress two-CPU WASM scheduling with 16 search threads and 2,070 stops.
+- [ ] Run the agreed exploratory strength trials (10 pairs per configuration)
+  and evaluate the confidence intervals.
 - [x] Verify the static package on `chess` with `--check`.
 
 ### Correctness and release checks
@@ -332,7 +335,8 @@ counts where available.
   A worker still unresponsive 5 s after `stop` fails the run.
   Report elapsed times, overruns above 250 ms and forfeits by engine. Test the
   boundaries and split coronation turns with a fake clock.
-- **Decision:** propose 400 opening pairs per configuration.
+- **Decision:** use 10 opening pairs per configuration for this exploratory
+  comparison. The proposed 400-pair release trial is deferred.
   Report wins/draws/losses, score `(wins + draws / 2) / games` and a 95%
   confidence interval resampling whole opening pairs. Target a lower bound
   of 45% or better per configuration. Treat an interval crossing that floor

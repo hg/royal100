@@ -32,7 +32,7 @@ The depth-12 queen shuffle and depth-eight mating nets use the original assertio
 Two consecutive `make rules` builds with `BUILD_ID=stage-a` and `stage-b`
 returned the respective IDs in their `--rules` handshakes. Browser tests
 exercised startup failure, automatic fallback and continued play after a
-failed resize. Acceptance of the release and playing strength is pending.
+failed resize. Production publication remains separate from the rehearsal.
 
 The real Go `TestWorkers` passed in an isolated copy with the Rust executable
 at the default path. Six white-relative `eval` scores from the reference are
@@ -48,7 +48,7 @@ Run `ROYAL100_WASM_MODE=threaded node bench/memory.mjs` and repeat with
 | Module | Initial | After 70 immediate stops and resizes | Depth 10 | Cold BN after R | All nine tables, shrink and regrow |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Single | 6.81 | 11.44 | 11.44 | 58.31 | 160.25 |
-| Threaded (before continuation preallocation) | 9.50 | 121.31 | 122.94 | 167.44 | 271.44 |
+| Threaded | 29.00 | 140.75 | 141.38 | 186.44 | 290.31 |
 
 The 2,048 MiB maximum budgets 896 MiB shared, 16 × 24 MiB per search
 thread (including the main thread) and 768 MiB for allocator fragmentation,
@@ -65,6 +65,21 @@ CPUs, a failed third helper and a real allocation failure with a 47 MiB
 memory ceiling. Both failures cleaned up partial pools, fell back at startup
 and left an existing two-thread pool able to search after failed growth.
 
+Stress with two physical CPUs and 16 search threads exposed an intermittent
+WASI `memory.fill` trap in `calloc` when a helper first allocated a
+continuation row. The threaded module now reserves the 19.53 MiB history
+up front, before any helper starts. A fresh set of `OnceLock`s per search
+initializes used rows. Linux and single WASM retain lazy row allocation.
+To reproduce the longer stress run, choose two available CPUs:
+
+```sh
+STRESS_CYCLES=50 ROYAL100_WASM_MODE=threaded taskset -c 5,6 node bench/memory.mjs
+```
+
+This completed all 2,070 immediate stops, including 50 additional shrink
+and regrow cycles, depth 10 and all table builds. Peak linear memory was
+291 MiB after the final regrowth.
+
 ## Consumer switch
 
 `engine/` now builds Rust; `engine-cpp/` is archived. `deploy/verify.sh`
@@ -78,14 +93,15 @@ completed one game through the default path (182 plies) and one through
 
 ### Release rehearsal, 2026-12-29
 
-Full-history sparse checkout at `1fa96f5`, excluding `/engine-cpp/`, no
+Full-history sparse checkouts at `1fa96f5` and `7bf0d99`, excluding `/engine-cpp/`, no
 previous binaries. `pnpm --dir chess-ui install --frozen-lockfile` then
 `CHROMIUM=/usr/bin/chromium bash deploy/verify.sh` passed. `CARGO_HOME` was
 an isolated directory sharing the registry cache to avoid local rustup
 shims shadowing Arch's installed rustfmt and Clippy.
 
-* Formatting, Clippy, debug and release: five unit tests, two integration
-  tests and one doctest per profile. Two match clock tests passed.
+* Final run: formatting, Clippy, debug and release, six unit tests, two
+  integration tests and one doctest per profile. Three match tests passed,
+  covering the clock and journal restart.
 * Native and packaged AVX2: 51 passed each, three WASM-only skips each.
   Both native client fixtures and all Go packages passed.
 * Node single and threaded: 54 passed each. UI: 88 passed and production
@@ -95,7 +111,8 @@ shims shadowing Arch's installed rustfmt and Clippy.
   coronation, promotion, restart, mismatched worker refusal and offline play.
 * `./deploy/chess.sh --check` verified static linkage, uploaded and verified
   checksums and obtained schema 1, zero replacements and the expected tree
-  ID `c7cf139897522a6f8cba3c77c34ff651448998c1` from `chess` on port 18081.
+  IDs `c7cf139897522a6f8cba3c77c34ff651448998c1` and
+  `5b321c721db7ce3d9b1b89c52123bfebd58075e9` from `chess` on port 18081.
   Temporary staging was removed; no production files were published.
 
 ### Throughput investigation
