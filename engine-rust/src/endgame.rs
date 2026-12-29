@@ -1,0 +1,625 @@
+//! Retrograde distance tables. A cell below 128 is either unknown (zero)
+//! or a proven distance plus one. The high bit marks a remaining reply count.
+//! Construction can pause between batches; only finished buffers are published.
+use crate::{board::Position, geometry::*};
+use std::sync::Arc;
+
+pub const MATE: i32 = 32000;
+const WIN: i32 = 10000;
+const ESC: u8 = 128;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Table {
+    Q,
+    R,
+    S,
+    P,
+    BN,
+    BB,
+    NN,
+    RvN,
+    NvR,
+}
+use Table::*;
+impl Table {
+    fn kinds(self) -> (Kind, Kind) {
+        match self {
+            Q => (Queen, Empty),
+            R => (Rook, Empty),
+            S => (Prince, Empty),
+            P => (Pawn, Empty),
+            BN => (Bishop, Knight),
+            BB => (Bishop, Bishop),
+            NN => (Knight, Knight),
+            RvN | NvR => (Rook, Knight),
+        }
+    }
+    fn count(self) -> usize {
+        match self {
+            P => 800_000,
+            Q | R | S => 300_000,
+            _ => 30_000_000,
+        }
+    }
+    fn duel(self) -> bool {
+        matches!(self, RvN | NvR)
+    }
+    fn single(self) -> bool {
+        matches!(self, Q | R | S)
+    }
+    pub fn root(p: &Position) -> Option<Self> {
+        if p.pending || p.can_castle() || p.king(White).dist(p.king(Black)) <= 1 {
+            return None;
+        }
+        let extra = p.all() & !p.of(King);
+        match extra.count_ones() {
+            1 => match p.at(first(extra)) {
+                Queen => Some(Q),
+                Rook => Some(R),
+                Princess | Prince => Some(S),
+                Pawn => Some(P),
+                _ => None,
+            },
+            2 if p.of(Rook) != 0
+                && p.of(Knight) != 0
+                && p.colour(first(extra)) != p.colour(last(extra)) =>
+            {
+                Some(RvN)
+            }
+            2 if p.colour(first(extra)) == p.colour(last(extra))
+                && extra == p.of(Bishop) | p.of(Knight) =>
+            {
+                match p.of(Knight).count_ones() {
+                    2 => Some(NN),
+                    1 => Some(BN),
+                    _ if first(extra).parity() != last(extra).parity() => Some(BB),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    pub fn needed(p: &Position) -> Vec<Table> {
+        match Self::root(p) {
+            Some(P) => vec![Q, R, P],
+            Some(RvN) => vec![R, RvN, NvR],
+            Some(t) => vec![t],
+            None if (4..=5).contains(&p.all().count_ones()) => {
+                let mut tasks = vec![];
+                if p.pending || p.of(Queen) | p.of(Pawn) != 0 {
+                    tasks.push(Q)
+                }
+                if p.of(Rook) | p.of(Pawn) != 0 {
+                    tasks.push(R)
+                }
+                if p.of(Princess) | p.of(Prince) != 0 {
+                    tasks.push(S)
+                }
+                tasks
+            }
+            _ => vec![],
+        }
+    }
+}
+
+// Reflect the first piece to the lower left triangle. Diagonal anchors
+// have two equivalent orientations; mark both when discovering a win.
+const fn transform(s: Sq, v: u8) -> Sq {
+    let x = if v & 1 != 0 { 9 - s.file() } else { s.file() };
+    let y = if v & 2 != 0 { 9 - s.rank() } else { s.rank() };
+    Sq(if v & 4 != 0 { 10 * x + y } else { 10 * y + x })
+}
+const ANCHORS: [Sq; 15] = [
+    Sq(0),
+    Sq(1),
+    Sq(11),
+    Sq(2),
+    Sq(12),
+    Sq(22),
+    Sq(3),
+    Sq(13),
+    Sq(23),
+    Sq(33),
+    Sq(4),
+    Sq(14),
+    Sq(24),
+    Sq(34),
+    Sq(44),
+];
+static VIEWS: [(usize, u8); 100] = {
+    let mut a = [(0, 0); 100];
+    let mut i = 0;
+    while i < 100 {
+        let s = Sq(i as u8);
+        let mut v = (s.file() >= 5) as u8 + 2 * (s.rank() >= 5) as u8;
+        let t = transform(s, v);
+        if t.rank() > t.file() {
+            v += 4
+        }
+        let t = transform(s, v);
+        a[i] = (
+            t.file() as usize * (t.file() as usize + 1) / 2 + t.rank() as usize,
+            v,
+        );
+        i += 1;
+    }
+    a
+};
+
+#[derive(Clone, Copy)]
+struct State {
+    a: Sq,
+    k: Sq,
+    b: Sq,
+    d: Sq,
+    attack: bool,
+}
+impl State {
+    fn view(self, v: u8) -> Self {
+        Self {
+            a: transform(self.a, v),
+            k: transform(self.k, v),
+            b: transform(self.b, v),
+            d: transform(self.d, v),
+            ..self
+        }
+    }
+    fn key(self, table: Table) -> usize {
+        let (slot, view) = VIEWS[self.a.i()];
+        let s = self.view(view);
+        let mut key = slot * 100 + s.k.i();
+        if !table.single() {
+            key = key * 100 + s.b.i()
+        }
+        (key * 100 + s.d.i()) * 2 + s.attack as usize
+    }
+    fn decode(mut key: usize, table: Table) -> Self {
+        let attack = key % 2 == 1;
+        let d = Sq((key / 2 % 100) as u8);
+        key /= 200;
+        let mut b = Sq(0);
+        if !table.single() {
+            b = Sq((key % 100) as u8);
+            key /= 100
+        }
+        Self {
+            a: ANCHORS[key / 100],
+            k: Sq((key % 100) as u8),
+            b,
+            d,
+            attack,
+        }
+    }
+    fn replies(self, t: Table) -> u8 {
+        let Self { a, k, b, d, .. } = self;
+        if t == NvR {
+            let kings = k.king() & !(d.king() | d.bit() | a.bit() | b.knight());
+            let mut rooks = a.rook(k.bit() | d.bit() | b.bit()) & !(k.bit() | d.bit());
+            if b.knight() & k.bit() != 0 {
+                rooks &= b.bit()
+            }
+            return (kings.count_ones() + rooks.count_ones()) as u8;
+        }
+        let (x, y) = t.kinds();
+        let mut attacked = k.king() | k.bit();
+        let mut extra = 0;
+        let second = if t.single() { 0 } else { b.bit() };
+        attacked |= a.attacks(x, k.bit() | second);
+        if t == RvN {
+            attacked |= b.bit();
+            let mut knights = b.knight() & !(k.bit() | d.bit());
+            if a.rook(k.bit()) & d.bit() != 0 {
+                knights &= a.between(d) | a.bit()
+            }
+            extra = knights.count_ones();
+        } else if !t.single() {
+            attacked |= b.attacks(y, k.bit() | a.bit())
+        }
+        ((d.king() & !attacked).count_ones() + extra) as u8
+    }
+}
+#[derive(Default, Clone)]
+pub struct Tables {
+    complete: [Arc<Vec<u8>>; 9],
+}
+impl Tables {
+    pub fn ready(&self, t: Table) -> bool {
+        !self.complete[t as usize].is_empty()
+    }
+    fn probe(&self, t: Table, s: State) -> u8 {
+        let i = if t == P {
+            pawn_index(s.a, s.k, s.d, s.attack)
+        } else {
+            s.key(t)
+        };
+        self.complete[t as usize][i].wrapping_sub(1)
+    }
+    pub fn score(&self, p: &Position, ply: i32) -> Option<i32> {
+        let t = Table::root(p)?;
+        if !self.ready(t) || t == RvN && !self.ready(NvR) {
+            return None;
+        }
+        let extra = p.all() & !p.of(King);
+        let a = first(if t.single() { extra } else { p.of(t.kinds().0) });
+        let owner = p.colour(a);
+        let attack = p.turn == owner;
+        let mut s = State {
+            a,
+            k: p.king(owner),
+            b: if t.single() || t == P {
+                Sq(0)
+            } else {
+                first(extra ^ a.bit())
+            },
+            d: p.king(!owner),
+            attack,
+        };
+        if t == P {
+            s = s.view(u8::from(a.file() >= 5) + 2 * owner as u8)
+        }
+        let remaining = 100 - p.half as i32;
+        let sign = if attack { 1 } else { -1 };
+        let n = self.probe(t, s) as i32;
+        if n <= remaining {
+            return Some(if n == 0 {
+                -MATE + ply
+            } else {
+                sign * match t {
+                    P => WIN + (1 + s.a.rank() as i32) * 101 - n,
+                    RvN => WIN + 100 - n,
+                    _ => MATE - ply - n,
+                }
+            });
+        }
+        if t == RvN {
+            let n = self.probe(NvR, s) as i32;
+            if n <= remaining {
+                return Some(-sign * (MATE - ply - n));
+            }
+        }
+        Some(0)
+    }
+}
+
+#[derive(Default)]
+pub struct Store {
+    pub tables: Tables,
+    builders: [Option<Builder>; 9],
+}
+impl Store {
+    // A single call does at most one seed plane or one batch of reverse edges.
+    pub fn advance(&mut self, t: Table) -> Result<bool, ()> {
+        if self.tables.ready(t) {
+            return Ok(true);
+        }
+        let slot = &mut self.builders[t as usize];
+        if slot.is_none() {
+            *slot = Some(Builder::new(t)?)
+        }
+        let b = slot.as_mut().unwrap();
+        match b.advance(&self.tables) {
+            Ok(true) => {
+                self.tables.complete[t as usize] = Arc::new(slot.take().unwrap().cells);
+                Ok(true)
+            }
+            Ok(false) => Ok(false),
+            Err(()) => {
+                *slot = None;
+                Err(())
+            }
+        }
+    }
+}
+struct Builder {
+    t: Table,
+    cells: Vec<u8>,
+    current: Vec<u32>,
+    next: Vec<u32>,
+    seed: usize,
+    cursor: usize,
+    dist: u8,
+}
+impl Builder {
+    fn new(t: Table) -> Result<Self, ()> {
+        let mut cells = vec![];
+        cells.try_reserve_exact(t.count()).map_err(|_| ())?;
+        Ok(Self {
+            t,
+            cells,
+            current: vec![],
+            next: vec![],
+            seed: 0,
+            cursor: 0,
+            dist: 0,
+        })
+    }
+    fn advance(&mut self, tables: &Tables) -> Result<bool, ()> {
+        if self.cells.len() < self.t.count() {
+            self.cells
+                .resize((self.cells.len() + 1_000_000).min(self.t.count()), 0);
+            return Ok(false);
+        }
+        if self.t == P {
+            self.solve_pawn(tables)?;
+            self.seed += 1;
+            return Ok(self.seed == 40);
+        }
+        if self.seed < 1500 {
+            self.current.try_reserve(10_000).map_err(|_| ())?;
+            self.next.try_reserve(10_000).map_err(|_| ())?;
+            self.seed_mates(
+                ANCHORS[self.seed / 100],
+                Sq((self.seed % 100) as u8),
+                tables,
+            );
+            self.seed += 1;
+            return Ok(false);
+        }
+        let end = (self.cursor + 2048).min(self.current.len());
+        self.next
+            .try_reserve((end - self.cursor) * 72)
+            .map_err(|_| ())?;
+        while self.cursor < end {
+            self.expand(State::decode(self.current[self.cursor] as usize, self.t));
+            self.cursor += 1;
+        }
+        if self.cursor == self.current.len() {
+            std::mem::swap(&mut self.current, &mut self.next);
+            self.next.clear();
+            self.cursor = 0;
+            self.dist += 1;
+        }
+        Ok(self.dist == 100 || self.current.is_empty())
+    }
+    fn seed_mates(&mut self, a: Sq, k: Sq, tables: &Tables) {
+        if a == k {
+            return;
+        }
+        let (x, y) = self.t.kinds();
+        let zone = k.king() | k.bit();
+        let ray = a.rook(k.bit());
+        for b in squares(if self.t.single() {
+            1
+        } else {
+            ALL & !(a.bit() | k.bit())
+        }) {
+            if self.t == BB && a.parity() == b.parity() {
+                continue;
+            }
+            let second = if self.t.single() { 0 } else { b.bit() };
+            let defenders = ALL & !(zone | a.bit() | second);
+            let checks = a.attacks(x, k.bit() | second);
+            let knight_check = b.knight() & k.bit() != 0;
+            let checked = match self.t {
+                NvR if !knight_check => 0,
+                NvR => !checks,
+                RvN if knight_check => 0,
+                RvN => checks,
+                _ => checks | b.attacks(y, k.bit() | a.bit()),
+            };
+            for d in squares(defenders & checked) {
+                let state = State {
+                    a,
+                    k,
+                    b,
+                    d,
+                    attack: self.t == NvR,
+                };
+                if state.replies(self.t) == 0 {
+                    let key = state.key(self.t);
+                    self.cells[key] = 1;
+                    self.current.push(key as u32);
+                }
+            }
+            if self.t == RvN && (zone | ray) & second != 0 {
+                for d in squares(defenders & !checks) {
+                    let s = State {
+                        a,
+                        k,
+                        b,
+                        d,
+                        attack: false,
+                    };
+                    if zone & second != 0
+                        && d.king() & second == 0
+                        && tables.probe(R, State { k: b, ..s }) <= 100
+                        || ray & second != 0
+                            && a.between(b) & d.bit() == 0
+                            && tables.probe(R, State { a: b, ..s }) <= 100
+                    {
+                        let key = s.key(RvN) + 1;
+                        self.cells[key] = 2;
+                        self.next.push(key as u32);
+                    }
+                }
+            }
+        }
+    }
+    #[inline]
+    fn parent(&mut self, s: State) {
+        let i = s.key(self.t);
+        let cell = &mut self.cells[i];
+        if *cell != 0 && *cell < ESC {
+            return;
+        }
+        if s.attack != (self.t != NvR) {
+            if *cell == 0 {
+                *cell = ESC + s.replies(self.t)
+            }
+            if *cell <= ESC {
+                return;
+            }
+            *cell -= 1;
+            if *cell != ESC {
+                return;
+            }
+        }
+        *cell = self.dist + 2;
+        self.next.push(i as u32);
+        let (slot, v) = VIEWS[s.a.i()];
+        let anchor = ANCHORS[slot];
+        if anchor.file() == anchor.rank() {
+            let mirror = s.view(v ^ 4).key(self.t);
+            if mirror != i {
+                self.cells[mirror] = self.dist + 2;
+                self.next.push(mirror as u32)
+            }
+        }
+    }
+    fn expand(&mut self, s: State) {
+        let State { a, k, b, d, attack } = s;
+        let parent = State {
+            attack: !attack,
+            ..s
+        };
+        let second = if self.t.single() { 0 } else { b.bit() };
+        if attack {
+            if self.t.duel() {
+                for from in squares(b.knight() & !(k.bit() | d.bit() | a.bit() | k.knight())) {
+                    self.parent(State { b: from, ..parent });
+                }
+                if k.knight() & second != 0 {
+                    return;
+                }
+            }
+            for from in squares(d.king() & !(k.king() | k.bit() | a.bit() | second)) {
+                self.parent(State { d: from, ..parent })
+            }
+            return;
+        }
+        let (x, mut y) = self.t.kinds();
+        if self.t.duel() {
+            y = Empty
+        }
+        let checks = d.attacks(y, k.bit() | a.bit());
+        if checks & second == 0 {
+            let occupied = k.bit() | second | d.bit();
+            for from in
+                squares(a.attacks(x, occupied) & !(occupied | d.attacks(x, k.bit() | second)))
+            {
+                self.parent(State { a: from, ..parent })
+            }
+        }
+        for from in squares(k.king() & !(d.king() | d.bit() | a.bit() | second)) {
+            if (a.attacks(x, from.bit() | second) | b.attacks(y, from.bit() | a.bit())) & d.bit()
+                == 0
+            {
+                self.parent(State { k: from, ..parent })
+            }
+        }
+        let occupied = k.bit() | a.bit() | d.bit();
+        for from in squares(b.attacks(y, occupied) & !(occupied | checks)) {
+            if a.attacks(x, k.bit() | from.bit()) & d.bit() == 0 {
+                self.parent(State { b: from, ..parent })
+            }
+        }
+    }
+    // Work from the promotion rank down: all destination planes of a push
+    // are already complete, and their distance starts a new halfmove budget.
+    fn solve_pawn(&mut self, tables: &Tables) -> Result<(), ()> {
+        let slot = 39 - self.seed;
+        let a = Sq((slot / 5 * 10 + 10 + slot % 5) as u8);
+        let attacks = a.pawn(White);
+        self.current.clear();
+        self.next.clear();
+        self.current.try_reserve(20_000).map_err(|_| ())?;
+        self.next.try_reserve(10_000).map_err(|_| ())?;
+        for k in squares(ALL ^ a.bit()) {
+            let zone = k.king() | k.bit();
+            for d in squares(ALL & !(zone | a.bit())) {
+                let i = pawn_index(a, k, d, false);
+                let replies = (d.king() & !(zone | attacks)).count_ones() as u8;
+                self.cells[i] = ESC + replies;
+                if attacks & d.bit() != 0 {
+                    if replies == 0 {
+                        self.cells[i] = 1;
+                        self.current.push(i as u32)
+                    }
+                    continue;
+                }
+                let mut to = a;
+                for _ in 0..4u8.saturating_sub(a.rank()).max(1) {
+                    to = to.push(White);
+                    if to == k || to == d {
+                        break;
+                    }
+                    let wins = if to.rank() == 9 {
+                        let s = State {
+                            a: to,
+                            k,
+                            b: a,
+                            d,
+                            attack: false,
+                        };
+                        tables.probe(Q, s) <= 100 || tables.probe(R, s) <= 100
+                    } else {
+                        matches!(self.cells[pawn_index(to, k, d, false)], 1..=101)
+                    };
+                    if wins {
+                        self.cells[i + 1] = 2;
+                        self.next.push((i + 1) as u32);
+                        break;
+                    }
+                }
+            }
+        }
+        self.current.append(&mut self.next);
+        let mut cursor = 0;
+        while cursor < self.current.len() {
+            let i = self.current[cursor] as usize;
+            cursor += 1;
+            let dist = self.cells[i] + 1;
+            if dist > 101 {
+                break;
+            }
+            let k = Sq((i / 200 % 100) as u8);
+            let d = Sq((i / 2 % 100) as u8);
+            if i % 2 == 1 {
+                for from in squares(d.king() & !(k.king() | k.bit() | a.bit())) {
+                    let j = pawn_index(a, k, from, false);
+                    if self.cells[j] > ESC {
+                        self.cells[j] -= 1;
+                        if self.cells[j] == ESC {
+                            self.cells[j] = dist;
+                            self.current.push(j as u32)
+                        }
+                    }
+                }
+            } else if attacks & d.bit() == 0 {
+                for from in squares(k.king() & !(d.king() | d.bit() | a.bit())) {
+                    let j = pawn_index(a, from, d, true);
+                    if self.cells[j] == 0 {
+                        self.cells[j] = dist;
+                        self.current.push(j as u32)
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn pawn_index(a: Sq, k: Sq, d: Sq, attack: bool) -> usize {
+    let slot = (a.rank() - 1) * 5 + a.file();
+    ((slot as usize * 100 + k.i()) * 100 + d.i()) * 2 + attack as usize
+}
+
+#[test]
+fn resumed_mate_table() {
+    let mut store = Store::default();
+    let p = Position::parse("55/55/4r3k1/55/55/55/5K4/55/55/55 w - - - 64 124").unwrap();
+    assert!(!store.advance(R).unwrap());
+    assert_eq!(store.tables.score(&p, 0), None);
+    while !store.advance(R).unwrap() {}
+    assert_eq!(store.tables.score(&p, 0), Some(36 - MATE));
+    let best = p
+        .inspect(false)
+        .1
+        .into_iter()
+        .map(|a| {
+            let mut q = p;
+            q.play(a);
+            -store.tables.score(&q, 1).unwrap()
+        })
+        .max();
+    assert_eq!(best, store.tables.score(&p, 0));
+}

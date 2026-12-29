@@ -4,9 +4,15 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 
-export function loadWasm(script) {
+export async function loadWasm(script) {
   const factory = require(script);
-  return factory();
+  const mode = process.env.ROYAL100_WASM_MODE || "auto";
+  const engine = await factory({mode});
+  if (mode !== "auto" && engine.mode !== mode) {
+    engine.terminate();
+    throw Error(`Requested ${mode}, loaded ${engine.mode}`);
+  }
+  return engine;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

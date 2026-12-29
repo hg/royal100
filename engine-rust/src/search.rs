@@ -1,0 +1,760 @@
+//! An explicit PVS stack makes every iteration interruptible, including in a
+//! browser with no shared memory. No host functions run inside `Search::step`.
+use crate::{
+    board::*,
+    endgame::{MATE, Tables},
+    eval::PawnCache,
+    geometry::*,
+    rules::Game,
+};
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicBool, AtomicI16, AtomicU64, Ordering::Relaxed},
+};
+
+const INF: i32 = 32001;
+const MAX_PLY: usize = 246;
+const MAX_ACTIONS: usize = MAX_PLY * 2 + 1;
+pub type Line = Vec<Action>;
+fn prepend(line: &mut Line, a: Action, tail: &[Action]) {
+    line.clear();
+    line.push(a);
+    if tail.len() < MAX_ACTIONS {
+        line.extend_from_slice(tail)
+    }
+}
+#[test]
+fn pv_boundary() {
+    let (mut a, mut b) = (vec![], vec![]);
+    for _ in 0..MAX_PLY {
+        prepend(&mut b, Decline, &a);
+        prepend(&mut a, Play(Move::new(Sq(0), Sq(10))), &b);
+    }
+    prepend(&mut b, Accept, &a);
+    assert_eq!(b.len(), MAX_ACTIONS);
+    assert_eq!(b.first(), Some(&Accept));
+    assert_eq!(b.last(), Some(&Decline));
+    prepend(&mut a, Accept, &b);
+    assert_eq!(a, vec![Accept]);
+}
+
+pub struct Shared {
+    pub stop: AtomicBool,
+    pub nodes: AtomicU64,
+    pub limit: u64,
+    history: Vec<AtomicI16>,
+    continuations: Vec<OnceLock<Box<[AtomicI16]>>>,
+    captures: Vec<AtomicI16>,
+    reductions: [i32; 512],
+}
+impl Shared {
+    pub fn new(limit: u64, threads: usize) -> Self {
+        Self {
+            stop: false.into(),
+            nodes: 0.into(),
+            limit,
+            history: (0..20000).map(|_| 0.into()).collect(),
+            continuations: (0..6400).map(|_| OnceLock::new()).collect(),
+            captures: (0..1600 * 9).map(|_| 0.into()).collect(),
+            reductions: std::array::from_fn(|i| {
+                ((24.8 + (threads as f64).ln()) * (i.max(1) as f64).ln()) as i32
+            }),
+        }
+    }
+    fn history(&self, c: Colour, m: Move) -> &AtomicI16 {
+        &self.history[c as usize * 10000 + m.from.i() * 100 + m.to.i()]
+    }
+    fn continuation(&self, prev: usize, next: usize) -> i32 {
+        if prev == usize::MAX {
+            return -1;
+        }
+        self.continuations[prev]
+            .get()
+            .map_or(0, |row| row[next].load(Relaxed) as i32)
+    }
+    fn reward(&self, prev: usize, next: usize, delta: i32) {
+        if prev == usize::MAX {
+            return;
+        }
+        let row = self.continuations[prev].get_or_init(|| (0..1600).map(|_| 0.into()).collect());
+        update(&row[next], delta, 29952);
+    }
+    fn reduce(&self, improving: bool, depth: i32, count: usize) -> i32 {
+        let r = self.reductions[depth.clamp(0, 511) as usize] * self.reductions[count.min(511)];
+        (r + 570) / 1024 + i32::from(!improving && r > 1018)
+    }
+}
+fn update(value: &AtomicI16, delta: i32, scale: i32) {
+    let h = value.load(Relaxed) as i32;
+    value.store((h + delta - h * delta.abs() / scale) as i16, Relaxed);
+}
+fn bonus(d: i32) -> i32 {
+    if d > 15 {
+        27
+    } else {
+        17 * d * d + 133 * d - 134
+    }
+}
+fn destination(p: &Position, m: Move) -> usize {
+    (p.turn as usize * 8 + p.at(m.from) as usize - 1) * 100 + m.to.i()
+}
+#[derive(Clone)]
+pub struct Job {
+    pub game: Game,
+    pub roots: Vec<Action>,
+    pub tables: Tables,
+    pub shared: Arc<Shared>,
+    pub depth: i32,
+    pub multi: usize,
+    pub mate: i32,
+}
+#[derive(Clone, Default)]
+pub struct Answer {
+    pub depth: i32,
+    pub score: i32,
+    pub line: Line,
+}
+impl Answer {
+    pub fn info(&self, multi: usize, nodes: u64, ms: u64) -> String {
+        let v = self.score;
+        let value = if v.abs() >= MATE - MAX_PLY as i32 {
+            format!(
+                "mate {}",
+                if v > 0 {
+                    (MATE - v + 1) / 2
+                } else {
+                    (-MATE - v) / 2
+                }
+            )
+        } else {
+            format!("cp {}", v * 100 / 206)
+        };
+        let depth = self.depth;
+        if self.line.is_empty() {
+            return format!("info depth {depth} score {value}");
+        }
+        let pv = self
+            .line
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!(
+            "info depth {depth} seldepth {} multipv {multi} score {value} nodes {nodes} nps {} time {ms} pv {pv}",
+            self.line.len().max(depth as usize),
+            nodes * 1000 / ms.max(1)
+        )
+    }
+    pub fn best(&self) -> String {
+        let Some(a) = self.line.first() else {
+            return "bestmove (none)".into();
+        };
+        let choice = !matches!(a, Play(_));
+        let mut result = format!("{} {a}", if choice { "bestchoice" } else { "bestmove" });
+        if let Some(Play(m)) = self.line.get(1) {
+            result.push_str(&format!(
+                "{}{}",
+                if choice { " reply " } else { " ponder " },
+                Play(*m)
+            ))
+        }
+        result
+    }
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Enter,
+    Pick,
+    Reduced,
+    Scout,
+    Full,
+    Done,
+}
+struct Frame {
+    p: Position,
+    key: u64,
+    ply: usize,
+    depth: i32,
+    alpha: i32,
+    beta: i32,
+    best: i32,
+    eval: i32,
+    check: bool,
+    improving: bool,
+    moves: Vec<Action>,
+    order: Vec<(i32, Action)>,
+    searched: Vec<Move>,
+    index: usize,
+    pv: Line,
+    phase: Phase,
+    child_depth: i32,
+    cut: bool,
+    previous: Kind,
+    contexts: [usize; 4],
+    context: usize,
+    stat: i32,
+    prev_stat: i32,
+    prev_count: usize,
+    initial_alpha: i32,
+}
+impl Frame {
+    fn new(p: Position) -> Self {
+        Self {
+            p,
+            key: 0,
+            ply: 0,
+            depth: 0,
+            alpha: 0,
+            beta: 0,
+            best: -INF,
+            eval: 0,
+            check: false,
+            improving: false,
+            moves: Vec::with_capacity(96),
+            order: vec![],
+            searched: vec![],
+            index: 0,
+            pv: vec![],
+            phase: Phase::Enter,
+            child_depth: 0,
+            cut: false,
+            previous: Empty,
+            contexts: [usize::MAX; 4],
+            context: usize::MAX,
+            stat: 0,
+            prev_stat: 0,
+            prev_count: 0,
+            initial_alpha: 0,
+        }
+    }
+    fn reset(&mut self, depth: i32, alpha: i32, beta: i32, cut: bool) {
+        self.depth = depth;
+        self.alpha = alpha;
+        self.initial_alpha = alpha;
+        self.searched.clear();
+        self.beta = beta;
+        self.best = -INF;
+        self.index = 0;
+        self.phase = Phase::Enter;
+        self.pv.clear();
+        self.cut = cut;
+    }
+    fn finish(&mut self, value: i32) {
+        self.best = value;
+        self.phase = Phase::Done
+    }
+    fn enter(
+        &mut self,
+        ancestors: &[Frame],
+        job: &Job,
+        cache: &mut PawnCache,
+        killers: &[Option<Move>; 2],
+    ) {
+        let p = &self.p;
+        self.key = p.key();
+        self.check = p.checkers() != 0;
+        self.eval = 0;
+        self.improving = false;
+        let root = ancestors.is_empty();
+        self.prev_stat = ancestors.last().map_or(0, |f| f.stat);
+        self.prev_count = ancestors.last().map_or(0, |f| f.index);
+        self.stat = 0;
+        if !root && !p.pending {
+            match p.outcome(p.has_moves(), false) {
+                Outcome::Live => {}
+                Outcome::Mate => return self.finish(-MATE + self.ply as i32),
+                _ => return self.finish(0),
+            }
+            if job.game.pos.all().count_ones() <= 5
+                && p.all().count_ones() == 3
+                && p.of(Pawn) == 0
+                && self.ply <= MAX_PLY - 100
+                && let Some(v) = job.tables.score(p, self.ply as i32)
+            {
+                return self.finish(v);
+            }
+            if p.half >= 4
+                && self.ply >= 4
+                && ancestors
+                    .iter()
+                    .rev()
+                    .take(p.half as usize)
+                    .any(|f| f.key == self.key)
+                && !job
+                    .game
+                    .history
+                    .iter()
+                    .rev()
+                    .take((p.half as usize).saturating_sub(self.ply))
+                    .any(|&key| key == self.key)
+            {
+                return self.finish(0);
+            }
+            self.alpha = self.alpha.max(-MATE + self.ply as i32);
+            self.beta = self.beta.min(MATE - self.ply as i32 - 1);
+            if self.alpha >= self.beta {
+                return self.finish(self.alpha);
+            }
+        }
+        if self.ply >= MAX_PLY || (self.depth == 0 && self.ply == 0 && !p.pending) {
+            return self.finish(if self.check && self.ply != 0 {
+                0
+            } else {
+                cache.evaluate(p)
+            });
+        }
+        if !p.pending && !self.check {
+            self.eval = cache.evaluate(p);
+            if self.depth <= 0 {
+                if self.eval >= self.beta {
+                    return self.finish(self.eval);
+                }
+                self.best = self.eval;
+                self.alpha = self.alpha.max(self.best);
+            } else {
+                self.eval -= self.prev_stat / 512;
+                self.improving = ancestors
+                    .iter()
+                    .rev()
+                    .skip(1)
+                    .step_by(2)
+                    .take(2)
+                    .find(|f| !f.check)
+                    .map_or(self.eval > 0, |f| self.eval > f.eval);
+                if self.beta == self.alpha + 1
+                    && self.depth < 6
+                    && self.eval - 227 * (self.depth - i32::from(self.improving)) >= self.beta
+                    && self.eval < 10000
+                {
+                    return self.finish(self.eval);
+                }
+            }
+        }
+        if !root {
+            p.moves(&mut self.moves);
+            if self.depth <= 0 && !self.check && !p.pending {
+                self.moves.retain(|a|matches!(a,Play(m) if m.special==Promote(Queen) || p.captured(*m)!=Empty && !matches!(m.special,Promote(_))));
+            }
+        }
+        if !p.pending {
+            self.contexts = [1, 2, 4, 6].map(|i| {
+                ancestors
+                    .iter()
+                    .rev()
+                    .filter(|f| !f.p.pending)
+                    .nth(i - 1)
+                    .map_or(usize::MAX, |f| f.context)
+            });
+            self.order.clear();
+            for &a in &self.moves {
+                let Play(m) = a else { continue };
+                let victim = p.captured(m);
+                let h = job.shared.history(p.turn, m).load(Relaxed) as i32;
+                let dest = destination(p, m);
+                let priority = if self.check {
+                    if victim != Empty {
+                        -1_000_000 - victim.value() + p.at(m.from) as i32
+                    } else {
+                        -h - job.shared.continuation(self.contexts[0], dest)
+                    }
+                } else if victim != Empty || m.special == Promote(Queen) {
+                    let value = victim.value() * 6
+                        + job.shared.captures[dest * 9 + victim as usize].load(Relaxed) as i32;
+                    let good = self.depth <= 0 || p.see(m, -value * 69 / 1024);
+                    (if good { -1_000_000 } else { 1_000_000 }) - value
+                } else if Some(m) == killers[0] {
+                    -500000
+                } else if Some(m) == killers[1] {
+                    -400000
+                } else {
+                    let [a, b, c, d] = self
+                        .contexts
+                        .map(|prev| job.shared.continuation(prev, dest));
+                    -h - 2 * (a + b + c) - d
+                };
+                self.order.push((priority, a));
+            }
+            self.order.sort_by_key(|x| x.0);
+            for (a, (_, sorted)) in self.moves.iter_mut().zip(&self.order) {
+                *a = *sorted
+            }
+        }
+        self.phase = Phase::Pick;
+    }
+    fn pick(&mut self, child: &mut Frame, job: &Job, root: bool) {
+        let p = &self.p;
+        while self.index < self.moves.len() {
+            let a = self.moves[self.index];
+            self.index += 1;
+            child.p = *p;
+            child.ply = self.ply;
+            child.previous = self.previous;
+            if !matches!(a, Play(_)) {
+                child.p.play(a);
+                child.reset(self.depth, self.alpha, self.beta, self.cut);
+                self.phase = Phase::Full;
+                return;
+            }
+            let Play(m) = a else { unreachable!() };
+            let victim = p.captured(m);
+            let capture = victim != Empty || matches!(m.special, Promote(_));
+            let count = self.index;
+            let depth = self.depth;
+            let pruning =
+                !root && !self.check && p.non_pawn[p.turn as usize] != 0 && self.best > -31508;
+            let threshold = (3 + depth * depth) / (2 - i32::from(self.improving));
+            let late = pruning && count as i32 >= threshold;
+            if depth > 0 && late && !capture && count as i32 > threshold.max(2) {
+                continue;
+            }
+            child.p.play(a);
+            let gives = p.get(!p.turn, Prince) == 0 && child.p.checkers() != 0;
+            let dest = destination(p, m);
+            self.context = dest + 1600 * (capture as usize + 2 * self.check as usize);
+            let reduction = job.shared.reduce(self.improving, depth, count);
+            let lmr = (depth - 1 - reduction).max(0);
+            if depth <= 0 {
+                if !self.check && !gives && !p.see(m, -124) {
+                    continue;
+                }
+            } else if pruning {
+                if !capture && !gives {
+                    let [a, b, c, d] = self
+                        .contexts
+                        .map(|prev| job.shared.continuation(prev, dest));
+                    if lmr < 4 + i32::from(self.prev_stat > 0 || self.prev_count == 1)
+                        && a < 0
+                        && b < 0
+                    {
+                        continue;
+                    }
+                    if lmr < 6
+                        && self.eval + 284 + 188 * lmr <= self.alpha
+                        && a + b + c + d / 2 < 28388
+                        || !p.see(m, -(29 - lmr.min(17)) * lmr * lmr)
+                    {
+                        continue;
+                    }
+                } else if !gives
+                    && lmr < 1
+                    && job.shared.captures[dest * 9 + victim as usize].load(Relaxed) < 0
+                    || !gives
+                        && lmr < 6
+                        && self.eval + 267 + 391 * lmr + victim.value() <= self.alpha
+                        && p.at(m.from).value() >= victim.value()
+                    || !p.see(m, -202 * depth)
+                {
+                    continue;
+                }
+            }
+            child.ply += 1;
+            child.previous = victim;
+            let extension = if depth <= 0 {
+                0
+            } else if p.half > 80 && (capture || p.at(m.from) == Pawn) {
+                2
+            } else {
+                i32::from(
+                    gives && p.see(m, 0)
+                        || m.special == Castle
+                        || self.previous.end_value() > 206
+                            && p.non_pawn.iter().sum::<i32>() <= 2552,
+                )
+            };
+            self.child_depth = (depth - 1 + extension).max(0);
+            let mut d = self.child_depth;
+            if depth >= 3
+                && count > if root { 3 } else { 1 }
+                && !(child.p.all().count_ones() <= 5
+                    && child.p.of(Pawn) == 0
+                    && child.p.king(White).dist(child.p.king(Black)) <= 2)
+                && (!capture || late || self.eval + victim.end_value() <= self.alpha || self.cut)
+            {
+                let mut r = reduction + i32::from(late) - i32::from(self.prev_count > 13);
+                if !capture {
+                    if self.cut {
+                        r += 2
+                    } else if m.special == Normal && !child.p.see(Move::new(m.to, m.from), 0) {
+                        r -= 2 - i32::from(p.at(m.from) == Pawn)
+                    }
+                    let [a, b, c, _] = self
+                        .contexts
+                        .map(|prev| job.shared.continuation(prev, dest));
+                    self.stat =
+                        job.shared.history(p.turn, m).load(Relaxed) as i32 + a + b + c - 4826;
+                    if self.stat >= -100 && self.prev_stat < -112 {
+                        r -= 1
+                    } else if self.prev_stat >= -125 && self.stat < -138 {
+                        r += 1
+                    }
+                    r -= self.stat / 14615;
+                } else if depth < 8 && count > 2 {
+                    r += 1
+                }
+                d = (d - r).clamp(1, d)
+            }
+            if count == 1 || depth <= 0 {
+                self.phase = Phase::Full;
+                child.reset(
+                    d,
+                    -self.beta,
+                    -self.alpha,
+                    self.beta == self.alpha + 1 && !self.cut,
+                )
+            } else {
+                self.phase = if d < self.child_depth {
+                    Phase::Reduced
+                } else {
+                    Phase::Scout
+                };
+                child.reset(
+                    d,
+                    -self.alpha - 1,
+                    -self.alpha,
+                    d < self.child_depth || !self.cut,
+                )
+            }
+            return;
+        }
+        self.phase = Phase::Done;
+    }
+    fn accept(&mut self, child: &mut Frame) {
+        let a = self.moves[self.index - 1];
+        let score = if self.p.pending {
+            child.best
+        } else {
+            -child.best
+        };
+        if score > self.alpha {
+            if self.phase == Phase::Reduced {
+                self.phase = Phase::Scout;
+                child.reset(self.child_depth, -self.alpha - 1, -self.alpha, !self.cut);
+                return;
+            }
+            if self.phase == Phase::Scout
+                && self.beta > self.alpha + 1
+                && (self.ply == 0 || score < self.beta)
+            {
+                self.phase = Phase::Full;
+                child.reset(self.child_depth, -self.beta, -self.alpha, false);
+                return;
+            }
+        }
+        if score > self.best {
+            self.best = score;
+            prepend(&mut self.pv, a, &child.pv);
+            self.alpha = self.alpha.max(score);
+        }
+        if self.depth > 0
+            && let Play(m) = a
+        {
+            self.searched.push(m)
+        }
+        if self.alpha >= self.beta {
+            self.phase = Phase::Done;
+        } else {
+            self.phase = Phase::Pick
+        }
+    }
+    fn reward(&self, shared: &Shared, killers: &mut [Option<Move>; 2]) {
+        if self.depth <= 0 || self.best <= self.initial_alpha {
+            return;
+        }
+        let Some(&Play(best)) = self.pv.first() else {
+            return;
+        };
+        let quiet = |m: Move| self.p.captured(m) == Empty && !matches!(m.special, Promote(_));
+        let better = bonus(self.depth + 1);
+        let gain = if self.best > self.beta + 124 {
+            better
+        } else {
+            bonus(self.depth)
+        };
+        if quiet(best) {
+            if killers[0] != Some(best) {
+                *killers = [Some(best), killers[0]]
+            }
+            if self.p.at(best.from) != Pawn {
+                update(
+                    shared.history(self.p.turn, Move::new(best.to, best.from)),
+                    -gain,
+                    10692,
+                )
+            }
+        }
+        for &m in &self.searched {
+            let key = destination(&self.p, m);
+            if !quiet(m) {
+                update(
+                    &shared.captures[key * 9 + self.p.captured(m) as usize],
+                    if m == best { better } else { -better },
+                    10692,
+                );
+            } else if quiet(best) {
+                let delta = if m == best { gain } else { -gain };
+                update(shared.history(self.p.turn, m), delta, 10692);
+                for &prev in &self.contexts[..if self.check { 2 } else { 4 }] {
+                    shared.reward(prev, key, delta)
+                }
+            }
+        }
+    }
+}
+
+pub struct Search {
+    job: Job,
+    stack: Vec<Frame>,
+    top: usize,
+    killers: Vec<[Option<Move>; 2]>,
+    roots: Vec<Action>,
+    depth: i32,
+    partial: Vec<Answer>,
+    pub answers: Vec<Answer>,
+    pub done: bool,
+    nodes: u64,
+    delta: i32,
+    fail_high: i32,
+}
+impl Search {
+    pub fn new(job: Job, id: usize) -> Self {
+        let mut roots = job.roots.clone();
+        let offset = id % roots.len();
+        roots.rotate_left(offset);
+        let mut s = Self {
+            stack: vec![Frame::new(job.game.pos)],
+            top: 0,
+            killers: vec![[None; 2]; MAX_PLY + 1],
+            depth: job.depth.min(1),
+            job,
+            roots,
+            partial: vec![],
+            answers: vec![],
+            done: false,
+            nodes: 0,
+            delta: 19,
+            fail_high: 0,
+        };
+        s.begin();
+        s
+    }
+    fn begin(&mut self) {
+        let root = &mut self.stack[0];
+        self.delta = 19;
+        self.fail_high = 0;
+        let (alpha, beta) = if self.depth >= 4 {
+            let prev = self.answers[self.partial.len()].score;
+            ((prev - self.delta).max(-INF), (prev + self.delta).min(INF))
+        } else {
+            (-INF, INF)
+        };
+        root.reset(self.depth, alpha, beta, false);
+        root.moves.clear();
+        root.moves.extend(
+            self.roots
+                .iter()
+                .copied()
+                .filter(|m| !self.partial.iter().any(|v| v.line.first() == Some(m))),
+        );
+    }
+    fn iteration(&mut self) -> bool {
+        let root = &mut self.stack[0];
+        if root.best <= root.initial_alpha || root.best >= root.beta {
+            let mut alpha = root.initial_alpha;
+            let mut beta = root.beta;
+            if root.best <= alpha {
+                beta = (alpha + beta) / 2;
+                alpha = (root.best - self.delta).max(-INF);
+                self.fail_high = 0;
+            } else {
+                beta = (root.best + self.delta).min(INF);
+                self.fail_high += 1;
+            }
+            if let Some(a) = root.pv.first()
+                && let Some(i) = root.moves.iter().position(|m| m == a)
+            {
+                root.moves[..=i].rotate_right(1)
+            }
+            self.delta += self.delta / 4 + 5;
+            root.reset(self.depth, alpha, beta, false);
+            return false;
+        }
+        let mut line = root.pv.clone();
+        if line.is_empty() {
+            line.push(root.moves[0])
+        }
+        self.partial.push(Answer {
+            depth: self.depth,
+            score: root.best,
+            line,
+        });
+        if self.partial.len() < self.job.multi.min(self.roots.len()) {
+            self.begin();
+            return false;
+        }
+        self.answers.clear();
+        std::mem::swap(&mut self.answers, &mut self.partial);
+        self.answers.sort_by_key(|v| -v.score);
+        for v in self.answers.iter().rev() {
+            let i = self.roots.iter().position(|m| *m == v.line[0]).unwrap();
+            self.roots[..=i].rotate_right(1)
+        }
+        self.done = self.depth >= self.job.depth
+            || self.job.mate > 0 && self.answers[0].score >= MATE - 2 * self.job.mate;
+        if !self.done {
+            self.depth += 1;
+            self.begin()
+        }
+        true
+    }
+    // Return after a bounded batch or a complete MultiPV iteration.
+    pub fn step(&mut self, cache: &mut PawnCache) -> bool {
+        let old = self.nodes;
+        let shared = &self.job.shared;
+        let count = shared
+            .limit
+            .saturating_sub(shared.nodes.load(Relaxed))
+            .min(128);
+        let mut completed = false;
+        while self.nodes - old < count {
+            let i = self.top;
+            if self.stack.len() == i + 1 {
+                self.stack.push(Frame::new(self.job.game.pos))
+            }
+            let (ancestors, tail) = self.stack.split_at_mut(i);
+            let [frame, child, ..] = tail else {
+                unreachable!()
+            };
+            let killers = &mut self.killers[frame.ply];
+            match frame.phase {
+                Phase::Enter => {
+                    self.nodes += 1;
+                    frame.enter(ancestors, &self.job, cache, killers)
+                }
+                Phase::Pick => {
+                    frame.pick(child, &self.job, i == 0);
+                    if frame.phase != Phase::Done {
+                        self.top += 1
+                    }
+                }
+                Phase::Done => {
+                    frame.reward(shared, killers);
+                    if i == 0 {
+                        completed = true;
+                        break;
+                    }
+                    self.top -= 1;
+                }
+                _ => {
+                    frame.accept(child);
+                    if child.phase == Phase::Enter {
+                        self.top += 1
+                    }
+                }
+            }
+        }
+        if shared.nodes.fetch_add(self.nodes - old, Relaxed) + self.nodes - old >= shared.limit {
+            shared.stop.store(true, Relaxed)
+        }
+        completed && self.iteration()
+    }
+}

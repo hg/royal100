@@ -1,0 +1,731 @@
+//! Classical evaluation. Only pawn-dependent terms go into PawnCache.
+use crate::{board::Position, geometry::*, psqt::MOBILITY};
+
+#[derive(Default, Clone, Copy)]
+struct Score(i32, i32);
+impl Score {
+    fn add(&mut self, (mg, eg): (i32, i32), n: i32) {
+        self.0 += mg * n;
+        self.1 += eg * n
+    }
+    fn pair(self) -> (i32, i32) {
+        (self.0, self.1)
+    }
+}
+fn n(b: Bits) -> i32 {
+    b.count_ones() as i32
+}
+fn rank(r: u8) -> Bits {
+    1023 << (r * 10)
+}
+fn file(s: Sq) -> Bits {
+    FILE_A << s.file()
+}
+fn edge(v: u8) -> i32 {
+    v.min(9 - v) as i32
+}
+fn dist(a: Sq, b: Sq) -> i32 {
+    a.dist(b) as i32
+}
+fn manhattan(a: Sq, b: Sq) -> i32 {
+    (a.file().abs_diff(b.file()) + a.rank().abs_diff(b.rank())) as i32
+}
+fn advance(c: Colour, b: Bits) -> Bits {
+    if c == White { (b << 10) & ALL } else { b >> 10 }
+}
+fn ahead(c: Colour, s: Sq) -> Bits {
+    if c == White {
+        ALL & (!0 << (10 * (s.rank() + 1)))
+    } else {
+        (1 << (10 * s.rank())) - 1
+    }
+}
+fn adjacent(b: Bits) -> Bits {
+    ((b & !FILE_A) >> 1) | ((b & !(FILE_A << 9)) << 1)
+}
+fn attacks(c: Colour, b: Bits) -> Bits {
+    adjacent(advance(c, b))
+}
+fn doubled(c: Colour, b: Bits) -> Bits {
+    let a = advance(c, b);
+    ((a & !FILE_A) >> 1) & ((a & !(FILE_A << 9)) << 1)
+}
+const CENTER: Bits = FILE_A * 0b0001111000;
+
+#[derive(Default, Clone, Copy)]
+struct Pawns {
+    attacks: Bits,
+    span: Bits,
+    passed: Bits,
+    score: Score,
+    blocked: i32,
+}
+impl Pawns {
+    fn new(p: &Position, c: Colour) -> Self {
+        let ours = p.get(c, Pawn);
+        let theirs = p.get(!c, Pawn);
+        let danger = theirs | doubled(!c, theirs);
+        let mut a = Self {
+            attacks: attacks(c, ours),
+            span: attacks(c, ours),
+            blocked: n(advance(c, ours) & danger),
+            ..Self::default()
+        };
+        for s in squares(ours) {
+            let r = c.relative(s.rank()) as usize;
+            let front = ahead(c, s);
+            let f = file(s);
+            let sides = adjacent(f);
+            let opposed = theirs & front & f != 0;
+            let up = s.push(c);
+            let block = theirs & up.bit();
+            let stop = theirs & front & (f | sides);
+            let lever = theirs & s.pawn(c);
+            let push = theirs & up.pawn(c);
+            let neighbours = ours & sides;
+            let row = neighbours & rank(s.rank());
+            let support = neighbours & rank(s.push(!c).rank());
+            let backward = neighbours & ahead(!c, up) == 0 && push | block != 0;
+            if !backward && block == 0 {
+                a.span |= front & sides
+            }
+            if ours & front & f == 0
+                && (stop == lever
+                    || stop == push && n(row) >= n(push)
+                    || stop == block && r >= 4 && advance(c, support) & !danger != 0)
+            {
+                a.passed |= s.bit()
+            }
+            let score = &mut a.score;
+            if support | row != 0 {
+                let value = [0, 7, 8, 12, 29, 48, 86, 106, 126][r]
+                    * (4 + 2 * i32::from(row != 0)
+                        - 2 * i32::from(opposed)
+                        - i32::from(block != 0))
+                    / 2
+                    + 21 * n(support);
+                score.add((value, value * (r as i32 - 2) / 4), 1)
+            } else if neighbours == 0
+                && opposed
+                && ours & ahead(!c, s) & f != 0
+                && theirs & sides == 0
+            {
+                score.add((11, 56), -1)
+            } else if neighbours == 0 || backward {
+                score.add(if neighbours == 0 { (5, 15) } else { (9, 24) }, -1);
+                if !opposed {
+                    score.add((13, 27), -1)
+                }
+            }
+            if support == 0 {
+                if ours & s.push(!c).bit() != 0 {
+                    score.add((11, 56), -1)
+                }
+                if n(lever) > 1 {
+                    score.1 -= 56
+                }
+            }
+        }
+        a
+    }
+}
+pub struct PawnCache(Vec<(u64, [Pawns; 2])>);
+impl PawnCache {
+    pub fn new() -> Result<Self, ()> {
+        let mut data = Vec::new();
+        data.try_reserve_exact(32768).map_err(|_| ())?;
+        data.resize(32768, Default::default());
+        Ok(Self(data))
+    }
+    fn probe(&mut self, p: &Position) -> [Pawns; 2] {
+        let entry = &mut self.0[p.pawn_key as usize & 32767];
+        if entry.0 != p.pawn_key {
+            *entry = (p.pawn_key, [Pawns::new(p, White), Pawns::new(p, Black)])
+        }
+        entry.1
+    }
+    pub fn evaluate(&mut self, p: &Position) -> i32 {
+        let value = if let Some(v) = special(p) {
+            v * p.turn.sign()
+        } else {
+            self.classical(p)
+        };
+        value.clamp(-31000, 31000) * (100 - p.half as i32).max(0) / 100
+    }
+    fn classical(&mut self, p: &Position) -> i32 {
+        let pawns = self.probe(p);
+        let mut score = Score(p.psq[0], p.psq[1]);
+        score.add(pawns[0].score.pair(), 1);
+        score.add(pawns[1].score.pair(), -1);
+        let material = p.non_pawn[0] + p.non_pawn[1];
+        let lazy = (score.0 + score.1) / 2;
+        if lazy.abs() > 2400 + material / 64
+            && n(p.all()) > 6
+            && n(p.side(White)) > 1
+            && n(p.side(Black)) > 1
+            && (material >= 12222 || p.of(Prince) | p.of(Princess) == 0)
+        {
+            return lazy * p.turn.sign();
+        }
+        let white = Activity::new(p, White, pawns[0], pawns[1]);
+        let black = Activity::new(p, Black, pawns[1], pawns[0]);
+        let mut blocked = pawns[0].blocked + pawns[1].blocked;
+        if material < 12222 {
+            blocked = -1
+        }
+        for (us, them) in [(&white, &black), (&black, &white)] {
+            score.add(us.evaluate(p, them, blocked).pair(), us.c.sign())
+        }
+        let w = white.king;
+        let b = black.king;
+        if material == 0 && (p.get(White, Pawn) << 10) & p.get(Black, Pawn) != 0 {
+            let nearest = |c| {
+                squares(p.get(!c, Pawn))
+                    .map(|s| dist(p.king(c), s))
+                    .min()
+                    .unwrap_or(10)
+            };
+            score.1 += 64 * (nearest(Black) - nearest(White)).clamp(-4, 4);
+        }
+        let outflank = w.file().abs_diff(b.file()) as i32 - w.rank().abs_diff(b.rank()) as i32;
+        let both = p.of(Pawn) & (FILE_A * 15) != 0 && p.of(Pawn) & (FILE_A * 960) != 0;
+        let complexity = 9 * n(pawns[0].passed | pawns[1].passed)
+            + 12 * n(p.of(Pawn))
+            + 9 * outflank
+            + 21 * i32::from(both)
+            + 24 * i32::from(w.rank() > 4 || b.rank() < 5)
+            + 51 * i32::from(material == 0)
+            - 43 * i32::from(outflank < 0 && !both)
+            - 110;
+        score.0 += score.0.signum() * (complexity + 50).clamp(-score.0.abs(), 0);
+        score.1 += score.1.signum() * complexity.max(-score.1.abs());
+        (score.0 + score.1) / 32 * 16 * p.turn.sign() + 28
+    }
+}
+fn progress(s: Sq, k: Sq, d: Sq) -> i32 {
+    let room = |king: u8, slider: u8| {
+        if king == slider {
+            slider.max(9 - slider)
+        } else if king < slider {
+            slider
+        } else {
+            9 - slider
+        }
+    };
+    100 * (10 - room(d.file(), s.file()).min(room(d.rank(), s.rank())) as i32)
+        + 80 * (4 - edge(d.file()).min(edge(d.rank())))
+        - 30 * manhattan(k, d)
+}
+fn special(p: &Position) -> Option<i32> {
+    if n(p.all()) > 4 {
+        return None;
+    }
+    if n(p.of(Rook)) == 1 && n(p.of(Pawn)) == 1 {
+        let r = first(p.of(Rook));
+        let c = p.colour(r);
+        let a = first(p.of(Pawn));
+        if p.colour(a) == c {
+            return None;
+        }
+        let goal = Sq(c.home() + a.file());
+        let k = p.king(c);
+        let d = p.king(!c);
+        let delay = dist(k, goal) - dist(a, goal).max(dist(d, goal));
+        let mut v = 1174 / (1 + delay.max(0)) + 40 * (dist(d, a) - dist(k, a));
+        let hits = r.rook(p.all());
+        if r.file() > a.file().min(d.file())
+            && r.file() < a.file().max(d.file())
+            && hits & file(r) & rank(d.rank()) != 0
+        {
+            v += 120
+        }
+        if ahead(!c, a) & file(a) & r.bit() != 0 {
+            v += 260
+        } else if r.rank() == goal.rank() && hits & goal.bit() != 0 {
+            v += 170
+        } else if dist(d, a) > 1 && hits & a.bit() != 0 {
+            v += 300
+        }
+        if p.turn != c && (a.pawn(!c) & r.bit() != 0 || dist(d, r) == 1 && dist(k, r) > 1) {
+            v = v.min(0)
+        }
+        return Some(c.sign() * v);
+    }
+    let c = if n(p.side(White)) == 1 { Black } else { White };
+    if n(p.side(!c)) != 1 {
+        return None;
+    }
+    let k = p.king(c);
+    let d = p.king(!c);
+    let extra = p.side(c) ^ k.bit();
+    let v = match n(extra) {
+        0 => 0,
+        1 => {
+            let s = first(extra);
+            match p.at(s) {
+                Knight | Bishop => 0,
+                Queen | Rook if p.turn != c && dist(d, s) == 1 && dist(k, s) > 1 => 0,
+                Queen | Rook => p.at(s).end_value() + progress(s, k, d),
+                _ => return None,
+            }
+        }
+        _ => {
+            let a = first(extra);
+            let b = last(extra);
+            let edges = edge(d.file()) + edge(d.rank());
+            if n(p.of(Bishop)) == 2 {
+                if a.parity() == b.parity() {
+                    return Some(0);
+                }
+                1830 + 100 * (8 - edges) - 40 * manhattan(k, d)
+                    + 20 * n((a.bishop(p.all()) | b.bishop(p.all()) | k.king()) & d.king())
+            } else if n(p.of(Knight)) == 2 {
+                (400 - 28 * edges - 20 * dist(k, d) - 12 * (dist(a, d) + dist(b, d))
+                    + 15 * n((a.knight() | b.knight() | k.king()) & d.king()))
+                .max(1)
+            } else if p.of(Bishop) != 0 && p.of(Pawn) != 0 {
+                let corner = Sq((!c).home() + first(p.of(Pawn)).file());
+                if edge(corner.file()) == 0
+                    && corner.parity() != first(p.of(Bishop)).parity()
+                    && dist(d, corner) <= 1
+                {
+                    0
+                } else {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+    };
+    Some(v * c.sign())
+}
+struct Activity {
+    c: Colour,
+    king: Sq,
+    pawns: Pawns,
+    ring: Bits,
+    area: Bits,
+    pins: Bits,
+    all: Bits,
+    double: Bits,
+    by: [Bits; 9],
+    mobility: Score,
+    score: Score,
+    attackers: i32,
+    weight: i32,
+    hits: i32,
+}
+fn ring(s: Sq) -> Bits {
+    let center = Sq(s.rank().clamp(1, 8) * 10 + s.file().clamp(1, 8));
+    center.bit() | center.king()
+}
+impl Activity {
+    fn new(p: &Position, c: Colour, pawns: Pawns, enemy: Pawns) -> Self {
+        let king = p.king(c);
+        let target = p.king(!c);
+        let pins = p.pins(c);
+        let own = p.get(c, Pawn);
+        let blocked = own & advance(!c, p.all());
+        let low = rank(c.relative(1)) | rank(c.relative(2));
+        let area =
+            ALL & !(blocked | own & low | king.bit() | p.get(c, Queen) | pins | enemy.attacks);
+        let mut all = king.king() | pawns.attacks;
+        let mut double = doubled(c, own) | (king.king() & pawns.attacks);
+        let mut by = [0; 9];
+        by[King as usize] = king.king();
+        by[Pawn as usize] = pawns.attacks;
+        let mut attackers = n(ring(target) & pawns.attacks);
+        let enemy_ring = ring(target) & !doubled(!c, p.get(!c, Pawn));
+        let mut weight = 0;
+        let mut hits = 0;
+        let mut mobility = Score::default();
+        let mut score = Score::default();
+        let outposts = (if c == White {
+            rank(3) | rank(4) | rank(5)
+        } else {
+            rank(4) | rank(3) | rank(2)
+        }) & pawns.attacks
+            & !enemy.span;
+        for kind in [Knight, Bishop, Rook, Queen, Princess, Prince] {
+            for s in squares(p.get(c, kind)) {
+                let mut b = match kind {
+                    Bishop => s.bishop(p.all() ^ p.of(Queen)),
+                    Rook => s.rook(p.all() ^ p.of(Queen) ^ p.get(c, Rook)),
+                    _ => s.attacks(kind, p.all()),
+                };
+                if pins & s.bit() != 0 {
+                    let diag = s.lines(true) & king.bit() != 0;
+                    b &= (king.lines(diag) & s.lines(diag)) | king.bit();
+                }
+                double |= all & b;
+                all |= b;
+                by[kind as usize] |= b;
+                if b & enemy_ring != 0 {
+                    attackers += 1;
+                    weight += [0, 0, 81, 52, 44, 0, 10, 0][kind as usize];
+                    hits += n(b & target.king())
+                } else if kind == Rook && file(s) & enemy_ring != 0 {
+                    score.0 += 16
+                } else if kind == Bishop && s.bishop(p.of(Pawn)) & enemy_ring != 0 {
+                    score.0 += 24
+                }
+                let mob = n(b & area) as usize;
+                mobility.add(MOBILITY[(kind as usize - 2).min(3)][mob.min(27)], 1);
+                match kind {
+                    Knight | Bishop => {
+                        if outposts & s.bit() != 0 {
+                            score.add(if kind == Knight { (56, 36) } else { (30, 23) }, 1)
+                        } else if kind == Knight && outposts & b & !p.side(c) != 0 {
+                            score.add((31, 22), 1)
+                        }
+                        if advance(!c, p.of(Pawn)) & s.bit() != 0 {
+                            score.add((18, 3), 1)
+                        }
+                        score.add(if kind == Knight { (8, 9) } else { (6, 9) }, -dist(king, s));
+                        if kind == Bishop {
+                            let same =
+                                squares(own).filter(|t| t.parity() == s.parity()).count() as i32;
+                            score.add(
+                                (3, 7),
+                                -same
+                                    * (i32::from(pawns.attacks & s.bit() == 0)
+                                        + n(blocked & CENTER)),
+                            );
+                            score.add((4, 5), -n(s.lines(true) & p.get(!c, Pawn)));
+                            score.0 += 45;
+                        }
+                    }
+                    Rook => {
+                        if file(s) & p.of(Queen) != 0 {
+                            score.add((6, 11), 1)
+                        }
+                        if file(s) & own == 0 {
+                            score.add(
+                                if file(s) & p.get(!c, Pawn) == 0 {
+                                    (48, 29)
+                                } else {
+                                    (19, 7)
+                                },
+                                1,
+                            )
+                        } else if mob <= 3 && (king.file() < 4) == (s.file() < king.file()) {
+                            score.add((55, 13), -1 - i32::from(p.castle[c as usize] == [None; 2]))
+                        }
+                    }
+                    Queen => {
+                        let sliders =
+                            s.lines(true) & p.get(!c, Bishop) | s.lines(false) & p.get(!c, Rook);
+                        if squares(sliders)
+                            .any(|t| (s.between(t) & p.all() & !sliders).is_power_of_two())
+                        {
+                            score.add((56, 15), -1)
+                        }
+                        if c.relative(s.rank()) > 3 && enemy.span & s.bit() == 0 {
+                            score.add((-2, 14), 1)
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        score.add(mobility.pair(), 1);
+        Self {
+            c,
+            king,
+            pawns,
+            ring: ring(king) & !doubled(c, own),
+            area,
+            pins,
+            all,
+            double,
+            by,
+            mobility,
+            score,
+            attackers,
+            weight,
+            hits,
+        }
+    }
+    fn attacks(&self, k: Kind) -> Bits {
+        self.by[k as usize]
+    }
+    fn evaluate(&self, p: &Position, e: &Self, blocked: i32) -> Score {
+        let mut score = self.score;
+        let c = self.c;
+        let own = p.get(c, Pawn);
+        self.king_safety(p, e, &mut score);
+        let pieces = p.side(!c) & !p.of(Pawn);
+        let protected = e.pawns.attacks | (e.double & !self.double);
+        let weak = p.side(!c) & !protected & self.all;
+        for s in
+            squares((pieces & protected | weak) & (self.attacks(Knight) | self.attacks(Bishop)))
+        {
+            score.add(
+                [
+                    (0, 0),
+                    (5, 32),
+                    (57, 41),
+                    (77, 56),
+                    (88, 119),
+                    (88, 119),
+                    (88, 119),
+                    (79, 161),
+                    (0, 0),
+                ][p.at(s) as usize],
+                1,
+            )
+        }
+        for s in squares(weak & self.attacks(Rook)) {
+            score.add(
+                [
+                    (0, 0),
+                    (3, 46),
+                    (37, 68),
+                    (42, 60),
+                    (0, 38),
+                    (0, 38),
+                    (0, 38),
+                    (58, 41),
+                    (0, 0),
+                ][p.at(s) as usize],
+                1,
+            )
+        }
+        if weak & self.king.king() != 0 {
+            score.add((24, 89), 1)
+        }
+        score.add((69, 36), n(weak & (!e.all | pieces & self.double)));
+        score.0 += 14 * n(weak & e.attacks(Queen));
+        score.add((7, 7), n(e.all & !protected & self.all));
+        let safe = !e.all | self.all;
+        score.add((173, 94), n(attacks(c, own & safe) & pieces));
+        let mut pushes = advance(c, own) & !p.all();
+        pushes |= advance(c, pushes & rank(if c == White { 2 } else { 5 })) & !p.all();
+        score.add(
+            (48, 39),
+            n(attacks(c, pushes & !e.pawns.attacks & safe) & pieces),
+        );
+        if p.get(!c, Queen).is_power_of_two() {
+            let q = first(p.get(!c, Queen));
+            let safe = self.area & !protected;
+            score.add((16, 11), n(self.attacks(Knight) & q.knight() & safe));
+            let sliders =
+                self.attacks(Bishop) & q.bishop(p.all()) | self.attacks(Rook) & q.rook(p.all());
+            score.add((60, 18), n(sliders & safe & self.double))
+        }
+        let helpers = advance(c, own) & !p.side(!c) & (!e.double | self.all);
+        for s in squares(self.pawns.passed & (!advance(!c, p.get(!c, Pawn)) | adjacent(helpers))) {
+            let r = c.relative(s.rank()) as i32;
+            score.add(
+                [
+                    (0, 0),
+                    (10, 28),
+                    (17, 33),
+                    (15, 41),
+                    (62, 72),
+                    (168, 177),
+                    (276, 260),
+                    (384, 360),
+                    (492, 460),
+                ][r as usize],
+                1,
+            );
+            score.add((11, 8), -edge(s.file()));
+            if r <= 2 {
+                continue;
+            }
+            let w = 5 * r - 13;
+            let block = s.push(c);
+            score.1 +=
+                (dist(e.king, block).min(5) * 19 / 4 - 2 * dist(self.king, block).min(5)) * w;
+            if r != 8 {
+                score.1 -= dist(self.king, block.push(c)).min(5) * w
+            }
+            if p.at(block) == Empty {
+                let path = ahead(c, s) & file(s);
+                let behind = ahead(!c, s) & file(s) & (p.of(Queen) | p.of(Rook));
+                let mut danger = path | adjacent(path);
+                if p.side(!c) & behind == 0 {
+                    danger &= e.all
+                }
+                let mut k = if danger == 0 {
+                    35
+                } else if danger & path == 0 {
+                    20
+                } else if danger & block.bit() == 0 {
+                    9
+                } else {
+                    0
+                };
+                if p.side(c) & behind != 0 || self.all & block.bit() != 0 {
+                    k += 5
+                }
+                score.add((k, k), w)
+            }
+        }
+        if blocked >= 0 {
+            let mask = if c == White {
+                rank(1) | rank(2) | rank(3)
+            } else {
+                rank(6) | rank(5) | rank(4)
+            };
+            let safe = CENTER & mask & !own & !e.pawns.attacks;
+            let mut behind = own | advance(!c, own);
+            behind |= advance(!c, advance(!c, behind));
+            let weight = n(p.side(c)) - 3 + blocked.min(9);
+            score.0 += (n(safe) + n(behind & safe & !e.all)) * weight * weight / 16
+        }
+        score
+    }
+    fn king_safety(&self, p: &Position, e: &Self, score: &mut Score) {
+        let k = self.king;
+        let c = self.c;
+        let mut shelter = self.shelter(p, e, k);
+        for (i, f) in [6, 2].into_iter().enumerate() {
+            if p.castle[c as usize][i].is_some() {
+                let alt = self.shelter(p, e, Sq(c.home() + f));
+                if alt.0 > shelter.0 {
+                    shelter = alt
+                }
+            }
+        }
+        shelter.1 -= 16 * squares(p.get(c, Pawn)).fold(6, |a, s| a.min(dist(k, s)));
+        score.add(shelter.pair(), 1);
+        let weak = e.all & !self.double & (!self.all | k.king() | self.attacks(Queen));
+        let safe = !p.side(!c) & (!self.all | weak & e.double);
+        let occ = p.all() ^ p.get(c, Queen);
+        let r = k.rook(occ);
+        let b = k.bishop(occ);
+        let rook = r & safe & e.attacks(Rook);
+        let queen = (r | b) & e.attacks(Queen) & safe & !self.attacks(Queen) & !rook;
+        let bishop = b & e.attacks(Bishop) & safe & !queen;
+        let knight = k.knight() & e.attacks(Knight);
+        let mut danger = 0;
+        let mut unsafe_checks = 0;
+        for (checks, base, scale, other) in [
+            (rook, 1084, 175, r & e.attacks(Rook)),
+            (queen, 772, 145, 0),
+            (bishop, 645, 150, b & e.attacks(Bishop)),
+            (knight & safe, 792, 162, knight),
+        ] {
+            if checks == 0 {
+                unsafe_checks |= other
+            } else {
+                danger += if checks.is_power_of_two() {
+                    base
+                } else {
+                    base * scale / 100
+                }
+            }
+        }
+        let flank = FILE_A
+            * match k.file() {
+                0 => 7,
+                1 | 2 => 15,
+                3..=6 => 120,
+                7 | 8 => 960,
+                _ => 896,
+            };
+        let camp = flank & if c == White { (1 << 70) - 1 } else { ALL << 30 };
+        let attack = n(e.all & camp) + n(e.all & e.double & camp);
+        danger += e.attackers * e.weight
+            + 185 * n(self.ring & weak)
+            + 148 * n(unsafe_checks)
+            + 98 * n(self.pins)
+            + 69 * e.hits
+            + 3 * attack * attack / 8
+            + e.mobility.0
+            - self.mobility.0
+            - 873 * i32::from(p.get(!c, Queen) == 0)
+            - 100 * i32::from(self.attacks(Knight) & k.king() != 0)
+            - 6 * shelter.0 / 8
+            - 4 * n(self.all & camp)
+            + 37;
+        if danger > 100 {
+            score.add((danger * danger / 4096, danger / 16), -1)
+        }
+        if p.of(Pawn) & flank == 0 {
+            score.add((17, 95), -1)
+        }
+        score.0 -= 8 * attack;
+        if n(p.side(c)) == 1
+            || n(p.all()) <= 6
+                && n(p.of(Pawn)) <= 1
+                && p.non_pawn[(!c) as usize] - p.non_pawn[c as usize]
+                    + 124 * (n(p.get(!c, Pawn)) - n(p.get(c, Pawn)))
+                    >= 451
+        {
+            let v = squares(p.side(!c) & (p.of(Rook) | p.of(Queen)))
+                .fold(0, |v, s| v.max(progress(s, e.king, k)));
+            score.add((v, v), -1);
+            let royals = p.side(!c) & (p.of(Princess) | p.of(Prince));
+            if n(p.all()) == 4
+                && n(p.of(Bishop) | p.of(Knight)) == 1
+                && n(p.side(!c)) == 2
+                && royals != 0
+            {
+                let v = 70 * (8 - edge(k.file()) - edge(k.rank()))
+                    - 55 * dist(e.king, k)
+                    - 80 * dist(first(royals), k)
+                    + 40 * n(e.all & k.king());
+                score.add((v, v), -1);
+            }
+        }
+    }
+    fn shelter(&self, p: &Position, e: &Self, k: Sq) -> Score {
+        const SHELTER: [[i32; 10]; 4] = [
+            [-6, 81, 93, 58, 39, 18, 25, 25, 25, 0],
+            [-43, 61, 35, -49, -29, -11, -63, -63, -63, 0],
+            [-10, 75, 23, -2, 32, 3, -45, -45, -45, 0],
+            [-39, -13, -29, -52, -48, -67, -166, -166, -166, 0],
+        ];
+        const STORM: [[i32; 10]; 4] = [
+            [85, -289, -166, 97, 50, 45, 50, 50, 50, 0],
+            [46, -25, 122, 45, 37, -10, 20, 20, 20, 0],
+            [-6, 51, 168, 34, -2, -22, -14, -14, -14, 0],
+            [-15, -11, 101, 4, 11, -15, -29, -29, -29, 0],
+        ];
+        let c = self.c;
+        let mask = p.of(Pawn) & !ahead(!c, k);
+        let mut score = Score(5, 5);
+        let mid = k.file().clamp(1, 8);
+        for f in mid - 1..=mid + 1 {
+            let nearest = |b: Bits| {
+                let pawns = b & mask & (FILE_A << f);
+                // Preserve the original Black shelter lookup's one-square offset.
+                if pawns == 0 {
+                    0
+                } else if c == White {
+                    first(pawns).rank() as usize
+                } else {
+                    9 - Sq(last(pawns).0 - 1).rank() as usize
+                }
+            };
+            let ours = nearest(p.side(c) & !e.pawns.attacks);
+            let theirs = nearest(p.side(!c));
+            let i = edge(f).min(3) as usize;
+            score.0 += SHELTER[i][ours];
+            if ours > 0 && ours + 1 == theirs {
+                score.add(
+                    [
+                        (0, 0),
+                        (0, 0),
+                        (76, 78),
+                        (-10, 15),
+                        (-7, 10),
+                        (-4, 6),
+                        (-1, 2),
+                        (0, 0),
+                        (0, 0),
+                        (0, 0),
+                    ][theirs],
+                    -1,
+                )
+            } else {
+                score.0 -= STORM[i][theirs]
+            }
+        }
+        score
+    }
+}
