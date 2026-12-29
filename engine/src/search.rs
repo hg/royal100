@@ -15,6 +15,7 @@ use std::sync::{
 const INF: i32 = 32001;
 const MAX_PLY: usize = 246;
 const MAX_ACTIONS: usize = MAX_PLY * 2 + 1;
+const REFUTATION_PRIORITY: i32 = -500_000;
 pub type Line = Vec<Action>;
 fn prepend(line: &mut Line, a: Action, tail: &[Action]) {
     line.clear();
@@ -38,18 +39,25 @@ fn pv_boundary() {
     assert_eq!(a, vec![Accept]);
 }
 
-const ROWS: usize = 6400;
+const DESTINATIONS: usize = 1600;
+const ROWS: usize = 4 * DESTINATIONS;
+type ContinuationRow = [AtomicI16; DESTINATIONS];
+const fn empty_continuation() -> ContinuationRow {
+    [const { AtomicI16::new(0) }; DESTINATIONS]
+}
+static EMPTY_CONTINUATION: ContinuationRow = empty_continuation();
+static MISSING_CONTINUATION: ContinuationRow = [const { AtomicI16::new(-1) }; DESTINATIONS];
 // Concurrent WASI calloc/memory.fill can trap when another worker grows
 // shared memory. Allocate before spawning and initialize used rows per go.
 // Other targets can keep their smaller, lazy per-search allocation.
 #[cfg(target_os = "wasi")]
-pub struct Continuations(Vec<[AtomicI16; 1600]>);
+pub struct Continuations(Vec<ContinuationRow>);
 #[cfg(target_os = "wasi")]
 impl Continuations {
     pub fn new() -> Option<Arc<Self>> {
         let mut rows = Vec::new();
         rows.try_reserve_exact(ROWS).ok()?;
-        rows.resize_with(ROWS, || [const { AtomicI16::new(0) }; 1600]);
+        rows.resize_with(ROWS, empty_continuation);
         Some(Arc::new(Self(rows)))
     }
 }
@@ -64,7 +72,7 @@ pub struct Shared {
     #[cfg(target_os = "wasi")]
     initialized: Vec<OnceLock<()>>,
     #[cfg(not(target_os = "wasi"))]
-    continuations: Vec<OnceLock<Box<[AtomicI16]>>>,
+    continuations: Vec<OnceLock<Box<ContinuationRow>>>,
     captures: Vec<AtomicI16>,
     reductions: [i32; 512],
 }
@@ -85,7 +93,7 @@ impl Shared {
             initialized: (0..ROWS).map(|_| OnceLock::new()).collect(),
             #[cfg(not(target_os = "wasi"))]
             continuations: (0..ROWS).map(|_| OnceLock::new()).collect(),
-            captures: (0..1600 * 9).map(|_| 0.into()).collect(),
+            captures: (0..DESTINATIONS * 9).map(|_| 0.into()).collect(),
             reductions: std::array::from_fn(|i| {
                 ((24.8 + (threads as f64).ln()) * (i.max(1) as f64).ln()) as i32
             }),
@@ -103,25 +111,35 @@ impl Shared {
     fn history_row(&self, row: usize, m: Move) -> &AtomicI16 {
         &self.history[row * 10_000 + m.from.i() * 128 + m.to.i()]
     }
-    fn continuation(&self, prev: usize, next: usize) -> i32 {
-        if prev == usize::MAX {
-            return -1;
-        }
+    fn continuation_row(&self, prev: usize) -> Option<&ContinuationRow> {
         #[cfg(not(target_os = "wasi"))]
-        return self.continuations[prev]
-            .get()
-            .map_or(0, |row| row[next].load(Relaxed) as i32);
+        return self.continuations[prev].get().map(Box::as_ref);
         #[cfg(target_os = "wasi")]
         self.initialized[prev]
             .get()
-            .map_or(0, |_| self.continuations.0[prev][next].load(Relaxed) as i32)
+            .map(|_| &self.continuations.0[prev])
+    }
+    fn continuation_row_or_default(&self, prev: usize) -> &ContinuationRow {
+        if prev == usize::MAX {
+            &MISSING_CONTINUATION
+        } else {
+            self.continuation_row(prev).unwrap_or(&EMPTY_CONTINUATION)
+        }
+    }
+    fn continuation(&self, prev: usize, next: usize) -> i32 {
+        if prev == usize::MAX {
+            -1
+        } else {
+            self.continuation_row(prev)
+                .map_or(0, |row| row[next].load(Relaxed) as i32)
+        }
     }
     fn reward(&self, prev: usize, next: usize, delta: i32) {
         if prev == usize::MAX {
             return;
         }
         #[cfg(not(target_os = "wasi"))]
-        let row = self.continuations[prev].get_or_init(|| (0..1600).map(|_| 0.into()).collect());
+        let row = self.continuations[prev].get_or_init(|| Box::new(empty_continuation()));
         #[cfg(target_os = "wasi")]
         let row = {
             let row = &self.continuations.0[prev];
@@ -440,18 +458,23 @@ impl Frame {
             for &a in &self.moves {
                 let Play(m) = a else { continue };
                 let victim = p.captured(m);
-                let dest = destination(p, m);
                 let priority = if self.check {
                     if victim != Empty {
                         -1_000_000 - victim.value() + p.at(m.from) as i32
                     } else {
+                        let dest = destination(p, m);
                         -(job.shared.history(p.turn, m).load(Relaxed) as i32)
                             - job.shared.continuation(self.contexts[0], dest)
                     }
                 } else if m.special == Promote(Queen)
                     || victim != Empty && !matches!(m.special, Promote(_))
                 {
-                    let target = p.at(m.to);
+                    let dest = destination(p, m);
+                    let target = if m.special == EnPassant {
+                        Empty
+                    } else {
+                        victim
+                    };
                     let value = target.value() * 6
                         + job.shared.captures[dest * 9 + target as usize].load(Relaxed) as i32;
                     -1_000_000 - value
@@ -494,14 +517,20 @@ impl Frame {
                 // Select captures by value before deferring losing captures.
                 // Swapping the maximum forward also orders tied captures.
                 if !self.check && self.depth > 0 {
-                    self.order
-                        .extend(refutations.into_iter().flatten().map(|m| (-500000, m)));
+                    self.order.extend(
+                        refutations
+                            .into_iter()
+                            .flatten()
+                            .map(|m| (REFUTATION_PRIORITY, m)),
+                    );
                     let mut good = 0;
                     for i in 0..self.order.len() {
                         let (priority, Play(m)) = self.order[i] else {
                             unreachable!()
                         };
-                        if priority < -500000 && !p.see(m, (priority + 1_000_000) * 69 / 1024) {
+                        if priority < REFUTATION_PRIORITY
+                            && !p.see(m, (priority + 1_000_000) * 69 / 1024)
+                        {
                             self.order[i].0 += 2_000_000;
                         } else {
                             self.order[good..=i].rotate_right(1);
@@ -530,13 +559,15 @@ impl Frame {
             if !p.pending && self.index == self.quiet_start {
                 self.quiet_start = usize::MAX;
                 let quiet = &mut self.quiet;
-                if !self.skip_quiets {
+                if !self.skip_quiets && !quiet.is_empty() {
+                    // Resolve rows once, after the previous stage has updated history.
+                    let rows = self
+                        .contexts
+                        .map(|prev| job.shared.continuation_row_or_default(prev));
                     for (score, action) in quiet.iter_mut() {
                         let Play(m) = *action else { unreachable!() };
                         let dest = destination(p, m);
-                        let [a, b, c, d] = self
-                            .contexts
-                            .map(|prev| job.shared.continuation(prev, dest));
+                        let [a, b, c, d] = rows.map(|row| row[dest].load(Relaxed) as i32);
                         let low = if self.ply < 4 && self.depth >= 3 {
                             (self.depth / 3).min(4)
                                 * job.shared.near_root(self.ply, m).load(Relaxed) as i32
@@ -548,23 +579,19 @@ impl Frame {
                             - d
                             - low;
                     }
-                    // Stable insertion for high-history moves only. The old
-                    // picker left the unpromising tail in partition order.
+                    // The first move seeds the sorted prefix regardless of
+                    // score. Keep the unpromising tail in partition order.
                     let mut sorted = 1;
                     for i in 1..quiet.len() {
-                        let item = quiet[i];
-                        if item.0 <= 3000 * self.depth {
-                            quiet[i] = quiet[sorted];
-                            let mut j = sorted;
-                            while j > 0 && quiet[j - 1].0 > item.0 {
-                                quiet[j] = quiet[j - 1];
-                                j -= 1;
-                            }
-                            quiet[j] = item;
+                        if quiet[i].0 <= 3000 * self.depth {
+                            quiet.swap(sorted, i);
                             sorted += 1;
                         }
                     }
-                    let refs = &self.order[..self.index];
+                    quiet[..sorted].sort_by_key(|entry| entry.0);
+                    // Only refutations can also occur in the quiet list.
+                    let early = &self.order[..self.index];
+                    let refs = &early[early.partition_point(|x| x.0 < REFUTATION_PRIORITY)..];
                     for &(_, a) in quiet.iter() {
                         if !self.rejected.contains(&a) && !refs.iter().any(|x| x.1 == a) {
                             self.moves.push(a)
@@ -616,7 +643,7 @@ impl Frame {
                 false
             };
             let dest = destination(p, m);
-            self.context = dest + 1600 * (capture as usize + 2 * self.check as usize);
+            self.context = dest + DESTINATIONS * (capture as usize + 2 * self.check as usize);
             let reduction = job.shared.reduce(self.improving, depth, count);
             let lmr = (depth - 1 - reduction).max(0);
             if depth <= 0 {
@@ -743,7 +770,7 @@ impl Frame {
         {
             return (self.p.turn as usize * 8 + k as usize - 1) * 100 + to.i();
         }
-        self.context % 1600
+        self.context % DESTINATIONS
     }
     fn accept(&mut self, child: &mut Frame, shared: &Shared) {
         let a = self.moves[self.index - 1];
@@ -762,7 +789,7 @@ impl Frame {
                 gain += gain / 4
             }
             for &prev in &self.contexts[..if self.check { 2 } else { 4 }] {
-                shared.reward(prev, self.context % 1600, gain)
+                shared.reward(prev, self.context % DESTINATIONS, gain)
             }
         }
         if score > self.alpha {
@@ -885,7 +912,7 @@ impl Search {
             nodes: 0,
             delta: 19,
             fail_high: 0,
-            counters: vec![None; 1600],
+            counters: vec![None; DESTINATIONS],
         };
         s.begin();
         s

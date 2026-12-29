@@ -223,13 +223,10 @@ The changes use direction-indexed rays with an empty-blocker entry,
 single-word bit scans, precomputed piece-square updates, and reuse of
 computed position keys and king attacks during search. Compact entries
 also let the native static evaluation cache double its slots for 256 KiB
-more per worker. The repetition root remains the largest throughput gap
-(8%). The next live-search target is move picking: `Search::step` still
-accounts for about 36% of samples there, with board legality and move
-generation also prominent.
-Profile quiet ordering and continuation-history reads separately, and
-measure the benefit of deferring quiet move generation. An LLVM PGO trial
-trained on independent match positions regressed overall throughput.
+more per worker. The repetition root had the largest throughput gap (8%):
+`Search::step` accounted for about 36% of samples there, with board legality
+and move generation also prominent. An LLVM PGO trial trained on independent
+match positions regressed overall throughput.
 
 The cold bishop-and-knight table spent 24% of its baseline samples in
 `State::key` alone. Offsetting the already-canonical frontier index when
@@ -250,6 +247,46 @@ perf record -e cycles:u -F 1999 -o royal100-native.data -- \
   taskset -c "$CPU" node bench/compare.mjs "$CPP_NATIVE" engine/royal100 1 speed
 perf report --stdio --sort comm,symbol -i royal100-native.data
 taskset -c "$CPU" node bench/compare.mjs "$CPP_NATIVE" engine/royal100 1 endings
+```
+
+### Quiet-move ordering
+
+A second native pass used `e777610` as the Rust baseline. At fixed depth,
+continuation loads accounted for 1.7% of cycle samples across the four
+throughput roots. On the repetition root, the inner insertion loop for
+quiet moves alone accounted for 3.5%.
+
+The quiet stage now looks up the four continuation rows once, after
+captures and refutations have updated them. It partitions the high-scoring
+prefix and stably sorts it, preserving the previous tie and tail order.
+Only refutations need duplicate checks when appending quiet moves. The
+evaluation also skips royal attack generation for a queen with no nearby
+royals. Two trials that changed the move legality hot path cost more
+cycles overall and were dropped.
+
+Five alternating runs at depth 16 used the ordinary native release builds,
+one search thread pinned to CPU 5 on the Ryzen 7 7700. The geometric mean
+of the four median wall-time speedups was 1.024× (repetition: 1.042×).
+Across all four searches and the driver, median user cycles fell from
+12.75 to 12.53 billion and instructions from 42.49 to 39.66 billion.
+Every iteration matched the baseline's node count, score and PV, as did
+the final moves. Another 30 starting positions from the match journals
+matched through depth 10. The native and both WASM black-box suites passed,
+as did all 2,899 differential replay transitions.
+
+Timed throughput rose 2.0% in geometric mean. The seven one-second samples
+per root after warm-up gave these median thousands of nodes/second:
+
+| Build | Opening | Prefix | Middlegame | Repetition |
+| --- | ---: | ---: | ---: | ---: |
+| Rust at `e777610` | 1175 | 1217 | 1290 | 1573 |
+| Rust with quiet-stage tuning | 1192 | 1239 | 1319 | 1613 |
+
+To repeat the timed comparison, build both versions with `make worker` and
+set `BASE_NATIVE` and `NEW_NATIVE` to their absolute paths:
+
+```sh
+taskset -c "$CPU" node bench/compare.mjs "$BASE_NATIVE" "$NEW_NATIVE" 1 speed
 ```
 
 ### Rules latency

@@ -528,7 +528,7 @@ impl Activity {
                     // The reference also counts a fully occupied royal
                     // path, even when the royal belongs to the queen's side.
                     let royals = s.royal() & (p.of(Prince) | p.of(Princess));
-                    if royals & !s.attacks(Prince, p.all()) != 0
+                    if royals != 0 && royals & !s.attacks(Prince, p.all()) != 0
                         || squares(sliders)
                             .any(|t| (s.between(t) & p.all() & !sliders).is_power_of_two())
                     {
