@@ -61,32 +61,35 @@ link failure with its distributed `std`. Use that target only for single-thread 
 
 ## Implementation sequence
 
+Checked items record completed work on `rust-migration`. See
+[the migration report](rust-results.md) for evidence and remaining release checks.
+
 ### 1. Capture the C++ baseline and prototype WASM
 
-- [ ] Record the pre-port commit, flags, hardware, tool versions and baseline test
+- [x] Record the pre-port commit, flags, hardware, tool versions and baseline test
   results. Build and save optimized C++ native, AVX2 and browser artifacts outside
   the source tree. Capture validated opening, middlegame, tactical, coronation
   and endgame fixtures, including replay prefixes, clocks and cold/warm table
   state. Avoid the legacy default `bench` corpus: rejected FENs can silently
   reuse the previous position.
-- [ ] Develop in `engine-rust/` on a migration branch. Keep the current release
+- [x] Develop in `engine-rust/` on a migration branch. Keep the current release
   build working until the final directory swap. Run the existing black-box tests
   against candidate paths with `ROYAL100_ENGINE` and `ROYAL100_WASM`. For
   clients hardcoded to `engine/royal100`, use an isolated checkout with the
   candidate installed there. Verify the executable before collecting results.
-- [ ] Start with one Cargo package: a shared library, a thin Linux binary and a
+- [x] Start with one Cargo package: a shared library, a thin Linux binary and a
   WASM `cdylib` with a small JS adapter. Prefer safe Rust, standard collections,
   threads and atomics. Use `serde`/`serde_json` for the wire format. Require a
   concrete maintenance benefit, active support, broad use and compatible licensing
   for additional crates, including WASM bindings. Keep JS and JSON out of the
   search loop.
-- [ ] Prototype a long interruptible search on stable `wasm32-unknown-unknown`
+- [x] Prototype a long interruptible search on stable `wasm32-unknown-unknown`
   before settling on the search stack design. Run bounded, resumable work slices
   and yield to the JS event loop between them, including during table construction.
   Use a monotonic host clock. Prove `go infinite` → `isready` → `stop` and
   `ponder` → `ponderhit` work mid-iteration with exactly one final reply.
   A synchronous search can starve the command queue even inside a Web Worker.
-- [ ] Add a repeatable host test covering the thread sequence above. Keep a responsive
+- [x] Add a repeatable host test covering the thread sequence above. Keep a responsive
   command dispatcher and run blocking Rust code on a dedicated worker. Give each
   engine its own shared `WebAssembly.Memory`. Call `_initialize` once on the
   root. Implement `wasi.thread-spawn` by assigning a thread ID and starting a
@@ -94,75 +97,77 @@ link failure with its distributed `std`. Use that target only for single-thread 
   memory; call `wasi_thread_start(id, arg)` in each helper. Supply the imported
   Preview 1 functions, including a monotonic clock. Test failure to start a
   helper, cancellation, joins and teardown without blocking the browser UI.
-- [ ] Exercise the threaded prototype with realistic stacks, pawn caches and
-  shared tables. Measure peak linear memory during pool growth, deep search
+- [x] Exercise the threaded prototype with realistic stacks, pawn caches and
+   shared tables.
+- [ ] Measure peak linear memory during pool growth, deep search
   and cold table construction. Repeat with the ported engine before release.
 
 ### 2. Port positions, moves and adjudication
 
-- [ ] Implement typed squares, colours, pieces, moves and actions; masked `u128`
+- [x] Implement typed squares, colours, pieces, moves and actions; masked `u128`
   bitboards for 100 squares; attack tables, sliders, pins and check evasions.
   Test file boundaries, square colours and occupied prince/princess paths in
   both move generation and reverse attack detection.
-- [ ] Validate and round-trip seven-field FEN, including coronation rights after
+- [x] Validate and round-trip seven-field FEN, including coronation rights after
   castling, `55` for an empty rank and the previous pawn push for en passant.
   Preserve rank `10` in engine commands and `:` in Chessground and save records.
   Cover long pawn advances, multiple en passant targets, promotions and Royal
   960 castling. Keep king-to-rook action tokens distinct from legacy king-to-`c`
   or `h` notation.
-- [ ] Implement make/unmake with owned history, incremental position, pawn and
+- [x] Implement make/unmake with owned history, incremental position, pawn and
   material keys, piece-square scores and reversible state. Check each against
   fresh reconstruction and exact undo. Compare fast legal-move existence with
   full generation. Match all frozen perft counts; perft counts board moves only.
-- [ ] Implement mandatory king capture, prince succession, pending coronation
+- [x] Implement mandatory king capture, prince succession, pending coronation
   and terminal precedence. Restore pending state from `{before,capture}`.
   `accept`/`decline` consume a right and an action while keeping the same side,
   ply, halfmove count and search perspective. Test mate on halfmove 100, bare
   kings and search-only repetition handling. Preserve legacy save recovery.
-- [ ] Differentially replay fixed-seed standard and Royal 960 games through both
+- [x] Differentially replay fixed-seed standard and Royal 960 games through both
   engines. Compare snapshots, legal sets, checkers, records, results and rejected
   actions after every step. Save minimized disagreements as Rust regressions.
 
 ### 3. Implement the protocols and run real clients
 
-- [ ] Share one rules codec between native `--rules` (flushed newline-delimited
+- [x] Share one rules codec between native `--rules` (flushed newline-delimited
   JSON) and UCI/WASM `rules <json>` (`rules: ` replies). Match the initial
   `{"protocol":1,"buildId":"local","ready":true}` worker handshake with the
   appropriate build ID. Preserve IDs, limits, nulls, empty arrays, error codes
   and failing action indexes. Keep diagnostics off worker stdout.
-- [ ] Implement `inspect`, `apply`, `verify` and `replay`, including the initial
+- [x] Implement `inspect`, `apply`, `verify` and `replay`, including the initial
   snapshot and one per action. For UCI, stage a single replay per instance;
   only `install` with the matching `verified` ID consumes it and changes the
   search root and history. Test replacement, failed replay and stale IDs.
-- [ ] Port the UCI command loop, options, transactional `position`, `fen`,
+- [x] Port the UCI command loop, options, transactional `position`, `fen`,
   `checkers`, `valid_moves`, `go perft`, diagnostics and shutdown. Run rules
-  and perft suites, native browser fixtures and Go worker integration before
-  depending on search quality.
+   and perft suites and native browser fixtures.
+- [ ] Run Go worker integration before accepting the replacement.
 
 ### 4. Port evaluation, search and endgame tables
 
-- [ ] Start with deterministic single-thread search. Port piece-square and pawn
-  evaluation, activity, specialized endings and halfmove scaling. Compare static
-  scores on known positions. Preserve integer rounding and explicit wrapping
+- [x] Start with deterministic single-thread search. Port piece-square and pawn
+   evaluation, activity, specialized endings and halfmove scaling.
+- [ ] Compare static scores on known positions. Preserve integer rounding and explicit wrapping
   where required. Keep pawn-cache entries dependent only on pawn locations.
-- [ ] Port iterative deepening, move ordering, history, static exchange evaluation,
+- [x] Port iterative deepening, move ordering, history, static exchange evaluation,
   pruning, reductions, quiescence and principal variations (PVs). Preserve legal
   quiet evasions, same-ply choices, mate distances and search history resets.
   Translate `tests/pv.cpp` into a Rust capacity/boundary test. Defer retuning
   and new algorithms; this fork has no active search transposition table.
-- [ ] Reproduce the exact three-piece, pawn, paired-minor and rook-versus-knight
+- [x] Reproduce the exact three-piece, pawn, paired-minor and rook-versus-knight
   tables, trade probes and eligibility rules. Distinguish mate from a winning
   clock reset. Budget construction, resume interrupted builds and expose only
   completed tables to search. Check both colours against legal successors.
-- [ ] Support depth (including zero), nodes, mate, clocks, increments, movetime,
+- [x] Support depth (including zero), nodes, mate, clocks, increments, movetime,
   `searchmoves`, MultiPV, ponder and infinite search. Preserve replayable PVs,
   `bestmove`, `bestchoice … reply …`, terminal scores, `info string completed`
   counters and the tablebase-draw marker used by self-play.
-- [ ] Share parallel search between Linux and threaded WASM. Use per-thread
+- [x] Share parallel search between Linux and threaded WASM. Use per-thread
   roots, stacks and pawn caches, shared atomic histories and cancellation,
   and safe idle resizing and shutdown.
   Keep input responsive. Preserve main-thread selection for fixed depth and
-  helper selection for eligible timed searches. Stress repeated start/stop,
+   helper selection for eligible timed searches.
+- [ ] Stress repeated start/stop,
   immediate cancellation, thread changes, memory use and deep search.
 - [ ] Bound the threaded WASM pool by its 2 GiB linear-memory limit. Advertise
   and enforce a `Threads` maximum that satisfies
@@ -181,7 +186,7 @@ link failure with its distributed `std`. Use that target only for single-thread 
   Remove stale generated artifacts and check public symlinks. Carry forward
   Stockfish attribution and GPL-3.0-or-later notices. Update README, component
   instructions, engine notes, build examples and ignore rules.
-- [ ] Keep the browser `Royal100()` factory and Node `require()` loader, ordered
+- [x] Keep the browser `Royal100()` factory and Node `require()` loader, ordered
   messages, listener removal, independent instances and termination. Update
   `chess-ui/public/engine/offline.js`, `src/royal100.d.ts`, `src/game/engine.ts`
   and `src/utils/wasm.ts` in the UI. Gate offline play on WASM and Worker support;
@@ -191,14 +196,16 @@ link failure with its distributed `std`. Use that target only for single-thread 
   startup. Terminate the failed instance before retrying. Keep online pages free of
   engine downloads. Preserve offline human/computer play, saved games, clocks,
   undo, promotion, coronation, timeout recovery and worker replacement.
-- [ ] Advertise and enforce one search thread in single-thread WASM, safely
+- [x] Advertise and enforce one search thread in single-thread WASM, safely
   handling larger legacy requests. Make browser and Node tests assert the
   actual build's capabilities. Exercise startup ordering and cancellation in
   both modes, real pool resizing in threaded mode, and offline play without
-  `SharedArrayBuffer`. Simulate 128 logical CPUs, requests just above the cap,
+   `SharedArrayBuffer`.
+- [ ] Simulate 128 logical CPUs, requests just above the cap,
   and allocation and helper failures at startup and during idle growth. Check
   the actual thread count, worker cleanup and a subsequent legal search.
-  Keep fixed-depth games single-threaded. Verify
+   Keep fixed-depth games single-threaded.
+- [ ] Verify
   `chess-ui/scripts/self-play.mjs`, its engine override and loop detection.
 - [ ] Verify Go's default worker path, pool startup, timeouts, replacement,
   mismatch rejection and recovery of stored games, including pending decisions.
@@ -213,6 +220,12 @@ link failure with its distributed `std`. Use that target only for single-thread 
   and rollback. Run CI verification before publishing.
 
 ## Acceptance
+
+- [x] Implement the paired match runner and test the split-turn clock boundaries.
+- [ ] Run the clean checkout and packaged release checks below.
+- [ ] Measure interleaved throughput, rules latency and endgames.
+- [ ] Run the agreed strength trials and evaluate the confidence intervals.
+- [ ] Verify the static package on `chess` with `--check`.
 
 ### Correctness and release checks
 
