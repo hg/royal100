@@ -1,7 +1,7 @@
 use crate::{
     board::*,
     endgame::{MATE, Store, Table},
-    eval::PawnCache,
+    eval::Evaluator,
     geometry::*,
     rules::{Codec, Game},
     search::*,
@@ -28,7 +28,7 @@ struct Helper {
 }
 impl Helper {
     fn spawn(id: usize) -> Result<Self, ()> {
-        let mut cache = PawnCache::new()?;
+        let mut cache = Evaluator::new()?;
         let (send, rx) = mpsc::channel::<Box<Job>>();
         let (tx, result) = mpsc::channel();
         let handle = thread::Builder::new()
@@ -211,7 +211,9 @@ pub struct Engine {
     options: Options,
     helpers: Vec<Helper>,
     store: Store,
-    cache: PawnCache,
+    cache: Evaluator,
+    #[cfg(target_os = "wasi")]
+    continuations: Arc<Continuations>,
     run: Option<Run>,
 }
 impl Engine {
@@ -222,7 +224,9 @@ impl Engine {
             options: Options::default(),
             helpers: vec![],
             store: Store::default(),
-            cache: PawnCache::new().ok()?,
+            cache: Evaluator::new().ok()?,
+            #[cfg(target_os = "wasi")]
+            continuations: Continuations::new()?,
             run: None,
         })
     }
@@ -412,7 +416,12 @@ impl Engine {
                 if finished {
                     out(best.info(1, 0, 0))
                 }
-                let shared = Arc::new(Shared::new(limits.nodes, self.threads()));
+                let shared = Arc::new(Shared::new(
+                    limits.nodes,
+                    self.threads(),
+                    #[cfg(target_os = "wasi")]
+                    self.continuations.clone(),
+                ));
                 let mut tasks = Table::needed(p);
                 tasks.reverse();
                 self.run = Some(Run {

@@ -47,21 +47,21 @@ Run `ROYAL100_WASM_MODE=threaded node bench/memory.mjs` and repeat with
 
 | Module | Initial | After 70 immediate stops and resizes | Depth 10 | Cold BN after R | All nine tables, shrink and regrow |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Single | 5.75 | 5.88 | 6.63 | 56.75 | 158.69 |
-| Threaded | 8.56 | 106.31 | 108.19 | 152.44 | 256.44 |
+| Single | 6.81 | 11.44 | 11.44 | 58.31 | 160.25 |
+| Threaded (before continuation preallocation) | 9.50 | 121.31 | 122.94 | 167.44 | 271.44 |
 
 The 2,048 MiB maximum budgets 896 MiB shared, 16 × 24 MiB per search
 thread (including the main thread) and 768 MiB for allocator fragmentation,
 transient copies and growth. Shared storage includes 151,700,000 bytes for
 cells, up to 18 × 32 MiB for paused frontier queues, one queue reallocation,
 under 21 MiB of atomic histories and space for the host, replay and parser.
-Each additional idle helper measured 6.5 MiB (4.5 MiB cache and 2 MiB
+Each additional idle helper measured 7.44 MiB (5.44 MiB caches and 2 MiB
 stack); the balance covers search frames, move lists, root copies and PVs.
 Resizes retain existing helpers and allocate only the difference. The
 numbers measure WASM pages, excluding the JS VM and OS worker overhead.
 
 Chromium passed `browser/wasm.spec.mjs`, including 128 simulated logical
-CPUs, a failed third helper and a real allocation failure with a 24 MiB
+CPUs, a failed third helper and a real allocation failure with a 47 MiB
 memory ceiling. Both failures cleaned up partial pools, fell back at startup
 and left an existing two-thread pool able to search after failed growth.
 
@@ -120,7 +120,9 @@ node bench/compare.mjs "$CPP/avx2/royal100" engine/rules
 for mode in single threaded; do
   threads=1
   if [ "$mode" = threaded ]; then threads=2; fi
-  ROYAL100_WASM_MODE="$mode" node bench/compare.mjs "$CPP/royal100.js" engine/royal100.js "$threads" rules
+  for check in rules endings; do
+    ROYAL100_WASM_MODE="$mode" node bench/compare.mjs "$CPP/royal100.js" engine/royal100.js "$threads" "$check"
+  done
   ROYAL100_WASM_MODE="$mode" BENCH=1 ROYAL100_REFERENCE_WASM="$CPP" \
     pnpm --dir chess-ui exec playwright test browser/benchmark.spec.mjs
 done
@@ -131,3 +133,116 @@ leaves five pieces, so it is excluded. Each run alternates engine order,
 discards the first round and uses the fourth sorted sample of seven. Rules
 requests use seed 424242, one outstanding request and the 950th sorted
 round trip of 1,000 after 100 warm-ups, checking every response.
+
+### Linux measurements
+
+After specializing activity, native throughput reached 82.9% and AVX2
+74.1%. Reusing untapered static evaluation scores in the per-thread evaluator
+improved both. Each lookup checks the full position key and applies the
+current halfmove scaling afterwards. Search results and bounds are never
+stored. All four depth-11 searches matched the earlier Rust build's node
+counts, scores and PVs. Results below use this updated evaluator.
+
+One search thread per engine. Each target ran on its own pinned physical
+core. Entries are C++ / Rust; throughput is in thousands of nodes/second.
+
+| Target | Opening | Prefix | Middlegame | Repetition | Geometric mean Rust/C++ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native | 1140 / 1070 | 1150 / 1090 | 1174 / 1154 | 1667 / 1350 | 91.7% |
+| AVX2 | 1122 / 959 | 1127 / 986 | 1150 / 1047 | 1623 / 1258 | 85.2% |
+
+Median completed depths in that order: C++ 16,15,14,17 for both targets;
+Rust native 17,15,16,17 and AVX2 17,14,15,17. All counters reported
+1,000 ms; maximum host round trips were 1,001.56 / 1,000.20 ms native and
+1,001.43 / 1,000.18 ms AVX2. Depth-8 wall times (ms) were
+5.22,17.82,7.78,8.72 / 2.81,8.06,4.93,12.28 native and
+5.59,19.99,7.98,9.14 / 3.24,9.32,5.66,13.38 AVX2. The repetition
+root remains the largest gap and yields different depth-8 moves.
+Both perft 4 totals were 1,590,379; native took 19.49 / 9.47 ms,
+AVX2 19.52 / 9.95 ms.
+
+| Ending | Target | Cold ms | Median of seven warm probes, ms | Three 10 ms interruptions plus finish, ms |
+| --- | --- | ---: | ---: | ---: |
+| R, mate −18 | Native | 24.35 / 19.60 | 0.980 / 0.033 | 43.88 / 34.91 |
+| R, mate −18 | AVX2 | 27.20 / 20.43 | 0.989 / 0.032 | 44.40 / 35.58 |
+| BN, mate 32 | Native | 1832 / 2730 | 0.971 / 0.029 | 2147 / 3187 |
+| BN, mate 32 | AVX2 | 1892 / 2806 | 0.995 / 0.029 | 2179 / 3177 |
+
+The cold bishop-and-knight table remains slower despite faster symmetry
+indexing. The verified answers match. These are individual cold samples,
+including host scheduling, and should be repeated before tuning further.
+
+### Rules latency
+
+Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.
+
+| Target and transport | Startup | inspect | apply |
+| --- | ---: | ---: | ---: |
+| Native JSON worker | 15.67 / 4.10 | 37.06 / 26.91 | 43.74 / 29.41 |
+| Native UCI | 18.03 / 2.33 | 33.43 / 29.31 | 45.37 / 33.07 |
+| AVX2 JSON worker | 14.17 / 4.27 | 36.64 / 26.62 | 40.50 / 27.96 |
+| AVX2 UCI | 15.42 / 2.81 | 36.61 / 30.61 | 41.94 / 31.69 |
+| Node WASM, one thread | 43.40 / 13.50 | 1095.53 / 158.77 | 1088.46 / 57.17 |
+| Node WASM, two threads | 53.57 / 23.85 | 1121.76 / 172.13 | 1085.05 / 41.43 |
+
+All ratios are below 1.25. The old WASM loader schedules timer callbacks
+per message, so the WASM comparison includes a substantial transport cost.
+
+### Browser throughput
+
+Headless Chromium 159, two pinned physical cores, same roots and order
+as Linux. The reference loader and module were served from an isolated
+Playwright route with COEP enabled. Each engine used a separate page;
+only one searched at a time. C++ / Rust in thousands of nodes/second:
+
+| Module | Opening | Prefix | Middlegame | Repetition | Geometric mean Rust/C++ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Single | 824 / 698 | 822 / 742 | 847 / 797 | 1190 / 900 | 85.9% |
+| Two threads | 1591 / 1413 | 1655 / 1419 | 1676 / 1523 | 2403 / 1800 | 84.8% |
+
+Single-thread median depths were 16,15,14,16 / 16,14,15,17. Startup
+took 54.99 / 19.41 ms, and maximum wall time was 1,003.44 / 1,000.20 ms.
+At two threads the depths were 16,15,14,17 / 16,14,14,16; startup
+was 87.37 / 28.27 ms and maximum wall time 1,001.98 / 1,000.35 ms.
+
+Node WASM verified the same two mates and 1,590,379 perft nodes. Times
+in ms, C++ / Rust:
+
+| Mode | Perft 4 | Cold R | Warm R | Resumed R | Cold BN | Warm BN | Resumed BN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Single | 35 / 18 | 47 / 61 | 2.14 / 0.07 | 67 / 89 | 3430 / 4657 | 2.14 / 0.06 | 2783 / 4676 |
+| Two threads | 37 / 16 | 44 / 53 | 2.16 / 0.06 | 58 / 76 | 3445 / 4639 | 2.11 / 0.09 | 2837 / 4669 |
+
+Depth-8 wall times in ms: single 58.50,35.38,16.38,18.42 /
+50.68,12.73,7.31,19.89; two threads 50.18,20.50,20.22,15.69 /
+38.06,11.09,15.82,5.53. The first opening includes VM warm-up.
+
+### Playing strength
+
+Pilot only, seed 100960, 250 ms per turn and 25 ms grace. Two opening
+pairs per configuration (one standard prefix, one Royal 960), fresh
+processes for each game, colours reversed. The two runs were pinned to
+disjoint physical cores. Stats in the last three columns are C++ / Rust.
+
+| Threads | Rust W/D/L | Score | Pair bootstrap 95% CI | Search seconds | Turns over 250 ms / total | Forfeits |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3/0/1 | 75% | 50–100% | 42.46 / 42.74 | 169 of 175 / 37 of 176 | 0 / 0 |
+| 2 | 3/0/1 | 75% | 50–100% | 69.76 / 69.38 | 278 of 283 / 48 of 284 | 0 / 0 |
+
+Two pairs cannot establish the proposed strength floor. Keep the pilot
+separate from the 400-pair trials. For a full run, set `LOG` to a persistent
+directory and run each configuration with an idle CPU allocation:
+
+```sh
+for threads in 1 2; do
+  node bench/match.mjs "$CPP/royal100" engine/royal100 400 "$threads" 100960 \
+    "$LOG/match-$threads.jsonl" > "$LOG/summary-$threads.log"
+done
+```
+
+Repeating a command resumes from completed games. Journals include engine
+SHA-256 checksums, complete action lists, clocks, results and the opening
+for each colour. The runner verifies both engines after each action, uses
+the UI's irreversible-move checkpoints to stay within the protocol limit,
+and reports statistics for completed pairs only. An interrupted game is
+replayed from its opening; a mismatched configuration or journal fails.

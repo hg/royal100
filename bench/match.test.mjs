@@ -1,6 +1,24 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {turn} from "./match.mjs";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {turn,journal} from "./match.mjs";
+
+test("a match resumes between colours and rejects changed binaries or openings",async t=>{
+  const dir=mkdtempSync(join(tmpdir(),"royal-match-"));
+  t.after(()=>rmSync(dir,{recursive:true}));
+  const path=join(dir,"games.jsonl");
+  const config={sha256:["a","b"]};
+  const saved={fen:"start",opening:["a2a3"],white:0,score:1};
+  await journal(path,config)(saved.fen,saved.opening,0,async()=>saved);
+  assert.throws(()=>journal(path,{sha256:["a","c"]}));
+  await assert.rejects(journal(path,config)("other",[],0,assert.fail));
+  const resume=journal(path,config);
+  assert.deepEqual(await resume(saved.fen,saved.opening,0,assert.fail),saved);
+  const other={...saved,white:1};
+  assert.deepEqual(await resume(saved.fen,saved.opening,1,async()=>other),other);
+});
 
 test("the clock includes one grace period across both coronation searches",async()=>{
   for(const [first,second,ms,timeout] of [[134.25,140.75,115,false],[134.25,140.76,115,true],[249.1,0,null,false],[275,0,null,false],[275.01,0,null,true]]){

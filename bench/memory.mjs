@@ -20,12 +20,16 @@ async function resize(n) {
   await report(`pool ${count}`);
 }
 try {
-  for (const n of [1,4,1,3,128,1,cap+1]) {
-    await resize(n);
-    for (let i=0;i<10;i++) {
-      const lines = await engine.command("go infinite\nisready\nstop\nisready", /^bestmove /);
-      assert.ok(lines.includes("readyok"));
-      assert.deepEqual(await engine.command("", /^readyok/), ["readyok"]);
+  const cycles=Number(process.env.STRESS_CYCLES || 0);
+  assert.ok(Number.isSafeInteger(cycles) && cycles>=0);
+  for(let cycle=0;cycle<=cycles;cycle++) {
+    for (const n of cycle ? [1,cap] : [1,4,1,3,128,1,cap+1]) {
+      await resize(n);
+      for (let i=0;i<(cycle?20:10);i++) {
+        const lines = await engine.command("go infinite\nisready\nstop\nisready", /^bestmove /);
+        assert.ok(lines.includes("readyok"));
+        assert.deepEqual(await engine.command("", /^readyok/), ["readyok"]);
+      }
     }
   }
   const deep = await engine.command("go depth 10", /^bestmove /,120000);

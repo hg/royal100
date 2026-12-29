@@ -27,7 +27,10 @@ const Royal100 = (() => {
       function fail(error) {
         if (!live) return;
         clearTimeout(timeout);
-        if (ready) for (const listener of listeners) listener("error worker");
+        if (ready) {
+          console.error("Royal100 worker failed:", error);
+          for (const listener of listeners) listener("error worker");
+        }
         Promise.resolve(stop()).then(() => reject(error));
       }
       on(worker, "error", fail);

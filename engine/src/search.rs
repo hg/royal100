@@ -3,7 +3,7 @@
 use crate::{
     board::*,
     endgame::{MATE, Tables},
-    eval::PawnCache,
+    eval::Evaluator,
     geometry::*,
     rules::Game,
 };
@@ -38,23 +38,53 @@ fn pv_boundary() {
     assert_eq!(a, vec![Accept]);
 }
 
+const ROWS: usize = 6400;
+// Concurrent WASI calloc/memory.fill can trap when another worker grows
+// shared memory. Allocate before spawning and initialize used rows per go.
+// Other targets can keep their smaller, lazy per-search allocation.
+#[cfg(target_os = "wasi")]
+pub struct Continuations(Vec<[AtomicI16; 1600]>);
+#[cfg(target_os = "wasi")]
+impl Continuations {
+    pub fn new() -> Option<Arc<Self>> {
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(ROWS).ok()?;
+        rows.resize_with(ROWS, || [const { AtomicI16::new(0) }; 1600]);
+        Some(Arc::new(Self(rows)))
+    }
+}
+
 pub struct Shared {
     pub stop: AtomicBool,
     pub nodes: AtomicU64,
     pub limit: u64,
     history: Vec<AtomicI16>,
+    #[cfg(target_os = "wasi")]
+    continuations: Arc<Continuations>,
+    #[cfg(target_os = "wasi")]
+    initialized: Vec<OnceLock<()>>,
+    #[cfg(not(target_os = "wasi"))]
     continuations: Vec<OnceLock<Box<[AtomicI16]>>>,
     captures: Vec<AtomicI16>,
     reductions: [i32; 512],
 }
 impl Shared {
-    pub fn new(limit: u64, threads: usize) -> Self {
+    pub fn new(
+        limit: u64,
+        threads: usize,
+        #[cfg(target_os = "wasi")] continuations: Arc<Continuations>,
+    ) -> Self {
         Self {
             stop: false.into(),
             nodes: 0.into(),
             limit,
             history: (0..63_000).map(|_| 0.into()).collect(),
-            continuations: (0..6400).map(|_| OnceLock::new()).collect(),
+            #[cfg(target_os = "wasi")]
+            continuations,
+            #[cfg(target_os = "wasi")]
+            initialized: (0..ROWS).map(|_| OnceLock::new()).collect(),
+            #[cfg(not(target_os = "wasi"))]
+            continuations: (0..ROWS).map(|_| OnceLock::new()).collect(),
             captures: (0..1600 * 9).map(|_| 0.into()).collect(),
             reductions: std::array::from_fn(|i| {
                 ((24.8 + (threads as f64).ln()) * (i.max(1) as f64).ln()) as i32
@@ -77,15 +107,31 @@ impl Shared {
         if prev == usize::MAX {
             return -1;
         }
-        self.continuations[prev]
+        #[cfg(not(target_os = "wasi"))]
+        return self.continuations[prev]
             .get()
-            .map_or(0, |row| row[next].load(Relaxed) as i32)
+            .map_or(0, |row| row[next].load(Relaxed) as i32);
+        #[cfg(target_os = "wasi")]
+        self.initialized[prev]
+            .get()
+            .map_or(0, |_| self.continuations.0[prev][next].load(Relaxed) as i32)
     }
     fn reward(&self, prev: usize, next: usize, delta: i32) {
         if prev == usize::MAX {
             return;
         }
+        #[cfg(not(target_os = "wasi"))]
         let row = self.continuations[prev].get_or_init(|| (0..1600).map(|_| 0.into()).collect());
+        #[cfg(target_os = "wasi")]
+        let row = {
+            let row = &self.continuations.0[prev];
+            self.initialized[prev].get_or_init(|| {
+                for entry in row {
+                    entry.store(0, Relaxed);
+                }
+            });
+            row
+        };
         update(&row[next], delta, 29952);
     }
     fn reduce(&self, improving: bool, depth: i32, count: usize) -> i32 {
@@ -276,7 +322,7 @@ impl Frame {
         &mut self,
         ancestors: &[Frame],
         job: &Job,
-        cache: &mut PawnCache,
+        cache: &mut Evaluator,
         killers: &[Option<Move>; 2],
         nodes: u64,
     ) {
@@ -903,7 +949,7 @@ impl Search {
         true
     }
     // Return after a bounded batch or a complete MultiPV iteration.
-    pub fn step(&mut self, cache: &mut PawnCache) -> bool {
+    pub fn step(&mut self, cache: &mut Evaluator) -> bool {
         let old = self.nodes;
         let shared = &self.job.shared;
         let count = shared

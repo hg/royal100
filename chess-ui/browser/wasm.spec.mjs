@@ -29,7 +29,7 @@ for(const failure of ["helper", "allocation"]) test(`${failure} failure falls ba
     // Give the real WASI allocator room for three threads but not four.
     await page.route("**/royal100.worker.js",async route=>{
       const response=await route.fetch();
-      const body=(await response.text()).replace("maximum:32768","maximum:384");
+      const body=(await response.text()).replace("maximum:32768","maximum:752");
       await route.fulfill({response,body});
     });
   }

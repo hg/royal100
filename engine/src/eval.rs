@@ -1,4 +1,4 @@
-//! Classical evaluation. Only pawn-dependent terms go into PawnCache.
+//! Classical evaluation. Only pawn-dependent terms use the pawn key alone.
 use crate::{board::Position, geometry::*, psqt::MOBILITY};
 
 #[derive(Default, Clone, Copy)]
@@ -53,6 +53,29 @@ fn doubled(c: Colour, b: Bits) -> Bits {
 const CENTER: Bits = FILE_A * 0b0001111000;
 // Repeat two ranks of alternating square colours five times.
 const EVEN: Bits = (ALL / ((1 << 20) - 1)) * 0b1010101010_0101010101;
+
+#[test]
+fn cached_scores_respect_position_and_clock() {
+    let mut warm = Evaluator::new().unwrap();
+    let mut p = Position::parse(crate::board::START).unwrap();
+    let score = warm.evaluate(&p);
+    assert_ne!(score, 0);
+    p.half = 50;
+    assert_eq!(warm.evaluate(&p), score / 2);
+    p.half = 0;
+    for turn in [Black, White] {
+        p.turn = turn;
+        p.castle[turn as usize] = [None; 2];
+        assert_eq!(warm.evaluate(&p), Evaluator::new().unwrap().evaluate(&p));
+    }
+
+    // Changing only the king square must also invalidate cached shelter.
+    for king in ["K9", "4K5", "9K"] {
+        let fen = format!("9k/1pp7/55/55/55/55/55/55/4PPP3/{king} w - - - 0 1");
+        let p = Position::parse(&fen).unwrap();
+        assert_eq!(warm.evaluate(&p), Evaluator::new().unwrap().evaluate(&p));
+    }
+}
 
 #[derive(Default, Clone, Copy)]
 struct Pawns {
@@ -138,13 +161,16 @@ struct Shelter {
     castle: [Option<Sq>; 2],
     score: Score,
 }
-pub struct PawnCache {
+pub struct Evaluator {
     pawns: Vec<(u64, [Pawns; 2])>,
     // Shelter needs additional keys and must never be reused solely on
     // the basis of the pawn hash.
     shelters: Vec<[Shelter; 2]>,
+    // Static evaluation is a pure function of the position and clock.
+    // Cache the untapered value only; no search scores, moves or bounds.
+    scores: Vec<Option<(u64, i32)>>,
 }
-impl PawnCache {
+impl Evaluator {
     pub fn new() -> Result<Self, ()> {
         let mut data = Vec::new();
         data.try_reserve_exact(32768).map_err(|_| ())?;
@@ -152,9 +178,13 @@ impl PawnCache {
         let mut shelters = Vec::new();
         shelters.try_reserve_exact(4096).map_err(|_| ())?;
         shelters.resize(4096, Default::default());
+        let mut scores = Vec::new();
+        scores.try_reserve_exact(32768).map_err(|_| ())?;
+        scores.resize(32768, None);
         Ok(Self {
             pawns: data,
             shelters,
+            scores,
         })
     }
     fn probe(&mut self, p: &Position) -> [Pawns; 2] {
@@ -165,10 +195,20 @@ impl PawnCache {
         entry.1
     }
     pub fn evaluate(&mut self, p: &Position) -> i32 {
-        let value = if let Some(v) = special(p) {
-            v * p.turn.sign()
+        let key = p.key();
+        let slot = key as usize & (self.scores.len() - 1);
+        let value = if let Some((stored, score)) = self.scores[slot]
+            && stored == key
+        {
+            score
         } else {
-            self.classical(p)
+            let score = if let Some(v) = special(p) {
+                v * p.turn.sign()
+            } else {
+                self.classical(p)
+            };
+            self.scores[slot] = Some((key, score));
+            score
         };
         value.clamp(-31000, 31000) * (100 - p.half as i32).max(0) / 100
     }

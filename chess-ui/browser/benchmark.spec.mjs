@@ -5,10 +5,15 @@ import {throughput} from "../../bench/positions.mjs";
 async function start(page,mode,threads,reference) {
   if(reference) {
     for(const name of ["royal100.js","royal100.wasm"]) {
-      await page.route(`**/baseline/${name}`,route=>route.fulfill({path:resolve(reference,name)}));
+      await page.route(`**/baseline/${name}`,route=>route.fulfill({
+        path:resolve(reference,name),
+        headers:{"Cross-Origin-Embedder-Policy":"require-corp"},
+      }));
     }
   }
   await page.goto("/?play=offline");
+  page.on("pageerror",error=>console.error(error));
+  page.on("requestfailed",r=>console.error(r.url(),r.failure()));
   await page.addScriptTag({url:reference?"/baseline/royal100.js":"/engine/royal100.js"});
   const info=await page.evaluate(async({mode,threads,legacy})=>{
     const begin=performance.now();

@@ -225,7 +225,9 @@ Checked items record completed work on `rust-migration`. See
 - [x] Run the clean checkout and packaged release checks below.
 - [x] Freeze the four live throughput positions and add interleaved Linux,
   Node and Chromium comparisons. Keep the five-piece coronation as a replay fixture.
-- [ ] Measure interleaved throughput, rules latency and endgames.
+- [x] Measure interleaved throughput, rules latency and endgames.
+- [x] Add restartable journals for long matches and smoke-test both thread
+  configurations with standard and Royal 960 openings.
 - [ ] Run the agreed strength trials and evaluate the confidence intervals.
 - [x] Verify the static package on `chess` with `--check`.
 

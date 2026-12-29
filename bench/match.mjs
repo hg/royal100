@@ -1,5 +1,7 @@
-// node bench/match.mjs /absolute/reference /absolute/candidate [pairs] [threads] [seed]
+// node bench/match.mjs /absolute/reference /absolute/candidate [pairs] [threads] [seed] [journal]
 import assert from "node:assert/strict";
+import {appendFileSync,existsSync,readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {connect,normalized,random,side960} from "./engine.mjs";
 import {start} from "./positions.mjs";
 
@@ -56,14 +58,23 @@ function summary(pairs,seed) {
   return {wins:games.filter(x=>x===1).length,draws:games.filter(x=>x===.5).length,
     losses:games.filter(x=>x===0).length,score,ci95:[samples[249],samples[9749]]};
 }
-async function game(paths,threads,fen,opening,white,stats) {
+async function game(paths,threads,fen,opening,white) {
   const players=[],actions=[...opening],times=[];
   try {
     for(const path of paths)players.push(await connect(path,threads));
+    let checkpoint=fen,offset=0;
     const replay=async()=>{
-      const [a,b]=await Promise.all(players.map(p=>p.install(fen,actions)));
+      const [a,b]=await Promise.all(players.map(p=>p.install(checkpoint,actions.slice(offset))));
       assert.deepEqual(a.map(normalized),b.map(normalized));
-      return a.at(-1);
+      const last=a.at(-1);
+      // As in the UI, retain the position BEFORE the last irreversible
+      // move, so a pending capture can still be reconstructed. This keeps
+      // even very long games inside the 512-action replay limit.
+      if(a.length>1 && !last.halfMoves && !["accept","decline"].includes(actions.at(-1))) {
+        checkpoint=a.at(-2).fen;
+        offset=actions.length-1;
+      }
+      return last;
     };
     let state=await replay();
     let score;
@@ -78,29 +89,55 @@ async function game(paths,threads,fen,opening,white,stats) {
         return replay();
       });
       times.push([index,result.elapsed]);
-      const record=stats[index];
-      record.ms+=result.elapsed;
-      record.turns++;
-      if(result.elapsed>250)record.overruns++;
-      if(result.timeout){record.forfeits++;score=1-index;break}
+      if(result.timeout){score=1-index;break}
       state=result.state;
     }
-    console.log(JSON.stringify({fen,opening,white,actions,times,result:state.result??"time",score}));
-    return score;
+    return {fen,opening,white,actions,times,result:state.result??"time",score};
   }catch(error){
     console.error(JSON.stringify({fen,actions,times,white}));
     throw error;
   }finally{for(const p of players)await p.close()}
 }
 
+// Append only completed games. On restart, regenerate every opening to
+// preserve RNG state and verify the journal belongs to this exact run.
+export function journal(path,config) {
+  const write=value=>appendFileSync(path,JSON.stringify(value)+"\n");
+  let previous=[];
+  if(path && existsSync(path)) {
+    const text=readFileSync(path,"utf8");
+    assert.ok(text.endsWith("\n"),"Incomplete match journal");
+    const [header,...games]=text.trimEnd().split("\n").map(line=>JSON.parse(line));
+    assert.deepEqual(header,config,"Different engines or match configuration");
+    previous=games;
+  } else if(path)write(config);
+  let cursor=0;
+  return async(fen,opening,white,play)=>{
+    const saved=previous[cursor++];
+    if(saved){
+      assert.deepEqual([saved.fen,saved.opening,saved.white],[fen,opening,white]);
+      return saved;
+    }
+    const result=await play();
+    if(path)write(result);
+    return result;
+  };
+}
+
 if(import.meta.main){
-  const [a,b,count="400",threadCount="1",seedText="100960"]=process.argv.slice(2);
+  const [a,b,count="400",threadCount="1",seedText="100960",file]=process.argv.slice(2);
   const threads=Number(threadCount),seed=Number(seedText);
   assert.ok(a&&b&&Number.isSafeInteger(+count)&&+count>0&&Number.isSafeInteger(threads)&&threads>0);
   const rng=random(seed);
   const pairs=[];
   const stats=[0,1].map(()=>({turns:0,overruns:0,forfeits:0,ms:0}));
-  console.log(JSON.stringify({a,b,seed,threads,count,cache:"fresh per game"}));
+  const config={a,b,seed,threads,count,cache:"fresh per game",movetime:250,grace:25};
+  if(file) {
+    assert.ok(![a,b].some(path=>path.endsWith(".js")),"Journals require native binaries");
+    config.sha256=[a,b].map(path=>createHash("sha256").update(readFileSync(path)).digest("hex"));
+  }
+  const record=journal(file,config);
+  console.log(JSON.stringify(config));
   for(let i=0;i<Number(count);i++){
     const fen=i%2?`${side960(rng)}/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/${side960(rng).toUpperCase()} w KQkq Ss - 0 1`:start;
     const opening=[];
@@ -114,7 +151,17 @@ if(import.meta.main){
       }finally{await generator.close()}
     }
     const pair=[];
-    for(const white of [0,1])pair.push(await game([a,b],threads,fen,opening,white,stats));
+    for(const white of [0,1]){
+      const result=await record(fen,opening,white,()=>game([a,b],threads,fen,opening,white));
+      console.log(JSON.stringify(result));
+      for(const [index,elapsed] of result.times){
+        stats[index].ms+=elapsed;
+        stats[index].turns++;
+        if(elapsed>250)stats[index].overruns++;
+      }
+      if(result.result==="time")stats[result.times.at(-1)[0]].forfeits++;
+      pair.push(result.score);
+    }
     pairs.push(pair);
     console.log(JSON.stringify({pairs:pairs.length,...summary(pairs,seed),stats}));
   }
