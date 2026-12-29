@@ -75,3 +75,25 @@ The Go timeout test stopped a real worker, checked the deadline and exercised
 both the surviving worker and its replacement. Native self-play at depth 2
 completed one game through the default path (182 plies) and one through
 `--engine engine/rules` (111 plies). The UI loop-detector tests passed.
+
+### Release rehearsal, 2026-12-29
+
+Full-history sparse checkout at `1fa96f5`, excluding `/engine-cpp/`, no
+previous binaries. `pnpm --dir chess-ui install --frozen-lockfile` then
+`CHROMIUM=/usr/bin/chromium bash deploy/verify.sh` passed. `CARGO_HOME` was
+an isolated directory sharing the registry cache to avoid local rustup
+shims shadowing Arch's installed rustfmt and Clippy.
+
+* Formatting, Clippy, debug and release: five unit tests, two integration
+  tests and one doctest per profile. Two match clock tests passed.
+* Native and packaged AVX2: 51 passed each, three WASM-only skips each.
+  Both native client fixtures and all Go packages passed.
+* Node single and threaded: 54 passed each. UI: 88 passed and production
+  build succeeded. Chromium: 22 passed per mode; the benchmark and
+  packaged rehearsal have separate opt-in invocations.
+* Packaged Caddy upgrade: passed, including saved C++ snapshots, pending
+  coronation, promotion, restart, mismatched worker refusal and offline play.
+* `./deploy/chess.sh --check` verified static linkage, uploaded and verified
+  checksums and obtained schema 1, zero replacements and the expected tree
+  ID `c7cf139897522a6f8cba3c77c34ff651448998c1` from `chess` on port 18081.
+  Temporary staging was removed; no production files were published.

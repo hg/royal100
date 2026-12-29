@@ -207,7 +207,7 @@ Checked items record completed work on `rust-migration`. See
    Keep fixed-depth games single-threaded.
 - [x] Verify
   `chess-ui/scripts/self-play.mjs`, its engine override and loop detection.
-- [ ] Verify Go's default worker path, pool startup, timeouts, replacement,
+- [x] Verify Go's default worker path, pool startup, timeouts, replacement,
   mismatch rejection and recovery of stored games, including pending decisions.
   Test with snapshots saved by C++ before the swap. Preserve the schema and
   service paths: `bin/royal100` is Go; `bin/rules` is the Rust AVX2 executable.
@@ -222,10 +222,10 @@ Checked items record completed work on `rust-migration`. See
 ## Acceptance
 
 - [x] Implement the paired match runner and test the split-turn clock boundaries.
-- [ ] Run the clean checkout and packaged release checks below.
+- [x] Run the clean checkout and packaged release checks below.
 - [ ] Measure interleaved throughput, rules latency and endgames.
 - [ ] Run the agreed strength trials and evaluate the confidence intervals.
-- [ ] Verify the static package on `chess` with `--check`.
+- [x] Verify the static package on `chess` with `--check`.
 
 ### Correctness and release checks
 
@@ -271,8 +271,9 @@ done
 REHEARSE=1 pnpm --dir chess-ui exec playwright test browser/release.spec.mjs
 ```
 
-Add `install-wasm` to stage the full bundle into `chess-ui/public/engine/`.
-Implement `ROYAL100_WASM_MODE` in both test harnesses. Forced mode must verify
+`deploy/verify.sh` automates the correctness suites and packaged rehearsal.
+`install-wasm` stages the full bundle into `chess-ui/public/engine/`.
+Both test harnesses accept `ROYAL100_WASM_MODE`. Forced mode must verify
 which module ran and fail on silent fallback. Test automatic selection and
 fallback separately. Run AVX2 tests on a capable host. Ensure Go's real-worker
 tests ran; they can skip when the binary is absent. Smoke-test native self-play with
