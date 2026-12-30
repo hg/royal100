@@ -415,6 +415,64 @@ for mode in speed journal; do
 done
 ```
 
+### Staged move generation in threaded searches
+
+At `38587b0`, an eight-thread `journal` profile on the Ryzen 7 7700 put
+37.5% of user cycles in `Search::step`, 9.8% in `Position::generate` and
+6.8% in its `visit_checked` callback. `perf annotate` showed the search
+loop classifying moves and filling the quiet list before searching the
+first capture. A cutoff on that capture discarded the entire list.
+
+Outside check, the engine now generates captures and queen promotions
+first. If good captures fail to cut off, it generates quiets, tries the
+killers and countermove saved on entry, then scores the remaining stage
+using the updated histories. It copies quiets into the search list as
+needed and keeps losing captures in order for last. The root respects
+the supplied move list. Evasions still use the full generator.
+
+Destination masks route possible direct checks with a prince, pinned
+moves, check evasions without a prince, king moves, promotions and
+potential coronations through the detailed legality checks. A safe
+one-square pawn push can also establish that a position has a legal move
+before the generator runs.
+
+Native `make worker` builds, baseline / staged. Throughput is the
+geometric mean of each position's median in thousands of nodes/second,
+excluding warm-up. The last two columns use `perf stat` around each
+worker separately, dividing whole-process user counts (including
+warm-up) by total completed nodes. Four threads used CPUs 4–7 and eight
+used CPUs 0–7. Each configuration ran separately.
+
+| Workload | Threads | Throughput | Change | Cycles/node | Instructions/node |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 4 | 6373 / 7282 | +14.3% | 3241 / 2834 | 10069 / 8230 |
+| `journal`, 250 ms | 8 | 12210 / 13932 | +14.1% | 3261 / 2862 | 10025 / 8194 |
+| `speed`, 1 s | 4 | 5560 / 6158 | +10.8% | 3777 / 3409 | 11778 / 10219 |
+| `speed`, 1 s | 8 | 10646 / 11660 | +9.5% | 3858 / 3572 | 11806 / 10243 |
+
+All 30 journal positions and all four one-second roots improved at both
+thread counts. Median completed main-thread depth stayed at 15 on the
+journal. At one second it went from 16 to 17 with four threads and
+stayed at 17 with eight. Thread scheduling affects depth and move
+selection. Playing strength was not measured.
+
+The saved C++ worker confirmed all 608 timed answers were legal, including
+16 coronation choices. Single-thread traces matched at depth 16 on the
+four `speed` roots, depth 10 on the journal and depth 9 with five PVs
+and a ten-move root filter on the `speed` roots. Start-position perft 5
+matched on every branch (64,198,954 nodes). Rust tests, native and both
+WASM black-box suites and the 2,899-transition differential replay passed.
+
+Use the `speed` and `journal` commands above with the two native builds.
+To profile the baseline alone and inspect the move picker:
+
+```sh
+perf record -e cycles:u -F 1999 -o journal.data -- \
+  taskset -c 0-7 node bench/compare.mjs "$BASE_NATIVE" "$BASE_NATIVE" 8 journal
+perf report -i journal.data --stdio --sort symbol
+perf annotate -i journal.data --stdio --symbol '<royal100::search::Search>::step'
+```
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

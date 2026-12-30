@@ -81,6 +81,13 @@ pub(crate) struct KingThreats {
     mandatory: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum MoveSet {
+    All,
+    Tactical,
+    Quiet,
+}
+
 // Each predecessor is an owned value. Updating a child only touches changed
 // squares; undo drops the child, including any derived state and special rights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -619,7 +626,7 @@ impl Position {
     fn visit(
         &self,
         threats: KingThreats,
-        tactical: bool,
+        set: MoveSet,
         mut emit: impl FnMut(Move, bool) -> bool,
     ) -> bool {
         if self.pending {
@@ -642,9 +649,12 @@ impl Position {
             target &= !enemy.bit()
         }
         let mut evasion = target;
-        if tactical {
-            target &= self.side(!us)
-        }
+        let destinations = match set {
+            MoveSet::Tactical => self.side(!us),
+            MoveSet::Quiet => !occ,
+            MoveSet::All => ALL,
+        };
+        target &= destinations;
         if checks != 0 {
             let s = first(checks);
             let mut block = s.bit();
@@ -671,36 +681,43 @@ impl Position {
             }
         }
         let pins = if prince { 0 } else { self.pins(us) };
-        let unrestricted = if prince {
-            // Even removing every intervening piece cannot expose the king.
-            self.side(!us)
-                & (king.pawn(us) & self.of(Pawn)
-                    | king.knight() & self.of(Knight)
-                    | king.king() & self.of(King)
-                    | king.lines(true) & (self.of(Bishop) | self.of(Queen))
-                    | king.lines(false) & (self.of(Rook) | self.of(Queen))
-                    | king.royal() & (self.of(Prince) | self.of(Princess)))
-                == 0
-        } else {
-            // A queen capture could still expose the king to coronation.
-            checks == 0 && pins == 0 && !self.rights[(!us) as usize]
-        };
-        let mut try_move = |m: Move| {
-            if unrestricted && m.from != king {
+        let mut try_move = |m: Move, verify: Bits| {
+            if verify & m.to.bit() == 0 {
                 emit(m, true)
             } else {
                 self.visit_checked(m, pins, checks, &mut emit)
             }
         };
-        if checks != 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to))) {
+        // With a prince, only direct checks need the king safety test.
+        // Without one, an unpinned piece can still trigger coronation.
+        // Kings and promotions always take the full path.
+        let verify = |k: Kind, from: Bits| {
+            if prince {
+                match k {
+                    Pawn => enemy.pawn(!us),
+                    Knight => enemy.knight(),
+                    Bishop => enemy.lines(true),
+                    Rook => enemy.lines(false),
+                    Queen => enemy.lines(true) | enemy.lines(false),
+                    _ => enemy.royal(),
+                }
+            } else if checks == 0 && pins & from == 0 {
+                self.of(Queen)
+            } else {
+                ALL
+            }
+        };
+        if checks != 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to), ALL))
+        {
             return true;
         }
         if evasion != 0 {
             let pawns = self.get(us, Pawn);
             let promote = pawns & (1023 << (10 * us.relative(8)));
             let ordinary = pawns ^ promote;
+            let pawn_checks = verify(Pawn, ordinary);
             let up = |b: Bits| if us == White { b << 10 } else { b >> 10 };
-            if !tactical && ordinary != 0 {
+            if set != MoveSet::Tactical && ordinary != 0 {
                 let one = up(ordinary) & !occ;
                 let two =
                     up(one & ((1023 << (10 * us.relative(2))) | (1023 << (10 * us.relative(3)))))
@@ -709,7 +726,7 @@ impl Position {
                 for (i, pushes) in [one, two, three].into_iter().enumerate() {
                     for to in squares(pushes & evasion) {
                         let from = Sq((to.0 as i32 - us.sign() * 10 * (i as i32 + 1)) as u8);
-                        if try_move(Move::new(from, to)) {
+                        if try_move(Move::new(from, to), pawn_checks) {
                             return true;
                         }
                     }
@@ -725,6 +742,12 @@ impl Position {
                 }
             };
             if promote != 0 {
+                // Underpromotions belong to the quiet stage even on captures.
+                let promotions: &[Kind] = match set {
+                    MoveSet::Tactical => &[Queen],
+                    MoveSet::Quiet => &[Rook, Bishop, Knight],
+                    MoveSet::All => &[Queen, Rook, Bishop, Knight],
+                };
                 let [right, left] = captures(promote);
                 for (targets, step) in [right, left, (up(promote), 10 * us.sign())] {
                     let allowed = if step.abs() == 10 {
@@ -734,45 +757,45 @@ impl Position {
                     };
                     for to in squares(targets & allowed & evasion) {
                         let from = Sq((to.0 as i32 - step) as u8);
-                        for k in [Queen, Rook, Bishop, Knight] {
-                            if try_move(Move {
-                                from,
-                                to,
-                                special: Promote(k),
-                            }) {
+                        for &k in promotions {
+                            if try_move(
+                                Move {
+                                    from,
+                                    to,
+                                    special: Promote(k),
+                                },
+                                ALL,
+                            ) {
                                 return true;
-                            }
-                            if tactical {
-                                break;
                             }
                         }
                     }
                 }
             }
+            evasion &= destinations;
             for (targets, step) in captures(ordinary) {
                 for to in squares(targets & evasion & self.side(!us)) {
-                    if try_move(Move::new(Sq((to.0 as i32 - step) as u8), to)) {
+                    if try_move(Move::new(Sq((to.0 as i32 - step) as u8), to), pawn_checks) {
                         return true;
                     }
                 }
             }
-            if tactical {
-                evasion &= self.side(!us)
-            }
             for k in [Knight, Bishop, Rook, Princess, Prince, Queen] {
                 for from in squares(self.get(us, k)) {
+                    let verify = verify(k, from.bit());
                     for to in squares(from.attacks(k, occ) & evasion) {
-                        if try_move(Move::new(from, to)) {
+                        if try_move(Move::new(from, to), verify) {
                             return true;
                         }
                     }
                 }
             }
         }
-        if checks == 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to))) {
+        if checks == 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to), ALL))
+        {
             return true;
         }
-        if checks == 0 && !mandatory && !tactical {
+        if checks == 0 && !mandatory && set != MoveSet::Tactical {
             for &rook in self.castle[us as usize].iter().flatten() {
                 let m = Move {
                     from: king,
@@ -783,14 +806,16 @@ impl Position {
                 let walk = king.between(kt) | kt.bit();
                 if (walk | rook.between(rt) | rt.bit()) & occ & !king.bit() & !rook.bit() == 0
                     && squares(walk & !king.bit()).all(|s| self.attackers(s, !us, occ, 0) == 0)
-                    && try_move(m)
+                    && try_move(m, ALL)
                 {
                     return true;
                 }
             }
         }
-        self.ep
-            .is_some_and(|push| self.ep_moves(push, |m| emit(m, true)))
+        set != MoveSet::Quiet
+            && self
+                .ep
+                .is_some_and(|push| self.ep_moves(push, |m| emit(m, true)))
     }
     // Keep the common non-king path small enough to inline in the move loops.
     #[inline(never)]
@@ -849,7 +874,29 @@ impl Position {
         self.has_moves_with(self.king_threats(self.checkers()))
     }
     pub(crate) fn has_moves_with(&self, threats: KingThreats) -> bool {
-        self.visit(threats, false, |_, legal| legal)
+        // A single pawn push often proves the position is live. Exclude
+        // promotions, direct checks with a prince, and possible pins (all
+        // royal walls are adjacent to the king).
+        if !self.pending && threats.checkers == 0 && !threats.mandatory {
+            let us = self.turn;
+            let king = self.king(us);
+            let mut pawns = self.get(us, Pawn) & !(1023 << (10 * us.relative(8)));
+            let mut empty = !self.all();
+            if self.get(us, Prince) != 0 {
+                empty &= !self.king(!us).pawn(!us);
+            } else {
+                pawns &= !(king.lines(true) | king.lines(false));
+            }
+            let pushes = if us == White {
+                pawns << 10
+            } else {
+                pawns >> 10
+            };
+            if pushes & empty != 0 {
+                return true;
+            }
+        }
+        self.visit(threats, MoveSet::All, |_, legal| legal)
     }
     pub fn moves(&self, out: &mut Vec<Action>) {
         self.generate(out, self.king_threats(self.checkers()), false, None)
@@ -866,7 +913,12 @@ impl Position {
             out.extend([Accept, Decline]);
             return;
         }
-        self.visit(threats, tactical, |m, legal| {
+        let set = if tactical {
+            MoveSet::Tactical
+        } else {
+            MoveSet::All
+        };
+        self.visit(threats, set, |m, legal| {
             if !legal {
                 let Some(moves) = &mut rejected else {
                     return false;
@@ -874,6 +926,13 @@ impl Position {
                 moves.push(Play(m));
             }
             out.push(Play(m));
+            false
+        });
+    }
+    pub(crate) fn quiets(&self, threats: KingThreats, mut emit: impl FnMut(Action, bool)) {
+        debug_assert_eq!(threats.checkers, 0);
+        self.visit(threats, MoveSet::Quiet, |m, legal| {
+            emit(Play(m), legal);
             false
         });
     }
@@ -982,7 +1041,8 @@ impl Position {
             return 1;
         }
         let mut count = 0;
-        self.visit(self.king_threats(self.checkers()), false, |m, legal| {
+        let threats = self.king_threats(self.checkers());
+        self.visit(threats, MoveSet::All, |m, legal| {
             if !legal {
                 return false;
             }
@@ -996,5 +1056,52 @@ impl Position {
             false
         });
         count
+    }
+}
+
+#[test]
+fn search_stages_preserve_move_order_and_rejections() {
+    for fen in [
+        START,
+        "4k5/55/55/55/55/55/55/55/55/R3K4R w KQ - - 0 1",
+        "9k/55/55/55/3pP5/55/55/55/55/K9 w - - d9d6 0 1",
+        "r1b6k/1P8/55/55/55/55/55/55/55/5K4 w - - - 0 1",
+        "r8k/55/55/55/55/55/55/55/N9/K9 w - - - 0 1",
+        "rt7k/7P2/55/55/55/55/55/3R6/55/KT8 w - - - 0 1",
+        "9k/t9/55/55/55/55/55/55/9R/K9 w - - - 0 1",
+    ] {
+        let p = Position::parse(fen).unwrap();
+        let threats = p.king_threats(p.checkers());
+        assert_eq!(threats.checkers, 0, "{fen}");
+        let collect = |set| {
+            let mut moves = Vec::new();
+            p.visit(threats, set, |m, legal| {
+                moves.push((m, legal));
+                false
+            });
+            moves
+        };
+        let all = collect(MoveSet::All);
+        assert_eq!(p.has_moves_with(threats), all.iter().any(|x| x.1), "{fen}");
+        // Check the destination masks against the full legality path.
+        // En passant has its own occupancy test in ep_moves.
+        for &(m, legal) in &all {
+            if m.special != EnPassant {
+                let mut checked = None;
+                p.visit_checked(m, p.pins(p.turn), threats.checkers, &mut |_, ok| {
+                    checked = Some(ok);
+                    false
+                });
+                assert_eq!(checked, Some(legal), "{fen} {m:?}");
+            }
+        }
+        // Search sorts even the rejected candidates before filtering them.
+        let (tactical, quiet): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|&(m, _)| match m.special {
+                Promote(k) => k == Queen,
+                _ => p.captured(m) != Empty,
+            });
+        assert_eq!(collect(MoveSet::Tactical), tactical, "{fen}");
+        assert_eq!(collect(MoveSet::Quiet), quiet, "{fen}");
     }
 }

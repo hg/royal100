@@ -15,7 +15,6 @@ use std::sync::{
 const INF: i32 = 32001;
 const MAX_PLY: usize = 246;
 const MAX_ACTIONS: usize = MAX_PLY * 2 + 1;
-const REFUTATION_PRIORITY: i32 = -500_000;
 pub type Line = Vec<Action>;
 fn prepend(line: &mut Line, a: Action, tail: &[Action]) {
     line.clear();
@@ -244,6 +243,13 @@ enum Phase {
     Full,
     Done,
 }
+#[derive(Clone, Copy)]
+enum NextMoves {
+    Refutations(KingThreats),
+    ScoreQuiets,
+    Quiet(usize),
+    Done,
+}
 struct Frame {
     p: Position,
     key: u64,
@@ -260,8 +266,7 @@ struct Frame {
     order: Vec<(i32, Action)>,
     quiet: Vec<(i32, Action)>,
     rejected: Vec<Action>,
-    quiet_start: usize,
-    quiet_end: usize,
+    next_moves: NextMoves,
     searched: Vec<Move>,
     index: usize,
     pv: Line,
@@ -275,9 +280,8 @@ struct Frame {
     prev_stat: i32,
     prev_count: usize,
     initial_alpha: i32,
-    counter: Option<Move>,
+    refutations: [Option<Move>; 3],
     root_winners: Vec<Action>,
-    primary_killer: Option<Move>,
     reduced: bool,
     skip_quiets: bool,
 }
@@ -299,8 +303,7 @@ impl Frame {
             order: vec![],
             quiet: vec![],
             rejected: vec![],
-            quiet_start: usize::MAX,
-            quiet_end: 0,
+            next_moves: NextMoves::Done,
             searched: vec![],
             index: 0,
             pv: vec![],
@@ -314,9 +317,8 @@ impl Frame {
             prev_stat: 0,
             prev_count: 0,
             initial_alpha: 0,
-            counter: None,
+            refutations: [None; 3],
             root_winners: vec![],
-            primary_killer: None,
             reduced: false,
             skip_quiets: false,
         }
@@ -330,7 +332,7 @@ impl Frame {
         self.best = -INF;
         self.index = 0;
         self.skip_quiets = false;
-        self.quiet_end = 0;
+        self.next_moves = NextMoves::Done;
         self.phase = Phase::Enter;
         self.pv.clear();
         self.cut = cut;
@@ -339,14 +341,7 @@ impl Frame {
         self.best = value;
         self.phase = Phase::Done
     }
-    fn enter(
-        &mut self,
-        ancestors: &[Frame],
-        job: &Job,
-        cache: &mut Evaluator,
-        killers: &[Option<Move>; 2],
-        nodes: u64,
-    ) {
+    fn enter(&mut self, ancestors: &[Frame], job: &Job, cache: &mut Evaluator, nodes: u64) {
         let p = &self.p;
         self.key = p.key();
         let checkers = *self.checkers.get_or_insert_with(|| p.checkers());
@@ -357,7 +352,6 @@ impl Frame {
         let root = ancestors.is_empty();
         self.prev_stat = ancestors.last().map_or(0, |f| f.stat);
         self.prev_count = ancestors.last().map_or(0, |f| f.index);
-        self.primary_killer = killers[0];
         if !root && !p.pending {
             match p.outcome(p.has_moves_with(threats), false) {
                 Outcome::Live => {}
@@ -435,12 +429,12 @@ impl Frame {
                 }
             }
         }
+        self.rejected.clear();
         if !root {
-            self.rejected.clear();
             p.generate(
                 &mut self.moves,
                 threats,
-                self.depth <= 0 && !self.check,
+                !self.check,
                 Some(&mut self.rejected),
             );
         }
@@ -455,7 +449,6 @@ impl Frame {
             .map(|frame| frame.map_or(usize::MAX, |f| f.context));
             self.order.clear();
             self.quiet.clear();
-            let mut refutations = [None; 3];
             for &a in &self.moves {
                 let Play(m) = a else { continue };
                 let victim = p.captured(m);
@@ -467,7 +460,8 @@ impl Frame {
                         -(job.shared.history(p.turn, m).load(Relaxed) as i32)
                             - job.shared.continuation(self.contexts[0], dest)
                     }
-                } else if m.special == Promote(Queen)
+                } else if !root
+                    || m.special == Promote(Queen)
                     || victim != Empty && !matches!(m.special, Promote(_))
                 {
                     let dest = destination(p, m);
@@ -481,140 +475,141 @@ impl Frame {
                     -1_000_000 - value
                 } else {
                     self.quiet.push((0, a));
-                    if let Some(i) = [killers[0], killers[1], self.counter]
-                        .iter()
-                        .position(|&v| v == Some(m))
-                    {
-                        // The reference picker recognises single pushes and
-                        // second-rank doubles as pawn refutations. A long
-                        // push must still remain available at the root.
-                        let distance = m.from.rank().abs_diff(m.to.rank());
-                        if !root
-                            && p.at(m.from) == Pawn
-                            && distance > 1
-                            && (distance != 2 || p.turn.relative(m.from.rank()) != 1)
-                            && self.moves.len() > 1
-                        {
-                            self.rejected.push(a);
-                        } else {
-                            refutations[i] = Some(a);
-                        }
-                    }
                     continue;
                 };
                 self.order.push((priority, a));
             }
-            self.quiet_start = usize::MAX;
-            if self.check || !self.order.is_empty() || refutations.iter().any(Option::is_some) {
-                for i in 0..self.order.len() {
-                    let mut best = i;
-                    for j in i + 1..self.order.len() {
-                        if self.order[j].0 < self.order[best].0 {
-                            best = j
-                        }
-                    }
-                    self.order.swap(i, best);
-                }
-                // Select captures by value before deferring losing captures.
-                // Swapping the maximum forward also orders tied captures.
-                if !self.check && self.depth > 0 {
-                    self.order.extend(
-                        refutations
-                            .into_iter()
-                            .flatten()
-                            .map(|m| (REFUTATION_PRIORITY, m)),
-                    );
-                    let mut good = 0;
-                    for i in 0..self.order.len() {
-                        let (priority, Play(m)) = self.order[i] else {
-                            unreachable!()
-                        };
-                        if priority < REFUTATION_PRIORITY
-                            && !p.see(m, (priority + 1_000_000) * 69 / 1024)
-                        {
-                            self.order[i].0 += 2_000_000;
-                        } else {
-                            self.order[good..=i].rotate_right(1);
-                            good += 1;
-                        }
+            let staged = !self.check && self.depth > 0;
+            if staged {
+                self.next_moves = NextMoves::Refutations(threats);
+            }
+            // Swapping the maximum forward also orders tied captures.
+            for i in 0..self.order.len() {
+                let mut best = i;
+                for j in i + 1..self.order.len() {
+                    if self.order[j].0 < self.order[best].0 {
+                        best = j
                     }
                 }
-                self.order.retain(|(_, a)| !self.rejected.contains(a));
+                self.order.swap(i, best);
             }
             self.moves.clear();
-            if self.check {
-                self.moves.extend(self.order.iter().map(|x| x.1));
-            } else {
-                self.quiet_start = self.order.partition_point(|x| x.0 < 0);
-                self.moves
-                    .extend(self.order[..self.quiet_start].iter().map(|x| x.1));
-            }
+            // Keep losing captures in order for the final stage.
+            self.order.retain(|&(priority, a)| {
+                if self.rejected.contains(&a) {
+                    return false;
+                }
+                let Play(m) = a else { unreachable!() };
+                if staged && !p.see(m, (priority + 1_000_000) * 69 / 1024) {
+                    return true;
+                }
+                self.moves.push(a);
+                false
+            });
         }
         self.phase = Phase::Pick;
     }
-    fn pick(&mut self, child: &mut Frame, job: &Job, root: bool) {
+    fn add_refutations(&mut self, threats: KingThreats, root: bool) {
         let p = &self.p;
-        loop {
-            // Score the quiet stage only after captures and refutations have
-            // updated histories in the subtrees they searched.
-            if !p.pending && self.index == self.quiet_start {
-                self.quiet_start = usize::MAX;
-                let quiet = &mut self.quiet;
-                if !self.skip_quiets && !quiet.is_empty() {
-                    // Resolve rows once, after the previous stage has updated history.
-                    let rows = self
-                        .contexts
-                        .map(|prev| job.shared.continuation_row_or_default(prev));
-                    for (score, action) in quiet.iter_mut() {
-                        let Play(m) = *action else { unreachable!() };
-                        let dest = destination(p, m);
-                        let [a, b, c, d] = rows.map(|row| row[dest].load(Relaxed) as i32);
-                        let low = if self.ply < 4 && self.depth >= 3 {
-                            (self.depth / 3).min(4)
-                                * job.shared.near_root(self.ply, m).load(Relaxed) as i32
-                        } else {
-                            0
-                        };
-                        *score = -(job.shared.history(p.turn, m).load(Relaxed) as i32)
-                            - 2 * (a + b + c)
-                            - d
-                            - low;
-                    }
-                    // The first move seeds the sorted prefix regardless of
-                    // score. Keep the unpromising tail in partition order.
-                    let mut sorted = 1;
-                    for i in 1..quiet.len() {
-                        if quiet[i].0 <= 3000 * self.depth {
-                            quiet.swap(sorted, i);
-                            sorted += 1;
-                        }
-                    }
-                    quiet[..sorted].sort_by_key(|entry| entry.0);
-                    // Only refutations can also occur in the quiet list.
-                    let early = &self.order[..self.index];
-                    let refs = &early[early.partition_point(|x| x.0 < REFUTATION_PRIORITY)..];
-                    for &(_, a) in quiet.iter() {
-                        if !self.rejected.contains(&a) && !refs.iter().any(|x| x.1 == a) {
-                            self.moves.push(a)
-                        }
-                    }
+        // Only the root already has its (possibly filtered) quiets.
+        let has_capture =
+            !self.moves.is_empty() || !self.order.is_empty() || !self.rejected.is_empty();
+        self.rejected.clear();
+        if !root {
+            p.quiets(threats, |a, legal| {
+                if !legal {
+                    self.rejected.push(a);
                 }
-                self.quiet_end = self.moves.len();
-                self.moves
-                    .extend(self.order[self.index..].iter().map(|x| x.1));
-            }
-            if self.index == self.moves.len() {
-                break;
-            }
-            if self.skip_quiets && self.index < self.quiet_end {
-                // Discarded quiets do not count towards the reduction of a
-                // deferred capture, or the parent's move count in its child.
-                self.moves.drain(self.index..self.quiet_end);
-                self.quiet_end = self.index;
+                self.quiet.push((0, a));
+            });
+        }
+        for &m in self.refutations.iter().flatten() {
+            let a = Play(m);
+            if self.rejected.contains(&a) || !self.quiet.iter().any(|x| x.1 == a) {
                 continue;
             }
-            let a = self.moves[self.index];
-            self.index += 1;
+            // The reference picker recognises single pushes and
+            // second-rank doubles as pawn refutations. A long
+            // push must still remain available at the root.
+            let distance = m.from.rank().abs_diff(m.to.rank());
+            let long = p.at(m.from) == Pawn
+                && distance > 1
+                && (distance != 2 || p.turn.relative(m.from.rank()) != 1);
+            if root || !long || (!has_capture && self.quiet.len() == 1) {
+                self.moves.push(a);
+            }
+            self.rejected.push(a);
+        }
+    }
+    fn score_quiets(&mut self, shared: &Shared) {
+        let p = &self.p;
+        let quiet = self.quiet.as_mut_slice();
+        if !self.skip_quiets && !quiet.is_empty() {
+            // Resolve rows once, after the previous stage has updated history.
+            let rows = self
+                .contexts
+                .map(|prev| shared.continuation_row_or_default(prev));
+            for (score, action) in quiet.iter_mut() {
+                let Play(m) = *action else { unreachable!() };
+                let dest = destination(p, m);
+                let [a, b, c, d] = rows.map(|row| row[dest].load(Relaxed) as i32);
+                let low = if self.ply < 4 && self.depth >= 3 {
+                    (self.depth / 3).min(4) * shared.near_root(self.ply, m).load(Relaxed) as i32
+                } else {
+                    0
+                };
+                *score =
+                    -(shared.history(p.turn, m).load(Relaxed) as i32) - 2 * (a + b + c) - d - low;
+            }
+            // The first move seeds the sorted prefix regardless of
+            // score. Keep the unpromising tail in partition order.
+            let mut sorted = 1;
+            for i in 1..quiet.len() {
+                if quiet[i].0 <= 3000 * self.depth {
+                    quiet.swap(sorted, i);
+                    sorted += 1;
+                }
+            }
+            quiet[..sorted].sort_by_key(|entry| entry.0);
+        }
+    }
+    fn next_move(&mut self, shared: &Shared, root: bool) -> Option<Action> {
+        while self.index == self.moves.len() {
+            match self.next_moves {
+                NextMoves::Refutations(threats) => {
+                    self.add_refutations(threats, root);
+                    self.next_moves = NextMoves::ScoreQuiets;
+                }
+                NextMoves::ScoreQuiets => {
+                    // Captures and refutations can update history.
+                    self.score_quiets(shared);
+                    self.next_moves = NextMoves::Quiet(0);
+                }
+                NextMoves::Quiet(i) => {
+                    // Only appended moves count toward later reductions.
+                    if !self.skip_quiets
+                        && let Some((offset, &(_, a))) = self.quiet[i..]
+                            .iter()
+                            .enumerate()
+                            .find(|(_, x)| !self.rejected.contains(&x.1))
+                    {
+                        self.moves.push(a);
+                        self.next_moves = NextMoves::Quiet(i + offset + 1);
+                    } else {
+                        self.moves.extend(self.order.iter().map(|x| x.1));
+                        self.next_moves = NextMoves::Done;
+                    }
+                }
+                NextMoves::Done => return None,
+            }
+        }
+        let a = self.moves[self.index];
+        self.index += 1;
+        Some(a)
+    }
+    fn pick(&mut self, child: &mut Frame, job: &Job, root: bool) {
+        while let Some(a) = self.next_move(&job.shared, root) {
+            let p = &self.p;
             child.p = *p;
             child.checkers = None;
             child.ply = self.ply;
@@ -692,7 +687,7 @@ impl Frame {
                 i32::from(
                     gives && (p.see(m, 0) || p.pins(!p.turn) & m.from.bit() != 0)
                         || m.special == Castle
-                        || Some(m) == self.primary_killer
+                        || Some(m) == self.refutations[0]
                             && p.at(m.from) == Pawn
                             && p.turn.relative(m.to.rank()) > 4
                             && !squares(p.get(!p.turn, Pawn)).any(|s| {
@@ -786,7 +781,7 @@ impl Frame {
             && self.p.captured(m) == Empty
         {
             let mut gain = bonus(self.child_depth) * if score > self.alpha { 1 } else { -1 };
-            if Some(m) == self.primary_killer {
+            if Some(m) == self.refutations[0] {
                 gain += gain / 4
             }
             for &prev in &self.contexts[..if self.check { 2 } else { 4 }] {
@@ -878,6 +873,33 @@ impl Frame {
             }
         }
     }
+}
+
+#[test]
+fn quiet_stage_skips_duplicates_and_preserves_move_count() {
+    let shared = Shared::new(
+        0,
+        1,
+        #[cfg(target_os = "wasi")]
+        Continuations::new().unwrap(),
+    );
+    let mut f = Frame::new(Position::parse("9k/55/55/55/55/55/55/2p7/PP8/9K w - - - 0 1").unwrap());
+    let killer = Move::new(Sq(10), Sq(20));
+    let long = Move::new(Sq(11), Sq(41));
+    let deferred = Play(Move::new(Sq(11), Sq(22)));
+    f.reset(3, -INF, INF, false);
+    f.next_moves = NextMoves::Refutations(f.p.king_threats(f.p.checkers()));
+    f.refutations = [Some(killer), Some(long), Some(killer)];
+    f.order.push((0, deferred));
+    assert_eq!(f.next_move(&shared, false), Some(Play(killer)));
+    assert_eq!(
+        f.next_move(&shared, false),
+        Some(Play(Move::new(Sq(11), Sq(21))))
+    );
+    f.skip_quiets = true;
+    assert_eq!(f.next_move(&shared, false), Some(deferred));
+    assert_eq!(f.index, 3);
+    assert_eq!(f.next_move(&shared, false), None);
 }
 
 pub struct Search {
@@ -1016,12 +1038,13 @@ impl Search {
             let killers = &mut self.killers[frame.ply];
             match frame.phase {
                 Phase::Enter => {
-                    frame.counter = ancestors
+                    let counter = ancestors
                         .last()
                         .and_then(|f| self.counters.get(f.follow_up()))
                         .copied()
                         .flatten();
-                    frame.enter(ancestors, &self.job, cache, killers, self.nodes)
+                    frame.refutations = [killers[0], killers[1], counter];
+                    frame.enter(ancestors, &self.job, cache, self.nodes)
                 }
                 Phase::Pick => {
                     frame.pick(child, &self.job, i == 0);
@@ -1046,7 +1069,7 @@ impl Search {
                                 self.counters[ctx] = Some(best)
                             }
                             if parent.index == 1
-                                || parent.primary_killer.map(Play)
+                                || parent.refutations[0].map(Play)
                                     == Some(parent.moves[parent.index - 1])
                             {
                                 -bonus(frame.depth + 1)
