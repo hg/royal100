@@ -561,6 +561,40 @@ node-limited searches as above. Every branch of start-position perft 5
 matched. Rust tests, native and both WASM black-box suites and the
 2,899-transition differential replay passed.
 
+### Evaluation tables and attack masks
+
+At `4fe0836`, the eight-thread journal profile put about 32% of cycles
+in evaluation, including pawns and shelter. `perf annotate` and
+`objdump -dC` showed the native build copying all nine piece values to
+the stack before reading one. The same pattern appeared in the threat
+and pawn bonuses. Those tables now use static storage. Evaluation also
+precomputes rank, file, forward-rank and king-ring masks and keeps
+separate attack maps only for the four piece types queried individually.
+All pieces still contribute to the combined and double attack maps.
+
+Same `make worker` commands, eight threads on CPUs 0–7 of the Ryzen 7
+7700, `4fe0836` / updated. Throughput is in thousands of nodes/second.
+
+| Workload | Throughput | Change | Cycles/node | Instructions/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 15706 / 16168 | +2.9% | 2553 / 2475 | 7403 / 7274 | 15 / 15 |
+| `speed`, 1 s | 13075 / 13483 | +3.1% | 3111 / 3008 | 9383 / 9126 | 17 / 17 |
+
+Throughput rose on 29 of 30 journal positions and all four one-second
+roots. Repeating `journal` under `perf record -e cycles:u -F 1499` gave
++2.4% (28/30). The updated profile still puts 22% of cycles in
+`Search::step`, 9% in the capture and evasion generator and 8% in
+quiet scoring. A branchless quiet partition reduced branch misses but
+gave no throughput gain. Trials of a specialized capture generator and
+a pawn recapture shortcut gave no consistent additional gain.
+
+Across both match journals, 5,024 displayed static evaluations matched.
+Another 358 positions were in check; 60 pending choices were skipped.
+The saved C++ worker verified all 544 timed answers. Fixed-depth, filtered
+MultiPV, node-limited and perft comparisons matched as above. Rust tests,
+native and both WASM black-box suites and all 2,899 differential replay
+transitions passed. Playing strength was not measured.
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

@@ -19,11 +19,43 @@ impl Score {
 fn n(b: Bits) -> i32 {
     b.count_ones() as i32
 }
+// Avoid variable 128-bit shifts in the pawn and piece loops.
+struct Masks {
+    ranks: [Bits; 10],
+    files: [Bits; 10],
+    ahead: [[Bits; 10]; 2],
+    rings: [Bits; 100],
+}
+static MASKS: Masks = {
+    let mut masks = Masks {
+        ranks: [0; 10],
+        files: [0; 10],
+        ahead: [[0; 10]; 2],
+        rings: [0; 100],
+    };
+    let mut i = 0;
+    while i < 10 {
+        masks.ranks[i] = 1023 << (i * 10);
+        masks.files[i] = FILE_A << i;
+        masks.ahead[White as usize][i] = ALL & (!0 << (10 * (i + 1)));
+        masks.ahead[Black as usize][i] = (1 << (10 * i)) - 1;
+        i += 1;
+    }
+    // The king's zone stays three squares wide and high, even on the edge.
+    let inner = [1, 1, 2, 3, 4, 5, 6, 7, 8, 8];
+    let mut i = 0;
+    while i < masks.rings.len() {
+        let center = Sq(inner[i / 10] * 10 + inner[i % 10]);
+        masks.rings[i] = center.bit() | center.king();
+        i += 1;
+    }
+    masks
+};
 fn rank(r: u8) -> Bits {
-    1023 << (r * 10)
+    MASKS.ranks[r as usize]
 }
 fn file(s: Sq) -> Bits {
-    FILE_A << s.file()
+    MASKS.files[s.file() as usize]
 }
 fn edge(v: u8) -> i32 {
     v.min(9 - v) as i32
@@ -38,11 +70,10 @@ fn advance(c: Colour, b: Bits) -> Bits {
     if c == White { (b << 10) & ALL } else { b >> 10 }
 }
 fn ahead(c: Colour, s: Sq) -> Bits {
-    if c == White {
-        ALL & (!0 << (10 * (s.rank() + 1)))
-    } else {
-        (1 << (10 * s.rank())) - 1
-    }
+    MASKS.ahead[c as usize][s.rank() as usize]
+}
+fn ring(s: Sq) -> Bits {
+    MASKS.rings[s.i()]
 }
 fn adjacent(b: Bits) -> Bits {
     ((b & !FILE_A) >> 1) | ((b & !(FILE_A << 9)) << 1)
@@ -57,6 +88,20 @@ fn doubled(c: Colour, b: Bits) -> Bits {
 const CENTER: Bits = FILE_A * 0b0001111000;
 // Repeat two ranks of alternating square colours five times.
 const EVEN: Bits = (ALL / ((1 << 20) - 1)) * 0b1010101010_0101010101;
+
+#[test]
+fn evaluation_masks_cover_the_board() {
+    for s in squares(ALL) {
+        let center = Sq(s.rank().clamp(1, 8) * 10 + s.file().clamp(1, 8));
+        assert_eq!(ring(s), center.bit() | center.king(), "{s}");
+        for t in squares(ALL) {
+            assert_eq!(rank(s.rank()) & t.bit() != 0, t.rank() == s.rank());
+            assert_eq!(file(s) & t.bit() != 0, t.file() == s.file());
+            assert_eq!(ahead(White, s) & t.bit() != 0, t.rank() > s.rank());
+            assert_eq!(ahead(Black, s) & t.bit() != 0, t.rank() < s.rank());
+        }
+    }
+}
 
 #[test]
 fn score_cache_handles_zero_keys_and_collisions() {
@@ -92,7 +137,7 @@ fn pinned_queen_retains_rays_for_threats() {
     let queen = first(p.of(Queen));
     let pawns = Pawns::default();
     let white = Activity::new(&p, White, &pawns, &pawns);
-    assert_ne!(white.queen_rays, white.attacks(Queen));
+    assert_ne!(white.queen_rays, white.queen_attacks);
     assert_eq!(white.queen_rays, queen.attacks(Queen, p.all()));
 }
 
@@ -172,7 +217,8 @@ impl Pawns {
             }
             let score = &mut a.score;
             if support | row != 0 {
-                let value = [0, 7, 8, 12, 29, 48, 86, 106, 126][r]
+                static CONNECTED: [i32; 9] = [0, 7, 8, 12, 29, 48, 86, 106, 126];
+                let value = CONNECTED[r]
                     * (4 + 2 * i32::from(row != 0)
                         - 2 * i32::from(opposed)
                         - i32::from(block != 0))
@@ -462,17 +508,16 @@ struct Activity<'a> {
     pins: Bits,
     all: Bits,
     double: Bits,
-    by: [Bits; 9],
+    knight_attacks: Bits,
+    bishop_attacks: Bits,
+    rook_attacks: Bits,
+    queen_attacks: Bits,
     queen_rays: Bits,
     mobility: Score,
     score: Score,
     attackers: i32,
     weight: i32,
     hits: i32,
-}
-fn ring(s: Sq) -> Bits {
-    let center = Sq(s.rank().clamp(1, 8) * 10 + s.file().clamp(1, 8));
-    center.bit() | center.king()
 }
 impl<'a> Activity<'a> {
     fn new(p: &Position, c: Colour, pawns: &'a Pawns, enemy: &Pawns) -> Self {
@@ -484,9 +529,6 @@ impl<'a> Activity<'a> {
         let low = rank(c.relative(1)) | rank(c.relative(2));
         let area =
             ALL & !(blocked | own & low | king.bit() | p.get(c, Queen) | pins | enemy.attacks);
-        let mut by = [0; 9];
-        by[King as usize] = king.king();
-        by[Pawn as usize] = pawns.attacks;
         let enemy_ring = ring(target) & !doubled(!c, p.get(!c, Pawn));
         let mut activity = Self {
             c,
@@ -494,7 +536,10 @@ impl<'a> Activity<'a> {
             pawns,
             area,
             pins,
-            by,
+            knight_attacks: 0,
+            bishop_attacks: 0,
+            rook_attacks: 0,
+            queen_attacks: 0,
             queen_rays: 0,
             ring: ring(king) & !doubled(c, own),
             all: king.king() | pawns.attacks,
@@ -551,7 +596,13 @@ impl<'a> Activity<'a> {
             }
             self.double |= self.all & b;
             self.all |= b;
-            self.by[kind as usize] |= b;
+            match kind {
+                Knight => self.knight_attacks |= b,
+                Bishop => self.bishop_attacks |= b,
+                Rook => self.rook_attacks |= b,
+                Queen => self.queen_attacks |= b,
+                _ => {}
+            }
             if b & enemy_ring != 0 {
                 self.attackers += 1;
                 self.weight += [0, 0, 81, 52, 44, 0, 10, 0][kind as usize];
@@ -625,10 +676,40 @@ impl<'a> Activity<'a> {
             }
         }
     }
-    fn attacks(&self, k: Kind) -> Bits {
-        self.by[k as usize]
-    }
     fn evaluate(&self, p: &Position, e: &Self, blocked: i32, shelter: Score) -> Score {
+        static MINOR_THREAT: [(i32, i32); 9] = [
+            (0, 0),
+            (5, 32),
+            (57, 41),
+            (77, 56),
+            (88, 119),
+            (88, 119),
+            (88, 119),
+            (79, 161),
+            (0, 0),
+        ];
+        static ROOK_THREAT: [(i32, i32); 9] = [
+            (0, 0),
+            (3, 46),
+            (37, 68),
+            (42, 60),
+            (0, 38),
+            (0, 38),
+            (0, 38),
+            (58, 41),
+            (0, 0),
+        ];
+        static PASSED: [(i32, i32); 9] = [
+            (0, 0),
+            (10, 28),
+            (17, 33),
+            (15, 41),
+            (62, 72),
+            (168, 177),
+            (276, 260),
+            (384, 360),
+            (492, 460),
+        ];
         let mut score = self.score;
         let c = self.c;
         let own = p.get(c, Pawn);
@@ -636,45 +717,18 @@ impl<'a> Activity<'a> {
         let pieces = p.side(!c) & !p.of(Pawn);
         let protected = e.pawns.attacks | (e.double & !self.double);
         let weak = p.side(!c) & !protected & self.all;
-        for s in
-            squares((pieces & protected | weak) & (self.attacks(Knight) | self.attacks(Bishop)))
-        {
-            score.add(
-                [
-                    (0, 0),
-                    (5, 32),
-                    (57, 41),
-                    (77, 56),
-                    (88, 119),
-                    (88, 119),
-                    (88, 119),
-                    (79, 161),
-                    (0, 0),
-                ][p.at(s) as usize],
-                1,
-            )
+        let minor_attacks = self.knight_attacks | self.bishop_attacks;
+        for s in squares((pieces & protected | weak) & minor_attacks) {
+            score.add(MINOR_THREAT[p.at(s) as usize], 1)
         }
-        for s in squares(weak & self.attacks(Rook)) {
-            score.add(
-                [
-                    (0, 0),
-                    (3, 46),
-                    (37, 68),
-                    (42, 60),
-                    (0, 38),
-                    (0, 38),
-                    (0, 38),
-                    (58, 41),
-                    (0, 0),
-                ][p.at(s) as usize],
-                1,
-            )
+        for s in squares(weak & self.rook_attacks) {
+            score.add(ROOK_THREAT[p.at(s) as usize], 1)
         }
         if weak & self.king.king() != 0 {
             score.add((24, 89), 1)
         }
         score.add((69, 36), n(weak & (!e.all | pieces & self.double)));
-        score.0 += 14 * n(weak & e.attacks(Queen));
+        score.0 += 14 * n(weak & e.queen_attacks);
         score.add((7, 7), n(e.all & !protected & self.all));
         let safe = !e.all | self.all;
         score.add((173, 94), n(attacks(c, own & safe) & pieces));
@@ -687,28 +741,14 @@ impl<'a> Activity<'a> {
         if p.get(!c, Queen).is_power_of_two() {
             let q = first(p.get(!c, Queen));
             let safe = self.area & !protected;
-            score.add((16, 11), n(self.attacks(Knight) & q.knight() & safe));
-            let sliders =
-                self.attacks(Bishop) & q.lines(true) | self.attacks(Rook) & q.lines(false);
+            score.add((16, 11), n(self.knight_attacks & q.knight() & safe));
+            let sliders = self.bishop_attacks & q.lines(true) | self.rook_attacks & q.lines(false);
             score.add((60, 18), n(sliders & e.queen_rays & safe & self.double))
         }
         let helpers = advance(c, own) & !p.side(!c) & (!e.double | self.all);
         for s in squares(self.pawns.passed & (!advance(!c, p.get(!c, Pawn)) | adjacent(helpers))) {
             let r = c.relative(s.rank()) as i32;
-            score.add(
-                [
-                    (0, 0),
-                    (10, 28),
-                    (17, 33),
-                    (15, 41),
-                    (62, 72),
-                    (168, 177),
-                    (276, 260),
-                    (384, 360),
-                    (492, 460),
-                ][r as usize],
-                1,
-            );
+            score.add(PASSED[r as usize], 1);
             score.add((11, 8), -edge(s.file()));
             if r <= 2 {
                 continue;
@@ -775,21 +815,21 @@ impl<'a> Activity<'a> {
         let k = self.king;
         let c = self.c;
         score.add(shelter.pair(), 1);
-        let weak = e.all & !self.double & (!self.all | k.king() | self.attacks(Queen));
+        let weak = e.all & !self.double & (!self.all | k.king() | self.queen_attacks);
         let safe = !p.side(!c) & (!self.all | weak & e.double);
         let occ = p.all() ^ p.get(c, Queen);
         let r = k.rook(occ);
         let b = k.bishop(occ);
-        let rook = r & safe & e.attacks(Rook);
-        let queen = (r | b) & e.attacks(Queen) & safe & !self.attacks(Queen) & !rook;
-        let bishop = b & e.attacks(Bishop) & safe & !queen;
-        let knight = k.knight() & e.attacks(Knight);
+        let rook = r & safe & e.rook_attacks;
+        let queen = (r | b) & e.queen_attacks & safe & !self.queen_attacks & !rook;
+        let bishop = b & e.bishop_attacks & safe & !queen;
+        let knight = k.knight() & e.knight_attacks;
         let mut danger = 0;
         let mut unsafe_checks = 0;
         for (checks, base, scale, other) in [
-            (rook, 1084, 175, r & e.attacks(Rook)),
+            (rook, 1084, 175, r & e.rook_attacks),
             (queen, 772, 145, 0),
-            (bishop, 645, 150, b & e.attacks(Bishop)),
+            (bishop, 645, 150, b & e.bishop_attacks),
             (knight & safe, 792, 162, knight),
         ] {
             if checks == 0 {
@@ -821,7 +861,7 @@ impl<'a> Activity<'a> {
             + e.mobility.0
             - self.mobility.0
             - 873 * i32::from(p.get(!c, Queen) == 0)
-            - 100 * i32::from(self.attacks(Knight) & k.king() != 0)
+            - 100 * i32::from(self.knight_attacks & k.king() != 0)
             - 6 * shelter.0 / 8
             - 4 * n(self.all & camp)
             + 37;
@@ -869,13 +909,25 @@ impl<'a> Activity<'a> {
             [-6, 51, 168, 34, -2, -22, -14, -14, -14, 0],
             [-15, -11, 101, 4, 11, -15, -29, -29, -29, 0],
         ];
+        static BLOCKED_STORM: [(i32, i32); 10] = [
+            (0, 0),
+            (0, 0),
+            (76, 78),
+            (-10, 15),
+            (-7, 10),
+            (-4, 6),
+            (-1, 2),
+            (0, 0),
+            (0, 0),
+            (0, 0),
+        ];
         let c = self.c;
         let mask = p.of(Pawn) & !ahead(!c, k);
         let mut score = Score(5, 5);
         let mid = k.file().clamp(1, 8);
         for f in mid - 1..=mid + 1 {
             let nearest = |b: Bits| {
-                let pawns = b & mask & (FILE_A << f);
+                let pawns = b & mask & MASKS.files[f as usize];
                 // Preserve the original Black shelter lookup's one-square offset.
                 if pawns == 0 {
                     0
@@ -890,21 +942,7 @@ impl<'a> Activity<'a> {
             let i = edge(f).min(3) as usize;
             score.0 += SHELTER[i][ours];
             if ours > 0 && ours + 1 == theirs {
-                score.add(
-                    [
-                        (0, 0),
-                        (0, 0),
-                        (76, 78),
-                        (-10, 15),
-                        (-7, 10),
-                        (-4, 6),
-                        (-1, 2),
-                        (0, 0),
-                        (0, 0),
-                        (0, 0),
-                    ][theirs],
-                    -1,
-                )
+                score.add(BLOCKED_STORM[theirs], -1)
             } else {
                 score.0 -= STORM[i][theirs]
             }

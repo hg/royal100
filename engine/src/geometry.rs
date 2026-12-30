@@ -62,11 +62,15 @@ impl Kind {
             ch.to_ascii_lowercase()
         }
     }
+    // Static storage keeps the native search from copying the whole
+    // array to the stack for a runtime piece lookup.
     pub const fn value(self) -> i32 {
-        [0, 124, 781, 825, 1276, 2500, 2538, 5000, 3000][self as usize]
+        static VALUES: [i32; 9] = [0, 124, 781, 825, 1276, 2500, 2538, 5000, 3000];
+        VALUES[self as usize]
     }
     pub const fn end_value(self) -> i32 {
-        [0, 206, 854, 915, 1380, 2500, 2682, 5000, 3000][self as usize]
+        static VALUES: [i32; 9] = [0, 206, 854, 915, 1380, 2500, 2682, 5000, 3000];
+        VALUES[self as usize]
     }
 }
 
@@ -101,7 +105,7 @@ impl Sq {
     pub fn push(self, c: Colour) -> Self {
         Sq((self.0 as i32 + 10 * c.sign()) as u8)
     }
-    pub fn king(self) -> Bits {
+    pub const fn king(self) -> Bits {
         ATTACKS[self.i()].king
     }
     pub fn knight(self) -> Bits {
