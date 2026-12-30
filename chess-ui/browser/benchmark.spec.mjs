@@ -2,7 +2,7 @@ import {expect,test} from "@playwright/test";
 import {resolve} from "node:path";
 import {throughput} from "../../bench/positions.mjs";
 
-async function start(page,mode,threads,reference) {
+async function start(page,threads,reference) {
   if(reference) {
     for(const name of ["royal100.js","royal100.wasm"]) {
       await page.route(`**/baseline/${name}`,route=>route.fulfill({
@@ -15,9 +15,9 @@ async function start(page,mode,threads,reference) {
   page.on("pageerror",error=>console.error(error));
   page.on("requestfailed",r=>console.error(r.url(),r.failure()));
   await page.addScriptTag({url:reference?"/baseline/royal100.js":"/engine/royal100.js"});
-  const info=await page.evaluate(async({mode,threads,legacy})=>{
+  const info=await page.evaluate(async({threads,legacy})=>{
     const begin=performance.now();
-    const worker=await Royal100(legacy?{}:{mode,threads});
+    const worker=await Royal100(legacy?{}:{threads});
     const query=(command,end)=>new Promise((resolve,reject)=>{
       const lines=[];
       function receive(line){
@@ -46,22 +46,20 @@ async function start(page,mode,threads,reference) {
       return {depth,nodes,ms,wall};
     };
     window.finish=()=>worker.terminate();
-    return {mode:legacy?"reference":worker.mode,count,startup:performance.now()-begin};
-  },{mode,threads,legacy:!!reference});
+    return {engine:legacy?"reference":"rust",count,startup:performance.now()-begin};
+  },{threads,legacy:!!reference});
   console.log(info);
   expect(info.count).toBe(threads);
-  if(!reference && mode!=="auto")expect(info.mode).toBe(mode);
   return page;
 }
 
 test("release search benchmark",async ({page,context})=>{
   test.skip(!process.env.BENCH);
   test.setTimeout(120000);
-  const mode=process.env.ROYAL100_WASM_MODE || "auto";
-  const threads=mode==="single"?1:2;
+  const threads=Number(process.env.BENCH_THREADS || 2);
   const reference=process.env.ROYAL100_REFERENCE_WASM;
-  const pages=[await start(page,mode,threads)];
-  if(reference)pages.push(await start(await context.newPage(),mode,threads,reference));
+  const pages=[await start(page,threads)];
+  if(reference)pages.push(await start(await context.newPage(),threads,reference));
   const samples=throughput.map(()=>pages.map(()=>[]));
   for(let round=0;round<8;round++)for(const [i,root] of throughput.entries()){
     const order=pages.map((_,j)=>j);
@@ -76,5 +74,5 @@ test("release search benchmark",async ({page,context})=>{
   const medians=samples.map(row=>row.map(runs=>
     runs.map(({nodes,ms})=>nodes/ms).sort((a,b)=>a-b)[3]));
   const geomean=reference?medians.reduce((p,[rust,cpp])=>p*rust/cpp,1)**(1/medians.length):undefined;
-  console.log(JSON.stringify({mode,threads,medians,geomean}));
+  console.log(JSON.stringify({threads,medians,geomean}));
 });

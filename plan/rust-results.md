@@ -45,8 +45,8 @@ including royal pieces of both colours restored 1.69 from 1.53.
 
 ## WASM memory and failure handling
 
-Run `ROYAL100_WASM_MODE=threaded node bench/memory.mjs` and repeat with
-`single`. Node 26.15.1 linear-memory high water marks (MiB, rounded):
+Run `node bench/memory.mjs` to measure the shared-memory module. These
+Node 26.15.1 high water marks (MiB, rounded) include the former single-thread module:
 
 | Module | Initial | After 70 immediate stops and resizes | Depth 10 | Cold BN after R | All nine tables, shrink and regrow |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -76,7 +76,7 @@ initializes used rows. Linux and single WASM retain lazy row allocation.
 To reproduce the longer stress run, choose two available CPUs:
 
 ```sh
-STRESS_CYCLES=50 ROYAL100_WASM_MODE=threaded taskset -c 5,6 node bench/memory.mjs
+STRESS_CYCLES=50 taskset -c 5,6 node bench/memory.mjs
 ```
 
 This completed all 2,070 immediate stops, including 50 additional shrink
@@ -137,13 +137,11 @@ and `CPP` pointing at the directory of saved executables:
 ```sh
 node bench/compare.mjs "$CPP/royal100" engine/royal100
 node bench/compare.mjs "$CPP/avx2/royal100" engine/rules
-for mode in single threaded; do
-  threads=1
-  if [ "$mode" = threaded ]; then threads=2; fi
+for threads in 1 2; do
   for check in rules endings; do
-    ROYAL100_WASM_MODE="$mode" node bench/compare.mjs "$CPP/royal100.js" engine/royal100.js "$threads" "$check"
+    node bench/compare.mjs "$CPP/royal100.js" engine/royal100.js "$threads" "$check"
   done
-  ROYAL100_WASM_MODE="$mode" BENCH=1 ROYAL100_REFERENCE_WASM="$CPP" \
+  BENCH_THREADS="$threads" BENCH=1 ROYAL100_REFERENCE_WASM="$CPP" \
     pnpm --dir chess-ui exec playwright test browser/benchmark.spec.mjs
 done
 ```

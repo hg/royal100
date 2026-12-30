@@ -94,14 +94,12 @@ async function message(data) {
     api.wasi_thread_start(data.id,data.arg);
     send({done:data.id});
   } else {
-    const threaded = data.mode === "threaded";
     const bytes = node ? require("node:fs").readFileSync(data.path)
       : await (await fetch(data.path)).arrayBuffer();
     moduleCode = await WebAssembly.compile(bytes);
-    if (threaded) memory = new WebAssembly.Memory({initial:64,maximum:32768,shared:true});
+    memory = new WebAssembly.Memory({initial:64,maximum:32768,shared:true});
     api = instantiate();
-    memory = api.memory;
-    if (threaded) api._initialize();
+    api._initialize();
     if (!api.initialize(Math.min(data.threads,api.max_threads()))) throw Error("Pool startup failed");
     send({ready:true,maxThreads:api.max_threads()});
   }

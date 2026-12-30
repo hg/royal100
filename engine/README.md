@@ -17,10 +17,10 @@ queues across searches. Only completed tables can supply a score.
 
 `js/royal100.js` exposes `Royal100()` in browsers and CommonJS. The
 dispatcher in `js/royal100.worker.js` hosts the ABI in `src/wasm.rs`.
-Only the threaded module uses shared memory and the WASI Preview 1 thread
-adapter. Its 16-thread cap includes the main search thread. Check the actual
+The WASM module uses shared memory and the WASI Preview 1 thread adapter.
+Its 16-thread cap includes the main search thread. Check the actual
 pool with `threads` and the linear memory high water mark with `memory`.
-Recheck both builds after stable Rust updates, especially the experimental
+Recheck the WASM build after stable Rust updates, especially the experimental
 WASI threads ABI. See [the measurement report](../plan/rust-results.md).
 
 Run `cargo test --locked` and `cargo test --locked --release` here.

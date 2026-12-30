@@ -1,5 +1,5 @@
 /target/
 /royal100
 /rules
-/royal100*.wasm
+/royal100.wasm
 /royal100*.js

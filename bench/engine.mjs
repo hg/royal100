@@ -12,15 +12,13 @@ export async function connect(path, threads=1, rules=false) {
   if (path.endsWith(".js")) {
     assert.ok(!rules,"Use UCI rules with WASM");
     const factory=createRequire(import.meta.url)(resolve(path));
-    const mode=process.env.ROYAL100_WASM_MODE || "auto";
-    const engine=await factory({threads,mode});
+    const engine=await factory({threads});
     const events=new EventEmitter();
     const lines=on(events,"line");
     engine.addMessageListener(text=>text.split(/\r?\n/).forEach(line=>events.emit("line",line)));
     write=text=>text.split("\n").forEach(line=>engine.postMessage(line));
     next=async()=> (await lines.next()).value[0];
     close=()=>engine.terminate();
-    if (engine.mode && mode!=="auto") assert.equal(engine.mode,mode);
   } else {
     const child=spawn(resolve(path),rules?["--rules"]:[],{stdio:["pipe","pipe","inherit"]});
     const input=createInterface({input:child.stdout})[Symbol.asyncIterator]();

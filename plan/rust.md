@@ -24,25 +24,20 @@ Keep a thin Makefile over Cargo so callers have predictable targets and paths:
 | --- | --- |
 | `make worker` | `engine/royal100`: multithreaded Linux release, `-C target-cpu=native`, tuned for the build machine. Default build ID `local`. |
 | `make rules` | Same complete engine for Linux x86-64, generic CPU plus `-C target-feature=+avx2`. Package as `dist/bin/rules` for `chess`. No host-specific extensions. |
-| `make build ARCH=wasm` | One browser/Node bundle: `royal100.js`, worker code, `royal100.threaded.wasm` and the independent `royal100.wasm` fallback. Load only the selected module. |
+| `make wasm` | Browser/Node bundle: `royal100.js`, `royal100.worker.js` and the shared-memory module `royal100.wasm`. |
 
 Keep CPU flags, target directories and outputs separate. Pass `BUILD_ID` through
 to Rust at compile time and verify a changed ID rebuilds the worker. Support
-`NATIVE_EXE` for staging. Keep the desktop deployment's `ROYAL100_STATIC=1`
-contract, e.g. with the stable Linux musl target; check the resulting binary's
-linkage and run it on the server. Keep release optimizations target-specific.
+`NATIVE_EXE` and `RULES_EXE` for staging their respective targets. Package static
+release binaries for desktop deployment and CI verification; check their linkage
+and run them on the server. Keep release optimizations target-specific.
 
 ### Toolchain decision: stable for all builds
 
 Use the latest stable Rust with precompiled target libraries. No nightly,
 `-Zbuild-std`, `RUSTC_BOOTSTRAP` or local toolchain replacement is needed.
-The existing Arch `rust` and `rust-wasm` packages provide both WASM targets.
-In CI, add both targets to stable with `rustup target add wasm32-unknown-unknown wasm32-wasip1-threads`.
-
-| Make target | Rust target | Runtime |
-| --- | --- | --- |
-| `wasm-single` | `wasm32-unknown-unknown` | One search thread, no shared memory. Can be built and run alone. |
-| `wasm-threaded` | `wasm32-wasip1-threads` | Rust `std::thread` with shared WASM memory and a JS host for WASI Preview 1 and thread spawning. |
+The Arch `rust` and `rust-wasm` packages provide `wasm32-wasip1-threads`.
+With rustup, install it with `rustup target add wasm32-wasip1-threads`.
 
 **Verified 2026-12-29:** Rust 1.101.0 matched the [stable release manifest](https://static.rust-lang.org/dist/channel-rust-stable.toml).
 An optimized `cdylib` built with `--target wasm32-wasip1-threads` and
@@ -57,11 +52,12 @@ The [threaded target](https://doc.rust-lang.org/stable/rustc/platform-support/wa
 ships on stable, but its WASI threads interface is experimental. Keep the host
 adapter isolated and test it on each stable update. Forcing `+atomics` on
 `wasm32-unknown-unknown` produced an unstable-feature warning and a shared-memory
-link failure with its distributed `std`. Use that target only for single-thread WASM.
+link failure with its distributed `std`.
 
 ## Implementation sequence
 
-Checked items record completed work on `rust-migration`. See
+Checked items record completed work on `rust-migration`, including the former
+single-thread WASM fallback, desktop Git archive and CI publishing. See
 [the migration report](rust-results.md) for evidence and remaining release checks.
 
 ### 1. Capture the C++ baseline and prototype WASM
@@ -258,13 +254,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --release
 make worker
-make build ARCH=wasm
 cd ..
 
 node --test engine/tests/blackbox/*.test.mjs
-for mode in single threaded; do
-  ROYAL100_WASM_MODE="$mode" ROYAL100_WASM=engine/royal100.js node --test engine/tests/blackbox/*.test.mjs
-done
 node chess-ui/browser/rules.mjs
 node chess-ui/browser/search.mjs
 go -C server test -count=1 ./...
@@ -272,21 +264,19 @@ go -C server test -count=1 ./...
 bash deploy/package.sh "$(git rev-parse HEAD)"
 ROYAL100_ENGINE=dist/bin/rules ROYAL100_BUILD_ID="$(git rev-parse HEAD)" \
   node --test engine/tests/blackbox/*.test.mjs
-make -C engine install-wasm
 pnpm --dir chess-ui test
-pnpm --dir chess-ui build
-for mode in single threaded; do
-  ROYAL100_WASM_MODE="$mode" pnpm --dir chess-ui exec playwright test
-  ROYAL100_WASM_MODE="$mode" BENCH=1 pnpm --dir chess-ui exec playwright test browser/benchmark.spec.mjs
+ROYAL100_WASM=dist/web/engine/royal100.js node --test engine/tests/blackbox/*.test.mjs
+ROYAL100_RELEASE_BIN="$PWD/dist/bin" pnpm --dir chess-ui exec playwright test
+for threads in 1 2; do
+  BENCH_THREADS="$threads" BENCH=1 pnpm --dir chess-ui exec playwright test browser/benchmark.spec.mjs
 done
 REHEARSE=1 pnpm --dir chess-ui exec playwright test browser/release.spec.mjs
 ```
 
 `deploy/verify.sh` automates the correctness suites and packaged rehearsal.
 `install-wasm` stages the full bundle into `chess-ui/public/engine/`.
-Both test harnesses accept `ROYAL100_WASM_MODE`. Forced mode must verify
-which module ran and fail on silent fallback. Test automatic selection and
-fallback separately. Run AVX2 tests on a capable host. Ensure Go's real-worker
+The WASM tests verify pool sizing, startup failure and continued play after
+failed growth. Run AVX2 tests on a capable host. Ensure Go's real-worker
 tests ran; they can skip when the binary is absent. Smoke-test native self-play with
 `node chess-ui/scripts/self-play.mjs --depth 2 --jobs 1 --iterations 1`. Finally,
 with access to `chess`, run `./deploy/chess.sh --check` to verify the exact

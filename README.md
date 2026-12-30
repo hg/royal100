@@ -24,16 +24,15 @@ Use stable Rust on Linux with GNU Make. With rustup:
 
 ```sh
 rustup update stable
-rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
+rustup target add wasm32-wasip1-threads
 make -C engine worker        # engine/royal100, optimized for this CPU
 make -C engine rules         # engine/rules, x86-64 with AVX2
-make -C engine install-wasm  # build and install both modules and JS into the UI
+make -C engine install-wasm  # build and install the WASM module and JS into the UI
 ```
 
-`make -C engine build ARCH=wasm` leaves the bundle in `engine/`. Use
-`wasm-single` or `wasm-threaded` to build just one module. Cargo builds use
-the committed lockfile. `BUILD_ID` defaults to `local`; pass an absolute
-`NATIVE_EXE` to stage a native executable elsewhere. The C++ archive in
+`make -C engine wasm` leaves the bundle in `engine/`. Cargo builds use the
+committed lockfile. `BUILD_ID` defaults to `local`; pass an absolute
+`NATIVE_EXE` or `RULES_EXE` to change the corresponding executable path. The C++ archive in
 `engine-cpp/` is outside the build. See [engine notes](engine/README.md)
 and the [migration report](plan/rust-results.md).
 
@@ -54,15 +53,13 @@ The generated combinations tests mix rules that rarely occur together, then expl
 
 ### WebAssembly
 
-The bundle supports Node.js and browsers. Keep `royal100.js`, `royal100.worker.js`, `royal100.wasm` and `royal100.threaded.wasm` together:
+Keep `royal100.js`, `royal100.worker.js`, and `royal100.wasm` together. The bundle supports Node.js and browsers with cross-origin isolation and shared WebAssembly memory:
 
 ```sh
-for mode in single threaded; do
-  ROYAL100_WASM_MODE="$mode" ROYAL100_WASM=engine/royal100.js node --test engine/tests/blackbox/*.test.mjs
-done
+ROYAL100_WASM=engine/royal100.js node --test engine/tests/blackbox/*.test.mjs
 ```
 
-The suite uses `rules <json>` and checks command ordering, pool sizing, listener removal and replacing a running module. Offline games use single-thread WASM for fixed depths and as a fallback when shared memory or helper startup is unavailable.
+The suite uses `rules <json>` and checks command ordering, pool sizing, listener removal and replacing a running module. Fixed-depth offline games use one search thread in the same module.
 
 For browser integration, install the UI dependencies and run `make -C engine worker install-wasm`. Then run Playwright (set `CHROMIUM` if using a system browser):
 
@@ -70,7 +67,7 @@ For browser integration, install the UI dependencies and run `make -C engine wor
 pnpm --dir chess-ui exec playwright test browser/rules.spec.mjs browser/offline.spec.mjs
 ```
 
-`bash deploy/verify.sh` runs the release checks locally with a full Git history, Rust, Go with SQLite build prerequisites, Node 26, pnpm, Chromium and Caddy. It builds and tests `dist/bin/royal100` (Go) and `dist/bin/rules` (Rust) with the same Git revision.
+GitHub Actions runs `bash deploy/verify.sh` to verify the release. To run the same checks locally, use a full Git checkout with the release build dependencies below, Node 26, Chromium and Caddy. The checks use the packaged binaries in `dist/bin/` and rehearse the release through Caddy with the packaged site in `dist/web/`.
 
 ## Find engine loops with self-play
 
@@ -87,6 +84,8 @@ The runner saves only 50-move draws with detected loops. It skips endings proven
 
 ## Deploy from the desktop
 
-Run `./deploy/chess.sh` to build locally and deploy directly over `ssh chess` without GitHub CI. The script uses the current working tree; `git add` any new source files first. It expects both Rust WASM targets, static Linux libraries, Go, pnpm, binutils, zstd, rsync and non-interactive SSH and sudo on `chess`.
+Run `./deploy/chess.sh` to deploy over `ssh chess`. The script builds from a clean checkout with no staged, unstaged or untracked files and uses the `HEAD` commit hash as the build ID. Desktop deployment needs rsync and non-interactive SSH and sudo on `chess`.
+
+`bash deploy/package.sh` builds the same release used by desktop deployment and verification. It writes the static Go server and Rust worker to `dist/bin/`, the compressed UI bundle to `dist/web/`, and a checksum manifest to `dist/SHA256SUMS`. The build needs the `wasm32-wasip1-threads` Rust target, static Linux libraries, Go, binutils, zstd, and UI dependencies installed with `pnpm --dir chess-ui install --frozen-lockfile`.
 
 Use `./deploy/chess.sh --check` to build, upload and verify startup against a temporary database without publishing. A live deployment backs up the previous release on `chess` and restores it if deployment checks fail.

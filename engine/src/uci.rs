@@ -9,9 +9,7 @@ use crate::{
 use std::sync::{Arc, atomic::Ordering::Relaxed, mpsc};
 use std::thread;
 
-pub const MAX_THREADS: usize = if cfg!(target_os = "unknown") {
-    1
-} else if cfg!(target_arch = "wasm32") {
+pub const MAX_THREADS: usize = if cfg!(target_arch = "wasm32") {
     // MiB: shared tables, scratch and histories; per-search-thread budget;
     // allocator and resize headroom. See plan/rust-results.md.
     const SHARED: usize = 896;

@@ -5,8 +5,7 @@ import {connect} from "./engine.mjs";
 import {endings} from "./positions.mjs";
 
 const engine = await connect(process.argv[2] || "engine/royal100.js");
-const threaded = process.env.ROYAL100_WASM_MODE === "threaded";
-const cap = threaded ? 16 : 1;
+const cap = 16;
 async function report(label) {
   const [line] = await engine.command("memory", /^memory:/);
   const bytes = Number(line.split(" ")[1]);

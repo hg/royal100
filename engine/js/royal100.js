@@ -9,7 +9,7 @@ const Royal100 = (() => {
     ? worker.on(type, fn)
     : worker.addEventListener(type, event => fn(type === "message" ? event.data : event));
 
-  function start(options, mode) {
+  return function start(options = {}) {
     return new Promise((resolve, reject) => {
       const file = options.locateFile || locate;
       const worker = new WorkerClass(file("royal100.worker.js"));
@@ -67,7 +67,7 @@ const Royal100 = (() => {
           clearTimeout(timeout);
           ready = true;
           resolve({
-            mode, maxThreads: message.maxThreads,
+            maxThreads: message.maxThreads,
             addMessageListener: fn => listeners.add(fn),
             removeMessageListener: fn => listeners.delete(fn),
             postMessage: command => { if (live) worker.postMessage(command); },
@@ -76,21 +76,10 @@ const Royal100 = (() => {
         }
       });
       worker.postMessage({
-        mode, threads: options.threads || 1,
-        path: file(mode === "threaded" ? "royal100.threaded.wasm" : "royal100.wasm"),
+        threads: options.threads || 1,
+        path: file("royal100.wasm"),
       });
     });
-  }
-  return async (options = {}) => {
-    const mode = options.mode || "auto";
-    if (mode !== "auto" && mode !== "threaded" && mode !== "single") throw Error("Invalid WASM mode");
-    const shared = typeof SharedArrayBuffer === "function" && typeof Atomics === "object" &&
-      (node || globalThis.crossOriginIsolated);
-    if (mode === "threaded" || (mode === "auto" && shared && options.threads !== 1)) {
-      try { return await start(options, "threaded"); }
-      catch (error) { if (mode === "threaded") throw error; }
-    }
-    return start(options, "single");
   };
 })();
 if (typeof module === "object") module.exports = Royal100;

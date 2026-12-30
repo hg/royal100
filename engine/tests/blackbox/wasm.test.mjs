@@ -41,7 +41,8 @@ test("WASM: commands stay ordered during startup, pool growth and shrink", wasmO
 test("WASM: reported capacity and actual pool size survive resize and stop", inProcessWasm, async t => {
   const engine = await loadWasm(wasmScript);
   t.after(() => engine.terminate());
-  const max = engine.mode === "single" ? 1 : 16;
+  const max = 16;
+  assert.equal(engine.maxThreads, max);
   const options = await messages(engine, ["uci"], /^uciok$/);
   assert.ok(options.includes(`option name Threads type spin default 1 min 1 max ${max}`));
   for (const requested of [1,4,1,3,max+1,128,1]) {

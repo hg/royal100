@@ -11,14 +11,24 @@ case "$#:${1:-}" in
   *) echo "$usage" >&2; exit 2 ;;
 esac
 
+build=$(git rev-parse HEAD)
+check_checkout() {
+  local changes
+  changes=$(git status --porcelain --untracked-files=all)
+  if [[ -n $changes ]]; then
+    printf 'Deployment requires a clean checkout:\n%s\n' "$changes" >&2
+    exit 1
+  fi
+  if [[ $(git rev-parse HEAD) != "$build" ]]; then
+    echo "HEAD changed during the build; rerun deployment." >&2
+    exit 1
+  fi
+}
+check_checkout
+
 ssh_chess=(ssh -o BatchMode=yes chess)
 if [[ $mode == deploy ]]; then
   "${ssh_chess[@]}" sudo -n true
-fi
-untracked=$(git ls-files --others --exclude-standard -- chess-ui engine server)
-if [[ -n $untracked ]]; then
-  printf 'Stage or ignore these files before building:\n%s\n' "$untracked" >&2
-  exit 1
 fi
 
 stage=$(mktemp -d)
@@ -31,25 +41,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Snapshot working changes for a clean build without changing the Git index.
-index_tree=$(git write-tree)
-GIT_INDEX_FILE="$stage/index" git read-tree "$index_tree"
-GIT_INDEX_FILE="$stage/index" git add -u
-build=$(GIT_INDEX_FILE="$stage/index" git write-tree)
-git archive "$build" deploy/package.sh engine server chess-ui | tar -x -C "$stage"
-
 echo "Building $build on this desktop"
-ROYAL100_STATIC=1 bash "$stage/deploy/package.sh" "$build" "$stage/bin"
-make -C "$stage/engine" install-wasm BUILD_ID="$build"
-pnpm --dir "$stage/chess-ui" install --frozen-lockfile
-pnpm --dir "$stage/chess-ui" build
-mv "$stage/chess-ui/build" "$stage/web"
-zstd -qrk16 "$stage/web"
-(
-  cd "$stage"
-  find bin web -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-)
+pnpm --dir chess-ui install --frozen-lockfile
+bash deploy/package.sh "$build" "$stage"
 
+check_checkout
 echo "Staging release on chess"
 upload=$("${ssh_chess[@]}" mktemp -d /tmp/royal100-deploy.XXXXXXXX)
 [[ $upload =~ ^/tmp/royal100-deploy\.[[:alnum:]]{8}$ ]]

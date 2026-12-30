@@ -23,7 +23,7 @@ export interface EngineTransport {
 }
 
 export async function offlineWorker(): Promise<EngineTransport> {
-  const worker = new Worker("/engine/offline.js", {name: window.__ROYAL100_WASM_MODE ?? "auto"});
+  const worker = new Worker("/engine/offline.js");
   let receive: ((line: string) => void) | undefined;
   worker.onmessage = ({data}) => receive?.(data);
   worker.onerror = worker.onmessageerror = () => receive?.("error worker");

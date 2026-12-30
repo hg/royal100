@@ -1,30 +1,28 @@
 import {expect,test} from "@playwright/test";
 
-test("automatic selection loads only the chosen module and works without shared memory", async ({page})=>{
+test("one WASM module supports both one and multiple search threads", async ({page})=>{
   const downloads=[];
   page.on("request",r=>{if(r.url().endsWith(".wasm"))downloads.push(r.url().split("/").pop())});
   await page.goto("/?play=offline");
   await page.addScriptTag({url:"/engine/royal100.js"});
-  const modes=await page.evaluate(async()=>{
-    const modes=[];
-    for(const threads of [1,4,128]) {
-      if(threads===128) Object.defineProperty(window,"SharedArrayBuffer",{value:undefined});
+  const sizes=await page.evaluate(async()=>{
+    const sizes=[];
+    for(const threads of [1,4]) {
       const e=await Royal100({threads});
-      modes.push(e.mode);
       const size=await new Promise(resolve=>{
         e.addMessageListener(resolve);
         e.postMessage("threads");
       });
-      modes.push(size);
+      sizes.push(size);
       e.terminate();
     }
-    return modes;
+    return sizes;
   });
-  expect(modes).toEqual(["single","threads: 1","threaded","threads: 4","single","threads: 1"]);
-  expect(downloads).toEqual(["royal100.wasm","royal100.threaded.wasm","royal100.wasm"]);
+  expect(sizes).toEqual(["threads: 1","threads: 4"]);
+  expect(downloads).toEqual(["royal100.wasm","royal100.wasm"]);
 });
 
-for(const failure of ["helper", "allocation"]) test(`${failure} failure falls back at startup and preserves an idle pool`, async ({page})=>{
+for(const failure of ["helper", "allocation"]) test(`${failure} failure cleans up at startup and preserves an idle pool`, async ({page})=>{
   if(failure==="allocation") {
     // Give the real WASI allocator room for three threads but not four.
     await page.route("**/royal100.worker.js",async route=>{
@@ -50,12 +48,10 @@ for(const failure of ["helper", "allocation"]) test(`${failure} failure falls ba
     };
   },failure);
   await page.addScriptTag({url:"/engine/royal100.js"});
+  await expect(page.evaluate(()=>Royal100({threads:4}))).rejects.toThrow("Pool startup failed");
+  expect(await page.evaluate(()=>workers.size)).toBe(0);
   const result=await page.evaluate(async()=>{
-    const fallback=await Royal100({threads:4});
-    const mode=fallback.mode;
-    const size=workers.size;
-    fallback.terminate();
-    const e=await Royal100({mode:"threaded",threads:2});
+    const e=await Royal100({threads:2});
     const lines=await new Promise(resolve=>{
       const lines=[];
       e.addMessageListener(line=>{
@@ -65,10 +61,10 @@ for(const failure of ["helper", "allocation"]) test(`${failure} failure falls ba
       for(const cmd of ["setoption name Threads value 4","threads","go depth 2 searchmoves b1c3"])e.postMessage(cmd);
     });
     window.pool=e;
-    return [size,mode,...lines];
+    return lines;
   });
-  expect(result.slice(0,4)).toEqual([1,"single","error threads","threads: 2"]);
-  expect(result[4]).toMatch(/^bestmove b1c3/);
+  expect(result.slice(0,2)).toEqual(["error threads","threads: 2"]);
+  expect(result[2]).toMatch(/^bestmove b1c3/);
   await expect.poll(()=>page.evaluate(()=>workers.size)).toBe(2);
   await page.evaluate(()=>pool.terminate());
   expect(await page.evaluate(()=>workers.size)).toBe(0);

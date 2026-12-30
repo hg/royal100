@@ -120,7 +120,7 @@ async function ending(engines,fen,expected,interrupt) {
 }
 
 assert.ok(reference && candidate && ["speed","journal","rules","endings","all"].includes(part));
-log({paths,threads,part,node:process.version,mode:process.env.ROYAL100_WASM_MODE});
+log({paths,threads,part,node:process.version});
 if(part==="rules" || part==="all") {
   for(const worker of reference.endsWith(".js")?[false]:[true,false])
     await pair(engines=>latency(engines,worker),worker);
