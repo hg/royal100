@@ -3,7 +3,7 @@
 use crate::{
     board::*,
     endgame::{MATE, Tables},
-    eval::Evaluator,
+    eval::{Evaluator, Scores},
     geometry::*,
     rules::Game,
 };
@@ -176,6 +176,7 @@ pub struct Job {
     pub game: Game,
     pub roots: Vec<Action>,
     pub tables: Tables,
+    pub scores: Scores,
     pub shared: Arc<Shared>,
     pub depth: i32,
     pub multi: usize,
@@ -400,11 +401,11 @@ impl Frame {
             return self.finish(if self.check && self.ply != 0 {
                 0
             } else {
-                cache.evaluate_keyed(p, self.key)
+                cache.evaluate(p, self.key, &job.scores)
             });
         }
         if !p.pending && !self.check {
-            self.eval = cache.evaluate_keyed(p, self.key);
+            self.eval = cache.evaluate(p, self.key, &job.scores);
             if self.depth <= 0 {
                 if self.eval >= self.beta {
                     return self.finish(self.eval);

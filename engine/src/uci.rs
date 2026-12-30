@@ -1,7 +1,7 @@
 use crate::{
     board::*,
     endgame::{MATE, Store, Table},
-    eval::Evaluator,
+    eval::{Evaluator, Scores},
     geometry::*,
     rules::{Codec, Game},
     search::*,
@@ -212,6 +212,7 @@ pub struct Engine {
     helpers: Vec<Helper>,
     store: Store,
     cache: Evaluator,
+    scores: Scores,
     #[cfg(target_os = "wasi")]
     continuations: Arc<Continuations>,
     run: Option<Run>,
@@ -225,6 +226,7 @@ impl Engine {
             helpers: vec![],
             store: Store::default(),
             cache: Evaluator::new().ok()?,
+            scores: Scores::new(1).ok()?,
             #[cfg(target_os = "wasi")]
             continuations: Continuations::new()?,
             run: None,
@@ -238,6 +240,9 @@ impl Engine {
             return false;
         }
         let n = count.clamp(1, MAX_THREADS) - 1;
+        let Ok(scores) = self.scores.resized(n + 1) else {
+            return false;
+        };
         let old = self.helpers.len();
         self.helpers.truncate(n);
         for id in old + 1..=n {
@@ -247,6 +252,7 @@ impl Engine {
             };
             self.helpers.push(h)
         }
+        self.scores = scores;
         true
     }
     pub fn threads(&self) -> usize {
@@ -359,7 +365,7 @@ impl Engine {
             "eval" if p.checkers() != 0 => out("Final evaluation: none (in check)".into()),
             "eval" => out(format!(
                 "Final evaluation: {:.2} (white side)",
-                (self.cache.evaluate(p) * p.turn.sign()) as f64 / 206.
+                (self.cache.evaluate(p, p.key(), &self.scores) * p.turn.sign()) as f64 / 206.
             )),
             "compiler" => out(format!(
                 "Rust {} {}",
@@ -560,6 +566,7 @@ impl Engine {
                 game: self.root.clone(),
                 roots: run.roots.clone(),
                 tables: self.store.tables.clone(),
+                scores: self.scores.clone(),
                 shared: run.shared.clone(),
                 depth: run.limits.depth,
                 multi: self.options.multi,

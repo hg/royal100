@@ -344,6 +344,77 @@ perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- \
 diff -u base.txt new.txt
 ```
 
+### Multi-threaded static evaluation
+
+With eight native search threads at `d8b7946`, `perf record -e cycles:u`
+put 38% of samples in static evaluation, including pawn and shelter work.
+The workers had private score caches even when they reached the same
+position. A short trial with eight threads and 375 ms per search found
+that pooling all 8 MiB outperformed sharing just 1 MiB. The earlier
+`perf` hot spot in quiet scoring also showed up in local cache fills,
+but filtering refutations by destination did not improve throughput.
+
+Each search job now carries a reference to the engine's score cache.
+One relaxed atomic load reads the key and score together. Concurrent
+replacement can cost another evaluation, but cannot mix two entries.
+Halfmove scaling remains local, as do the larger pawn and shelter records.
+The table size rounds the worker count up to a power of two, capped at
+8 MiB native or 4 MiB WASM. At four and eight threads the total score
+cache allocation matches the previous per-worker caches combined.
+Shrinking the pool keeps the table so the operation needs no allocation.
+The 50-cycle WASM stress run completed 2,070 immediate stops and all
+nine table builds. Linear memory peaked at 282.31 MiB. Chromium passed
+the pool resize and failure tests in both modes.
+
+The opt-in `journal` benchmark replays 6, 35 and 65 actions from the first
+game of each pair in `royal-10-threaded.jsonl`, including a pending
+coronation. It alternates engines, discards one warm-up round and takes
+the median of three 250 ms searches per position. Both timed benchmarks
+check the returned action against the root's legal actions. Individual
+scores, PVs and moves can vary with thread scheduling.
+
+On the Ryzen 7 7700, `speed` gave the following medians in thousands of
+nodes/second (baseline / pooled). The last column is the geometric mean
+of the four ratios. The four-thread run was repeated on CPUs 4–7 after
+seeing outliers below half the median on CPUs 0–3 (initial gain 1.7%).
+
+| Threads | Opening | Prefix | Middlegame | Repetition | Change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 4993 / 4982 | 5089 / 5212 | 5335 / 5374 | 6867 / 7051 | +1.4% |
+| 8 | 9334 / 9515 | 9513 / 9880 | 9915 / 10253 | 12874 / 13165 | +2.9% |
+
+`perf stat` wrapped each engine separately. Across the full `speed` run,
+including warm-up, user cycles per node fell from 3,808 to 3,756 at four
+threads and 3,985 to 3,860 at eight. At eight threads instructions per
+node fell from 12,215 to 11,817 while hardware cache misses per node
+rose from 5.24 to 5.46. The median completed main-thread depth was 17
+for both builds at both thread counts.
+
+At the 250 ms game budget, `journal` gave these geometric means of the
+30 median throughputs, in thousands of nodes/second. The four-thread
+repeat used the same CPU change as `speed` (initial gain 3.0%).
+
+| Threads | Baseline | Pooled | Change | Faster positions |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 6208 | 6372 | +2.6% | 23/30 |
+| 8 | 11726 | 12340 | +5.2% | 29/30 |
+
+Median completed depth remained 15 in each case. These are throughput
+measurements; playing strength was not tested. The saved C++ worker
+confirmed all 608 timed answers in the reported runs were legal,
+including 16 coronation choices.
+
+The single-thread depth-16 traces and another 30 depth-10 journal roots
+matched the baseline. Rust tests, native and both WASM black-box suites
+and 2,899 differential replay transitions passed.
+
+```sh
+for mode in speed journal; do
+  taskset -c 4-7 node bench/compare.mjs "$BASE_NATIVE" "$NEW_NATIVE" 4 "$mode"
+  taskset -c 0-7 node bench/compare.mjs "$BASE_NATIVE" "$NEW_NATIVE" 8 "$mode"
+done
+```
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

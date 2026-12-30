@@ -1,5 +1,9 @@
 //! Classical evaluation. Only pawn-dependent terms use the pawn key alone.
 use crate::{board::Position, geometry::*, psqt::MOBILITY};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering::Relaxed},
+};
 
 #[derive(Default, Clone, Copy)]
 struct Score(i32, i32);
@@ -56,18 +60,30 @@ const EVEN: Bits = (ALL / ((1 << 20) - 1)) * 0b1010101010_0101010101;
 
 #[test]
 fn score_cache_handles_zero_keys_and_collisions() {
-    let mut cache = Evaluator::new().unwrap();
-    let mut p = Position::parse("55/55/4r3k1/55/55/55/5K4/55/55/55 w - - - 0 1").unwrap();
-    let score = cache.evaluate_keyed(&p, 0);
-    assert!(score < 0);
-    assert_eq!(cache.evaluate_keyed(&p, 0), score);
+    let scores = Scores::new(1).unwrap();
+    let helper = scores.clone();
+    assert_eq!(scores.get_or_insert_with(0, || -31000), -31000);
+    assert_eq!(helper.get_or_insert_with(0, || unreachable!()), -31000);
 
     // A different key in the same slot must replace the negative score.
-    p.turn = Black;
-    let collision = cache.scores.len() as u64;
-    assert_eq!(cache.evaluate_keyed(&p, collision), -score);
-    p.turn = White;
-    assert_eq!(cache.evaluate_keyed(&p, 0), score);
+    let collision = scores.0.len() as u64;
+    assert_eq!(helper.get_or_insert_with(collision, || 31000), 31000);
+    assert_eq!(scores.get_or_insert_with(0, || 42), 42);
+}
+
+#[test]
+fn workers_can_replace_the_same_score_slot() {
+    let scores = Scores::new(2).unwrap();
+    std::thread::scope(|scope| {
+        for (key, score) in [(0, 123), (scores.0.len() as u64, -456)] {
+            let scores = &scores;
+            scope.spawn(move || {
+                for _ in 0..10000 {
+                    assert_eq!(scores.get_or_insert_with(key, || score), score);
+                }
+            });
+        }
+    });
 }
 
 #[test]
@@ -81,24 +97,31 @@ fn pinned_queen_retains_rays_for_threats() {
 
 #[test]
 fn cached_scores_respect_position_and_clock() {
+    let scores = Scores::new(1).unwrap();
     let mut warm = Evaluator::new().unwrap();
+    let mut evaluate = |p: &Position| warm.evaluate(p, p.key(), &scores);
+    let fresh = |p: &Position| {
+        Evaluator::new()
+            .unwrap()
+            .evaluate(p, p.key(), &Scores::new(1).unwrap())
+    };
     let mut p = Position::parse(crate::board::START).unwrap();
-    let score = warm.evaluate(&p);
+    let score = evaluate(&p);
     assert_ne!(score, 0);
     p.half = 50;
-    assert_eq!(warm.evaluate(&p), score / 2);
+    assert_eq!(evaluate(&p), score / 2);
     p.half = 0;
     for turn in [Black, White] {
         p.turn = turn;
         p.castle[turn as usize] = [None; 2];
-        assert_eq!(warm.evaluate(&p), Evaluator::new().unwrap().evaluate(&p));
+        assert_eq!(evaluate(&p), fresh(&p));
     }
 
     // Changing only the king square must also invalidate cached shelter.
     for king in ["K9", "4K5", "9K"] {
         let fen = format!("9k/1pp7/55/55/55/55/55/55/4PPP3/{king} w - - - 0 1");
         let p = Position::parse(&fen).unwrap();
-        assert_eq!(warm.evaluate(&p), Evaluator::new().unwrap().evaluate(&p));
+        assert_eq!(evaluate(&p), fresh(&p));
     }
 }
 
@@ -191,20 +214,54 @@ pub struct Evaluator {
     // Shelter needs additional keys and must never be reused solely on
     // the basis of the pawn hash.
     shelters: Vec<[Shelter; 2]>,
-    // Static evaluation is a pure function of the position and clock.
-    // Cache the untapered value only; no search scores, moves or bounds.
-    scores: Vec<u64>,
 }
+
+// Only the static score before halfmove scaling is shared. The key and
+// score occupy one atomic word, so readers never see a torn replacement.
+#[derive(Clone)]
+pub struct Scores(Arc<Vec<AtomicU64>>);
 
 // The slot index already checks the low 16 bits of the position key.
 // Use those bits for the clamped score and keep the rest of the key.
-const SCORE_SLOTS: usize = if cfg!(target_arch = "wasm32") {
-    1 << 16
-} else {
-    1 << 17
-};
 const KEY_MASK: u64 = !0xffff;
 const EMPTY_SCORE: u64 = i16::MIN as u16 as u64;
+
+impl Scores {
+    fn slots(threads: usize) -> usize {
+        // Pool the original per-worker budget, rounded to a power of two.
+        let per_worker = if cfg!(target_arch = "wasm32") {
+            1 << 16
+        } else {
+            1 << 17
+        };
+        per_worker * threads.min(8).next_power_of_two()
+    }
+    pub fn new(threads: usize) -> Result<Self, ()> {
+        let slots = Self::slots(threads);
+        let mut scores = Vec::new();
+        scores.try_reserve_exact(slots).map_err(|_| ())?;
+        scores.resize_with(slots, || AtomicU64::new(EMPTY_SCORE));
+        Ok(Self(Arc::new(scores)))
+    }
+    pub fn resized(&self, threads: usize) -> Result<Self, ()> {
+        // Shrinking the pool must not require another allocation.
+        if self.0.len() >= Self::slots(threads) {
+            Ok(self.clone())
+        } else {
+            Self::new(threads)
+        }
+    }
+    fn get_or_insert_with(&self, key: u64, evaluate: impl FnOnce() -> i32) -> i32 {
+        let slot = &self.0[key as usize & (self.0.len() - 1)];
+        let stored = slot.load(Relaxed);
+        if stored != EMPTY_SCORE && stored & KEY_MASK == key & KEY_MASK {
+            return stored as i16 as i32;
+        }
+        let score = evaluate().clamp(-31000, 31000);
+        slot.store((key & KEY_MASK) | score as u16 as u64, Relaxed);
+        score
+    }
+}
 
 impl Evaluator {
     pub fn new() -> Result<Self, ()> {
@@ -214,13 +271,9 @@ impl Evaluator {
         let mut shelters = Vec::new();
         shelters.try_reserve_exact(4096).map_err(|_| ())?;
         shelters.resize(4096, Default::default());
-        let mut scores = Vec::new();
-        scores.try_reserve_exact(SCORE_SLOTS).map_err(|_| ())?;
-        scores.resize(SCORE_SLOTS, EMPTY_SCORE);
         Ok(Self {
             pawns: data,
             shelters,
-            scores,
         })
     }
     fn probe(&mut self, p: &Position) -> [Pawns; 2] {
@@ -230,24 +283,14 @@ impl Evaluator {
         }
         entry.1
     }
-    pub fn evaluate(&mut self, p: &Position) -> i32 {
-        self.evaluate_keyed(p, p.key())
-    }
-    pub(crate) fn evaluate_keyed(&mut self, p: &Position, key: u64) -> i32 {
-        let slot = key as usize & (SCORE_SLOTS - 1);
-        let stored = self.scores[slot];
-        let score = if stored != EMPTY_SCORE && stored & KEY_MASK == key & KEY_MASK {
-            stored as i16 as i32
-        } else {
-            let score = if let Some(v) = special(p) {
+    pub fn evaluate(&mut self, p: &Position, key: u64, scores: &Scores) -> i32 {
+        let score = scores.get_or_insert_with(key, || {
+            if let Some(v) = special(p) {
                 v * p.turn.sign()
             } else {
                 self.classical(p)
             }
-            .clamp(-31000, 31000);
-            self.scores[slot] = (key & KEY_MASK) | score as u16 as u64;
-            score
-        };
+        });
         score * (100 - p.half as i32).max(0) / 100
     }
     fn classical(&mut self, p: &Position) -> i32 {

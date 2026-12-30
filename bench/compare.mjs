@@ -1,5 +1,6 @@
-// node bench/compare.mjs reference candidate [threads] [speed|rules|endings|all]
+// node bench/compare.mjs reference candidate [threads] [speed|journal|rules|endings|all]
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {connect, normalized, random, side960} from "./engine.mjs";
 import {endings, start, throughput} from "./positions.mjs";
 
@@ -30,15 +31,25 @@ async function pair(work,rules=false) {
   }
 }
 
-async function speed(engines) {
-  const samples=throughput.map(()=>[[],[]]);
-  for(let round=0;round<8;round++) {
-    for(const [i,[fen,moves]] of throughput.entries()) {
+// Take one game per opening pair. Replay the prefixes so repetitions and
+// the pending coronation at action 35 retain their original context.
+function journalRoots() {
+  const url=new URL("../plan/rust-matches/royal-10-threaded.jsonl",import.meta.url);
+  const games=readFileSync(url,"utf8").trim().split("\n").slice(1).map(JSON.parse);
+  return games.filter((_,i)=>i%2===0).flatMap(({fen,actions})=>
+    [6,35,65].map(n=>[fen,actions.slice(0,n)]));
+}
+
+async function speed(engines,roots=throughput,movetime=1000,rounds=8) {
+  const samples=roots.map(()=>[[],[]]);
+  for(let round=0;round<rounds;round++) {
+    for(const [i,[fen,moves]] of roots.entries()) {
       for(const side of order(round+i)) {
         const engine=engines[side];
         const root=(await engine.install(fen,moves)).at(-1);
         assert.ok(!root.result && root.fen.split(" ")[0].replace(/[^a-z]/gi,"").length>=6);
-        const [wall,lines]=await elapsed(()=>engine.command("go movetime 1000",best));
+        const [wall,lines]=await elapsed(()=>engine.command(`go movetime ${movetime}`,best));
+        assert.ok(root.legal.includes(lines.at(-1).split(" ")[1]),lines.at(-1));
         const exit=lines.find(l=>l.startsWith("info string completed"));
         const [,depth,nodes,ms]=exit.match(/completed (\d+) nodes (\d+) ms (\d+)/).map(Number);
         assert.ok(nodes>0 && ms>0);
@@ -108,13 +119,14 @@ async function ending(engines,fen,expected,interrupt) {
   }
 }
 
-assert.ok(reference && candidate && ["speed","rules","endings","all"].includes(part));
+assert.ok(reference && candidate && ["speed","journal","rules","endings","all"].includes(part));
 log({paths,threads,part,node:process.version,mode:process.env.ROYAL100_WASM_MODE});
 if(part==="rules" || part==="all") {
   for(const worker of reference.endsWith(".js")?[false]:[true,false])
     await pair(engines=>latency(engines,worker),worker);
 }
 if(part==="speed" || part==="all")await pair(speed);
+if(part==="journal")await pair(engines=>speed(engines,journalRoots(),250,4));
 if(part==="endings" || part==="all") {
   await pair(async engines=>{
     for(const [side,e] of engines.entries()) {
