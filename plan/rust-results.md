@@ -473,6 +473,46 @@ perf report -i journal.data --stdio --sort symbol
 perf annotate -i journal.data --stdio --symbol '<royal100::search::Search>::step'
 ```
 
+### Pruning before position updates
+
+At `275ae5b`, the eight-thread journal profile put 38% of user cycles in
+`Search::step` and 6.7% in `Position::attackers`. The picker copied and
+played every candidate before pruning. With an opposing prince, the
+search already treats the move as non-checking for pruning, so it can
+wait until the move survives to build the child. Without a prince the
+picker still needs the child to determine check. Pending coronation
+choices still run immediately.
+
+The search loop now accepts a finished child directly and reuses its
+frame for a re-search. Keeping quiet generation and scoring out of line
+reduced the native `Search::step` symbol from 31.1 to 17.7 KiB. The move
+layout keeps the square bytes together. Only the legality check needs
+to exclude a captured attacker, so that caller masks the result instead
+of passing an extra 128-bit argument to every attack query.
+
+Eight native threads on CPUs 0–7 of the Ryzen 7 7700, same commands and
+units as above (`275ae5b` / updated):
+
+| Workload | Throughput | Change | Cycles/node | Instructions/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 14061 / 14808 | +5.3% | 2838 / 2703 | 8194 / 7748 | 15 / 15 |
+| `speed`, 1 s | 11712 / 12357 | +5.5% | 3456 / 3281 | 10247 / 9683 | 16 / 17 |
+
+All 34 positions improved. Repeating `journal` under `perf record -e
+cycles:u -F 1499` with the two builds gave +5.6%, again faster on all
+30 positions. The combined share of samples in `Position::play` and
+`Position::toggle` fell from 5.44% to 2.71%. Short trials of a larger
+score cache, paired cache entries and precomputed masks between squares
+gave no consistent gain and were discarded. Playing strength was not
+measured.
+
+The saved C++ worker confirmed all 544 timed answers were legal across
+the three runs. Single-thread fixed-depth and filtered MultiPV traces
+matched as above, along with 90 searches limited to 1, 127, 128, 129,
+1,024 or 10,000 nodes. Start-position perft 5 matched on every branch.
+Rust tests, native and both WASM black-box suites and the 2,899-transition
+differential replay passed.
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

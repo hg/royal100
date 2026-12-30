@@ -13,7 +13,9 @@ pub enum Special {
     EnPassant,
 }
 pub use Special::*;
+// Keep the two square bytes together when copying moves into and out of lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
 pub struct Move {
     pub from: Sq,
     pub to: Sq,
@@ -481,8 +483,8 @@ impl Position {
         other.ep = self.ep.map(|m| Move::new(mirror(m.from), mirror(m.to)));
         other
     }
-    pub fn attackers(&self, s: Sq, c: Colour, occ: Bits, exclude: Bits) -> Bits {
-        let them = self.side(c) & occ & !exclude;
+    fn attackers(&self, s: Sq, c: Colour, occ: Bits) -> Bits {
+        let them = self.side(c) & occ;
         let mut hits = (s.pawn(!c) & self.of(Pawn))
             | (s.knight() & self.of(Knight))
             | (s.king() & self.of(King));
@@ -502,7 +504,7 @@ impl Position {
         hits & them
     }
     pub fn checking(&self, c: Colour) -> Bits {
-        self.attackers(self.king(!c), c, self.all(), 0)
+        self.attackers(self.king(!c), c, self.all())
     }
     pub fn checkers(&self) -> Bits {
         if self.of(Prince).count_ones() > 1 {
@@ -569,7 +571,7 @@ impl Position {
         let mut wins = true;
         loop {
             c = !c;
-            let mut candidates = self.attackers(m.to, c, occ, 0);
+            let mut candidates = self.attackers(m.to, c, occ);
             if candidates == 0 {
                 break;
             }
@@ -587,7 +589,7 @@ impl Position {
                 .into_iter()
                 .find(|&k| self.of(k) & candidates != 0)
             else {
-                return wins ^ (self.attackers(m.to, !c, occ, 0) != 0);
+                return wins ^ (self.attackers(m.to, !c, occ) != 0);
             };
             swap = k.value() - swap;
             if swap < i32::from(wins) {
@@ -602,7 +604,7 @@ impl Position {
         for to in squares(push.from.between(push.to)) {
             for from in squares(self.get(us, Pawn) & to.pawn(!us)) {
                 let occ = (self.all() ^ push.to.bit() ^ from.bit()) | to.bit();
-                if self.attackers(self.king(us), !us, occ, 0) == 0
+                if self.attackers(self.king(us), !us, occ) == 0
                     && emit(Move {
                         from,
                         to,
@@ -805,7 +807,7 @@ impl Position {
                 let (kt, rt) = m.castle_squares();
                 let walk = king.between(kt) | kt.bit();
                 if (walk | rook.between(rt) | rt.bit()) & occ & !king.bit() & !rook.bit() == 0
-                    && squares(walk & !king.bit()).all(|s| self.attackers(s, !us, occ, 0) == 0)
+                    && squares(walk & !king.bit()).all(|s| self.attackers(s, !us, occ) == 0)
                     && try_move(m, ALL)
                 {
                     return true;
@@ -856,8 +858,10 @@ impl Position {
             direct & to.bit() != 0
                 || matches!(m.special, Promote(p) if enemy.attacks(p, occ) & to.bit() != 0)
         };
+        // The destination still blocks rays, but a captured piece there
+        // can no longer attack our king.
         if (unsafe_check || !prince && (k == King || pinned || checks != 0))
-            && self.attackers(our_king, !us, after, to.bit()) != 0
+            && self.attackers(our_king, !us, after) & !to.bit() != 0
         {
             return emit(m, false);
         }
@@ -1057,6 +1061,15 @@ impl Position {
         });
         count
     }
+}
+
+#[test]
+fn captured_checker_is_replaced_by_a_blocker() {
+    let p = Position::parse("4r4k/55/55/55/55/55/55/4r5/3B6/4K5 w - - - 0 1").unwrap();
+    let mut moves = vec![];
+    p.moves(&mut moves);
+    // Bxe3 removes the checking rook and blocks the other rook on e10.
+    assert!(moves.contains(&Play(Move::new(Sq(13), Sq(24)))));
 }
 
 #[test]

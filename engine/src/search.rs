@@ -509,6 +509,9 @@ impl Frame {
         }
         self.phase = Phase::Pick;
     }
+    // Keep quiet generation and scoring out of the main search loop.
+    // Nodes which cut off on a capture use neither.
+    #[inline(never)]
     fn add_refutations(&mut self, threats: KingThreats, root: bool) {
         let p = &self.p;
         // Only the root already has its (possibly filtered) quiets.
@@ -541,6 +544,7 @@ impl Frame {
             self.rejected.push(a);
         }
     }
+    #[inline(never)]
     fn score_quiets(&mut self, shared: &Shared) {
         let p = &self.p;
         let quiet = self.quiet.as_mut_slice();
@@ -607,20 +611,22 @@ impl Frame {
         self.index += 1;
         Some(a)
     }
+    fn play_from(&mut self, p: &Position, a: Action) {
+        self.p = *p;
+        self.p.play(a);
+        self.checkers = None;
+    }
     fn pick(&mut self, child: &mut Frame, job: &Job, root: bool) {
         while let Some(a) = self.next_move(&job.shared, root) {
             let p = &self.p;
-            child.p = *p;
-            child.checkers = None;
-            child.ply = self.ply;
-            child.previous = self.previous;
-            if !matches!(a, Play(_)) {
-                child.p.play(a);
+            let Play(m) = a else {
+                child.play_from(p, a);
+                child.ply = self.ply;
+                child.previous = self.previous;
                 child.reset(self.depth, self.alpha, self.beta, self.cut);
                 self.phase = Phase::Full;
                 return;
-            }
-            let Play(m) = a else { unreachable!() };
+            };
             let victim = p.captured(m);
             let capture = victim != Empty || matches!(m.special, Promote(_));
             let count = self.index;
@@ -630,13 +636,16 @@ impl Frame {
             let threshold = (3 + depth * depth) / (2 - i32::from(self.improving));
             let late = pruning && count as i32 >= threshold;
             self.skip_quiets = depth > 0 && late;
-            child.p.play(a);
-            let gives = if p.get(!p.turn, Prince) == 0 {
+            // Against a prince, pruning never treats a move as giving
+            // check. Defer copying and updating the board until it survives.
+            let defer = p.get(!p.turn, Prince) != 0;
+            let gives = if defer {
+                false
+            } else {
+                child.play_from(p, a);
                 let checks = child.p.checkers();
                 child.checkers = Some(checks);
                 checks != 0
-            } else {
-                false
             };
             let dest = destination(p, m);
             self.context = dest + DESTINATIONS * (capture as usize + 2 * self.check as usize);
@@ -677,7 +686,10 @@ impl Frame {
                     continue;
                 }
             }
-            child.ply += 1;
+            if defer {
+                child.play_from(p, a);
+            }
+            child.ply = self.ply + 1;
             child.previous = victim;
             let extension = if depth <= 0 {
                 0
@@ -1024,84 +1036,77 @@ impl Search {
             while self.stack.len() < i + 5 {
                 self.stack.push(Frame::new(self.job.game.pos))
             }
-            if self.stack[i].phase == Phase::Enter && self.stack[i].depth > 0 {
-                let ply = self.stack[i].ply;
-                if ply + 2 <= MAX_PLY {
-                    self.killers[ply + 2] = [None; 2]
-                }
-                self.stack[i + if i == 0 { 4 } else { 2 }].stat = 0;
-            }
             let (ancestors, tail) = self.stack.split_at_mut(i);
-            let [frame, child, ..] = tail else {
+            let [frame, child, future @ ..] = tail else {
                 unreachable!()
             };
-            let killers = &mut self.killers[frame.ply];
-            match frame.phase {
-                Phase::Enter => {
-                    let counter = ancestors
-                        .last()
-                        .and_then(|f| self.counters.get(f.follow_up()))
-                        .copied()
-                        .flatten();
-                    frame.refutations = [killers[0], killers[1], counter];
-                    frame.enter(ancestors, &self.job, cache, self.nodes)
-                }
-                Phase::Pick => {
-                    frame.pick(child, &self.job, i == 0);
-                    if frame.phase != Phase::Done {
-                        self.nodes += u64::from(!frame.p.pending);
-                        self.top += 1
+            // Enter, pick and finish can run consecutively on the same
+            // frame. Only descending to a child consumes the node budget.
+            if frame.phase == Phase::Enter {
+                if frame.depth > 0 {
+                    if frame.ply + 2 <= MAX_PLY {
+                        self.killers[frame.ply + 2] = [None; 2]
                     }
+                    future[if i == 0 { 2 } else { 0 }].stat = 0;
                 }
-                Phase::Done => {
-                    frame.reward(shared, killers);
-                    if frame.depth > 0
-                        && let Some(parent) = ancestors.last()
-                        && !parent.p.pending
-                        && !frame.p.pending
+                let killers = self.killers[frame.ply];
+                let counter = ancestors
+                    .last()
+                    .and_then(|f| self.counters.get(f.follow_up()))
+                    .copied()
+                    .flatten();
+                frame.refutations = [killers[0], killers[1], counter];
+                frame.enter(ancestors, &self.job, cache, self.nodes)
+            }
+            if frame.phase == Phase::Pick {
+                frame.pick(child, &self.job, i == 0);
+                if frame.phase != Phase::Done {
+                    self.nodes += u64::from(!frame.p.pending);
+                    self.top += 1;
+                    continue;
+                }
+            }
+            debug_assert!(frame.phase == Phase::Done);
+            frame.reward(shared, &mut self.killers[frame.ply]);
+            let Some(parent) = ancestors.last_mut() else {
+                completed = true;
+                break;
+            };
+            if frame.depth > 0 && !parent.p.pending && !frame.p.pending {
+                let ctx = parent.follow_up();
+                let gain = if frame.best > frame.initial_alpha {
+                    if let Some(&Play(best)) = frame.pv.first()
+                        && frame.p.captured(best) == Empty
+                        && !matches!(best.special, Promote(_))
                     {
-                        let ctx = parent.follow_up();
-                        let gain = if frame.best > frame.initial_alpha {
-                            if let Some(&Play(best)) = frame.pv.first()
-                                && frame.p.captured(best) == Empty
-                                && !matches!(best.special, Promote(_))
-                            {
-                                self.counters[ctx] = Some(best)
-                            }
-                            if parent.index == 1
-                                || parent.refutations[0].map(Play)
-                                    == Some(parent.moves[parent.index - 1])
-                            {
-                                -bonus(frame.depth + 1)
-                            } else {
-                                0
-                            }
-                        } else if frame.depth >= 3 || frame.beta > frame.initial_alpha + 1 {
-                            bonus(frame.depth)
-                        } else {
-                            0
-                        };
-                        if gain != 0
-                            && frame.previous == Empty
-                            && (!frame.pv.is_empty() || !frame.searched.is_empty())
-                        {
-                            for &prev in &parent.contexts[..if parent.check { 2 } else { 4 }] {
-                                shared.reward(prev, ctx, gain)
-                            }
-                        }
+                        self.counters[ctx] = Some(best)
                     }
-                    if i == 0 {
-                        completed = true;
-                        break;
+                    if parent.index == 1
+                        || parent.refutations[0].map(Play) == Some(parent.moves[parent.index - 1])
+                    {
+                        -bonus(frame.depth + 1)
+                    } else {
+                        0
                     }
-                    self.top -= 1;
-                }
-                _ => {
-                    frame.accept(child, shared);
-                    if child.phase == Phase::Enter {
-                        self.top += 1
+                } else if frame.depth >= 3 || frame.beta > frame.initial_alpha + 1 {
+                    bonus(frame.depth)
+                } else {
+                    0
+                };
+                if gain != 0
+                    && frame.previous == Empty
+                    && (!frame.pv.is_empty() || !frame.searched.is_empty())
+                {
+                    for &prev in &parent.contexts[..if parent.check { 2 } else { 4 }] {
+                        shared.reward(prev, ctx, gain)
                     }
                 }
+            }
+            // A re-search resets this frame in place. Otherwise resume
+            // the parent with the result it just accepted.
+            parent.accept(frame, shared);
+            if frame.phase != Phase::Enter {
+                self.top -= 1;
             }
         }
         if shared.nodes.fetch_add(self.nodes - old, Relaxed) + self.nodes - old >= shared.limit {
