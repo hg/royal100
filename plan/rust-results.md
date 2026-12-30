@@ -513,6 +513,54 @@ matched as above, along with 90 searches limited to 1, 127, 128, 129,
 Rust tests, native and both WASM black-box suites and the 2,899-transition
 differential replay passed.
 
+### Delaying quiet moves until after refutations
+
+At `82963c1`, eight-thread `journal` samples put 8.82% of user cycles in
+`Frame::add_refutations`, 2.13% in its legality callback and 7.48% in
+`Frame::score_quiets`. The engine generated every quiet move to check
+whether the two killers and the countermove were available. A cutoff
+on any of those three discarded the list.
+
+The picker now tests ordinary refutations directly. It checks the piece
+and destination on the current board and uses the generator's legality
+test. Special moves and long pawn pushes still use the list, since the
+picker needs to know whether a long push is the only candidate. The
+root uses its supplied moves. Quiescence skips refutation lookups and
+can use a single generated move directly after checking for rejection.
+Quiet evasions still use continuation history for ordering.
+
+The profile also put 14.80% of cycles in `Activity::new`. Both sides now
+borrow the evaluator's pawn records. A 4 KiB table converts the open
+neighbours of a prince or princess to attacks, with a test against the
+original wall paths for every occupancy around every square. Slider
+rays are grouped by origin and clipped with masks through the first
+blocker, including the blocker itself.
+
+Eight native threads on CPUs 0–7 of the Ryzen 7 7700, `82963c1` / updated.
+The `journal` and `speed` commands above alternate builds. Throughput is
+the geometric mean of median thousands of nodes/second after warm-up.
+`perf stat` counted each worker separately, including warm-up.
+
+| Workload | Throughput | Change | Cycles/node | Instructions/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 14783 / 15854 | +7.2% | 2697 / 2526 | 7740 / 7383 | 15 / 15 |
+| `speed`, 1 s | 12319 / 13157 | +6.8% | 3298 / 3095 | 9714 / 9332 | 17 / 17 |
+
+All 34 positions improved. Branch misses per node fell about 10% on
+both workloads. Cache misses per node rose from 4.42 to 4.47 on the
+journal and 5.19 to 5.36 at one second. Repeating the journal with both
+builds under `perf record -e cycles:u -F 1499` gave +6.5% across all
+30 positions. Refutation selection, quiet generation and their legality
+callbacks together fell from 11.0% to 9.4% of each binary's cycle samples.
+Playing strength was not measured.
+
+The saved C++ worker verified all 544 timed answers, including 16
+coronation decisions. Single-thread traces matched at depth 16 on
+`speed`, depth 10 on `journal`, with filtered MultiPV and in 90
+node-limited searches as above. Every branch of start-position perft 5
+matched. Rust tests, native and both WASM black-box suites and the
+2,899-transition differential replay passed.
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

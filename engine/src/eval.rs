@@ -90,7 +90,8 @@ fn workers_can_replace_the_same_score_slot() {
 fn pinned_queen_retains_rays_for_threats() {
     let p = Position::parse("9k/r9/55/55/55/55/55/Q9/55/K9 w - - - 0 1").unwrap();
     let queen = first(p.of(Queen));
-    let white = Activity::new(&p, White, Pawns::default(), Pawns::default());
+    let pawns = Pawns::default();
+    let white = Activity::new(&p, White, &pawns, &pawns);
     assert_ne!(white.queen_rays, white.attacks(Queen));
     assert_eq!(white.queen_rays, queen.attacks(Queen, p.all()));
 }
@@ -276,13 +277,6 @@ impl Evaluator {
             shelters,
         })
     }
-    fn probe(&mut self, p: &Position) -> [Pawns; 2] {
-        let entry = &mut self.pawns[p.pawn_key as usize & 32767];
-        if entry.0 != p.pawn_key {
-            *entry = (p.pawn_key, [Pawns::new(p, White), Pawns::new(p, Black)])
-        }
-        entry.1
-    }
     pub fn evaluate(&mut self, p: &Position, key: u64, scores: &Scores) -> i32 {
         let score = scores.get_or_insert_with(key, || {
             if let Some(v) = special(p) {
@@ -294,7 +288,11 @@ impl Evaluator {
         score * (100 - p.half as i32).max(0) / 100
     }
     fn classical(&mut self, p: &Position) -> i32 {
-        let pawns = self.probe(p);
+        let entry = &mut self.pawns[p.pawn_key as usize & 32767];
+        if entry.0 != p.pawn_key {
+            *entry = (p.pawn_key, [Pawns::new(p, White), Pawns::new(p, Black)])
+        }
+        let pawns = &entry.1;
         let mut score = Score(p.psq[0], p.psq[1]);
         score.add(pawns[0].score.pair(), 1);
         score.add(pawns[1].score.pair(), -1);
@@ -308,8 +306,8 @@ impl Evaluator {
         {
             return lazy * p.turn.sign();
         }
-        let white = Activity::new(p, White, pawns[0], pawns[1]);
-        let black = Activity::new(p, Black, pawns[1], pawns[0]);
+        let white = Activity::new(p, White, &pawns[0], &pawns[1]);
+        let black = Activity::new(p, Black, &pawns[1], &pawns[0]);
         let mut blocked = pawns[0].blocked + pawns[1].blocked;
         if material < 12222 {
             blocked = -1
@@ -455,10 +453,10 @@ fn special(p: &Position) -> Option<i32> {
     };
     Some(v * c.sign())
 }
-struct Activity {
+struct Activity<'a> {
     c: Colour,
     king: Sq,
-    pawns: Pawns,
+    pawns: &'a Pawns,
     ring: Bits,
     area: Bits,
     pins: Bits,
@@ -476,8 +474,8 @@ fn ring(s: Sq) -> Bits {
     let center = Sq(s.rank().clamp(1, 8) * 10 + s.file().clamp(1, 8));
     center.bit() | center.king()
 }
-impl Activity {
-    fn new(p: &Position, c: Colour, pawns: Pawns, enemy: Pawns) -> Self {
+impl<'a> Activity<'a> {
+    fn new(p: &Position, c: Colour, pawns: &'a Pawns, enemy: &Pawns) -> Self {
         let king = p.king(c);
         let target = p.king(!c);
         let pins = p.pins(c);
@@ -507,12 +505,12 @@ impl Activity {
             mobility: Score::default(),
             score: Score::default(),
         };
-        activity.pieces(p, Knight, &enemy, enemy_ring);
-        activity.pieces(p, Bishop, &enemy, enemy_ring);
-        activity.pieces(p, Rook, &enemy, enemy_ring);
-        activity.pieces(p, Queen, &enemy, enemy_ring);
-        activity.pieces(p, Princess, &enemy, enemy_ring);
-        activity.pieces(p, Prince, &enemy, enemy_ring);
+        activity.pieces(p, Knight, enemy, enemy_ring);
+        activity.pieces(p, Bishop, enemy, enemy_ring);
+        activity.pieces(p, Rook, enemy, enemy_ring);
+        activity.pieces(p, Queen, enemy, enemy_ring);
+        activity.pieces(p, Princess, enemy, enemy_ring);
+        activity.pieces(p, Prince, enemy, enemy_ring);
         activity.score.add(activity.mobility.pair(), 1);
         activity
     }

@@ -135,13 +135,14 @@ impl Sq {
     #[inline(always)]
     fn ray(self, d: usize, occ: Bits) -> Bits {
         let line = ray_from(self, d);
-        let blockers = line & occ;
-        let first = if d & 2 == 0 {
-            blockers.trailing_zeros()
+        let blockers = occ & line;
+        // Include the first blocker. With no blocker either mask is all ones.
+        let mask = if d & 2 == 0 {
+            blockers ^ blockers.wrapping_sub(1)
         } else {
-            blockers.leading_zeros()
+            THROUGH_MSB[blockers.leading_zeros() as usize]
         };
-        line ^ RAYS[d][first as usize]
+        line & mask
     }
     #[inline]
     pub fn rook(self, occ: Bits) -> Bits {
@@ -160,13 +161,11 @@ impl Sq {
             Bishop => self.bishop(occ),
             Queen => self.rook(occ) | self.bishop(occ),
             Prince | Princess => {
-                let mut mask = self.king();
-                for &(path, to) in self.walls() {
-                    if path & !occ != 0 {
-                        mask |= to
-                    }
-                }
-                mask
+                // Pack the open neighbours into three rows of three bits.
+                // Off-board squares cannot open a path along an edge.
+                let open = ((self.king() & !occ) << 11 >> self.0) as usize;
+                let index = (open | open >> 7 | open >> 14) & 511;
+                (ROYAL_ATTACKS[index] as Bits) << self.0 >> 22 & self.royal()
             }
             _ => 0,
         }
@@ -235,26 +234,32 @@ const DIRECTIONS: [(i32, i32); 8] = [
     (1, -1),
 ];
 
-const fn ray_index(s: Sq, d: usize) -> usize {
-    if d & 2 == 0 { s.i() } else { 127 - s.i() }
-}
-
 #[inline(always)]
 fn ray_from(s: Sq, d: usize) -> Bits {
-    RAYS[d][ray_index(s, d)]
+    RAYS[s.i()][d]
 }
 
-// Index the blocker lookup directly by trailing/leading zero count. An
-// empty ray intersection yields 128, whose entry leaves the ray intact.
-static RAYS: [[Bits; 129]; 8] = {
-    let mut table = [[0; 129]; 8];
+// Prefix of ones through the most significant occupied square. Index
+// 128 is the empty-ray case.
+static THROUGH_MSB: [Bits; 129] = {
+    let mut first = [!0; 129];
+    let mut i = 0;
+    while i < 128 {
+        first[i] = !0 << (127 - i);
+        i += 1;
+    }
+    first
+};
+
+static RAYS: [[Bits; 8]; 100] = {
+    let mut table = [[0; 8]; 100];
     let mut d = 0;
     while d < 8 {
         let (dx, dy) = DIRECTIONS[d];
         let mut i = 0;
         while i < 100 {
-            let (x, y) = (i % 10, i / 10);
-            let ray = &mut table[d][ray_index(Sq(i as u8), d)];
+            let (x, y) = (i as i32 % 10, i as i32 / 10);
+            let ray = &mut table[i][d];
             let mut step = 1;
             while step < 10 {
                 *ray |= target(x + step * dx, y + step * dy);
@@ -306,7 +311,7 @@ static ATTACKS: [Attacks; 100] = {
             let dest = target(x + 2 * dx, y + 2 * dy);
             a.walls[d] = (through, dest);
             a.royal |= dest;
-            a.lines[d / 4] |= RAYS[d][ray_index(Sq(i as u8), d)];
+            a.lines[d / 4] |= RAYS[i][d];
             d += 1;
         }
         a.royal |= a.king;
@@ -314,6 +319,52 @@ static ATTACKS: [Attacks; 100] = {
     }
     table
 };
+
+// Centre the pattern on c3 (square 22), so every two-step destination
+// fits in a single word. Translate back and clip to the board on lookup.
+static ROYAL_ATTACKS: [u64; 512] = {
+    let mut table = [0; 512];
+    let centre = &ATTACKS[22];
+    let mut i = 0;
+    while i < table.len() {
+        let bits = i as Bits;
+        let open = (bits & 0b000_000_111) << 11
+            | (bits & 0b000_111_000) << 18
+            | (bits & 0b111_000_000) << 25;
+        let mut mask = centre.king;
+        let mut d = 0;
+        while d < 8 {
+            let (path, to) = centre.walls[d];
+            if path & open != 0 {
+                mask |= to;
+            }
+            d += 1;
+        }
+        table[i] = mask as u64;
+        i += 1;
+    }
+    table
+};
+
+#[test]
+fn royal_attacks_match_every_neighbourhood() {
+    for s in squares(ALL) {
+        let mut occ = s.king();
+        loop {
+            let mut expected = s.king();
+            for &(path, to) in s.walls() {
+                if path & !occ != 0 {
+                    expected |= to;
+                }
+            }
+            assert_eq!(s.attacks(Prince, occ), expected, "{s} {occ:x}");
+            if occ == 0 {
+                break;
+            }
+            occ = (occ - 1) & s.king();
+        }
+    }
+}
 
 #[test]
 fn slider_rays_stop_at_first_blocker() {

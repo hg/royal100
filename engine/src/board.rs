@@ -933,6 +933,31 @@ impl Position {
             false
         });
     }
+    // Test a saved quiet without enumerating the other moves. Leave
+    // special moves and the picker's long-push exception to the list.
+    pub(crate) fn quiet_candidate(&self, threats: KingThreats, m: Move) -> Option<bool> {
+        debug_assert_eq!(threats.checkers, 0);
+        let us = self.turn;
+        if m.special != Normal {
+            return None;
+        }
+        if threats.mandatory || self.side(us) & m.from.bit() == 0 || self.at(m.to) != Empty {
+            return Some(false);
+        }
+        let k = self.at(m.from);
+        if k == Pawn {
+            let one = m.from.push(us);
+            if us.relative(m.from.rank()) == 8 || self.at(one) != Empty {
+                return Some(false);
+            }
+            if m.to != one && (m.to != one.push(us) || us.relative(m.from.rank()) != 1) {
+                return None;
+            }
+        } else if m.from.attacks(k, self.all()) & m.to.bit() == 0 {
+            return Some(false);
+        }
+        Some(self.visit_checked(m, self.pins(us), 0, &mut |_, legal| legal))
+    }
     pub(crate) fn quiets(&self, threats: KingThreats, mut emit: impl FnMut(Action, bool)) {
         debug_assert_eq!(threats.checkers, 0);
         self.visit(threats, MoveSet::Quiet, |m, legal| {
@@ -1076,6 +1101,7 @@ fn captured_checker_is_replaced_by_a_blocker() {
 fn search_stages_preserve_move_order_and_rejections() {
     for fen in [
         START,
+        "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR b KQkq Ss - 0 1",
         "4k5/55/55/55/55/55/55/55/55/R3K4R w KQ - - 0 1",
         "9k/55/55/55/3pP5/55/55/55/55/K9 w - - d9d6 0 1",
         "r1b6k/1P8/55/55/55/55/55/55/55/5K4 w - - - 0 1",
@@ -1116,5 +1142,15 @@ fn search_stages_preserve_move_order_and_rejections() {
             });
         assert_eq!(collect(MoveSet::Tactical), tactical, "{fen}");
         assert_eq!(collect(MoveSet::Quiet), quiet, "{fen}");
+        // Killers and countermoves come from other positions. Check stale
+        // origins and unreachable destinations as well as generated quiets.
+        for from in squares(ALL) {
+            for to in squares(ALL) {
+                let m = Move::new(from, to);
+                if let Some(legal) = p.quiet_candidate(threats, m) {
+                    assert_eq!(legal, quiet.contains(&(m, true)), "{fen} {m:?}");
+                }
+            }
+        }
     }
 }

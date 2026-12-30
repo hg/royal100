@@ -246,7 +246,7 @@ enum Phase {
 #[derive(Clone, Copy)]
 enum NextMoves {
     Refutations(KingThreats),
-    ScoreQuiets,
+    ScoreQuiets(Option<KingThreats>),
     Quiet(usize),
     Done,
 }
@@ -438,15 +438,29 @@ impl Frame {
                 Some(&mut self.rejected),
             );
         }
+        self.phase = Phase::Pick;
+        // A lone quiescence move needs neither ordering nor a second
+        // list. The picker still applies its normal exchange test.
+        if self.depth == 0 && self.moves.len() <= 1 {
+            if !self.rejected.is_empty() {
+                self.moves.clear();
+            }
+            return;
+        }
         if !p.pending {
             let mut previous = ancestors.iter().rev().filter(|f| !f.p.pending);
-            self.contexts = [
-                previous.next(),
-                previous.next(),
-                previous.nth(1),
-                previous.nth(1),
-            ]
-            .map(|frame| frame.map_or(usize::MAX, |f| f.context));
+            if self.depth > 0 {
+                self.contexts = [
+                    previous.next(),
+                    previous.next(),
+                    previous.nth(1),
+                    previous.nth(1),
+                ]
+                .map(|frame| frame.map_or(usize::MAX, |f| f.context));
+            } else if self.check {
+                // Quiet evasions only use the immediately preceding move.
+                self.contexts[0] = previous.next().map_or(usize::MAX, |f| f.context);
+            }
             self.order.clear();
             self.quiet.clear();
             for &a in &self.moves {
@@ -484,14 +498,10 @@ impl Frame {
                 self.next_moves = NextMoves::Refutations(threats);
             }
             // Swapping the maximum forward also orders tied captures.
-            for i in 0..self.order.len() {
-                let mut best = i;
-                for j in i + 1..self.order.len() {
-                    if self.order[j].0 < self.order[best].0 {
-                        best = j
-                    }
-                }
-                self.order.swap(i, best);
+            for i in 0..self.order.len().saturating_sub(1) {
+                let rest = &mut self.order[i..];
+                let best = rest.iter().enumerate().min_by_key(|(_, x)| x.0).unwrap().0;
+                rest.swap(0, best);
             }
             self.moves.clear();
             // Keep losing captures in order for the final stage.
@@ -507,42 +517,52 @@ impl Frame {
                 false
             });
         }
-        self.phase = Phase::Pick;
     }
     // Keep quiet generation and scoring out of the main search loop.
-    // Nodes which cut off on a capture use neither.
+    // A capture or an ordinary refutation can cut off before either.
+    #[inline(never)]
+    fn generate_quiets(&mut self, threats: KingThreats) {
+        self.p.quiets(threats, |a, legal| {
+            if !legal {
+                self.rejected.push(a);
+            }
+            self.quiet.push((0, a));
+        });
+    }
     #[inline(never)]
     fn add_refutations(&mut self, threats: KingThreats, root: bool) {
-        let p = &self.p;
-        // Only the root already has its (possibly filtered) quiets.
+        // Root quiets come from the (possibly filtered) root list.
+        let mut deferred = (!root).then_some(threats);
         let has_capture =
             !self.moves.is_empty() || !self.order.is_empty() || !self.rejected.is_empty();
         self.rejected.clear();
-        if !root {
-            p.quiets(threats, |a, legal| {
-                if !legal {
-                    self.rejected.push(a);
-                }
-                self.quiet.push((0, a));
-            });
-        }
-        for &m in self.refutations.iter().flatten() {
+        for m in self.refutations.into_iter().flatten() {
             let a = Play(m);
-            if self.rejected.contains(&a) || !self.quiet.iter().any(|x| x.1 == a) {
+            let candidate = match deferred.and_then(|t| self.p.quiet_candidate(t, m)) {
+                Some(legal) => legal,
+                None => {
+                    if let Some(t) = deferred.take() {
+                        self.generate_quiets(t);
+                    }
+                    self.quiet.iter().any(|x| x.1 == a)
+                }
+            };
+            if !candidate || self.rejected.contains(&a) {
                 continue;
             }
             // The reference picker recognises single pushes and
             // second-rank doubles as pawn refutations. A long
             // push must still remain available at the root.
             let distance = m.from.rank().abs_diff(m.to.rank());
-            let long = p.at(m.from) == Pawn
+            let long = self.p.at(m.from) == Pawn
                 && distance > 1
-                && (distance != 2 || p.turn.relative(m.from.rank()) != 1);
+                && (distance != 2 || self.p.turn.relative(m.from.rank()) != 1);
             if root || !long || (!has_capture && self.quiet.len() == 1) {
                 self.moves.push(a);
             }
             self.rejected.push(a);
         }
+        self.next_moves = NextMoves::ScoreQuiets(deferred);
     }
     #[inline(never)]
     fn score_quiets(&mut self, shared: &Shared) {
@@ -582,10 +602,14 @@ impl Frame {
             match self.next_moves {
                 NextMoves::Refutations(threats) => {
                     self.add_refutations(threats, root);
-                    self.next_moves = NextMoves::ScoreQuiets;
                 }
-                NextMoves::ScoreQuiets => {
+                NextMoves::ScoreQuiets(deferred) => {
                     // Captures and refutations can update history.
+                    if !self.skip_quiets
+                        && let Some(threats) = deferred
+                    {
+                        self.generate_quiets(threats);
+                    }
                     self.score_quiets(shared);
                     self.next_moves = NextMoves::Quiet(0);
                 }
@@ -633,7 +657,7 @@ impl Frame {
             let depth = self.depth;
             let pruning =
                 !root && !self.check && p.non_pawn[p.turn as usize] != 0 && self.best > -31508;
-            let threshold = (3 + depth * depth) / (2 - i32::from(self.improving));
+            let threshold = (3 + depth * depth) >> usize::from(!self.improving);
             let late = pruning && count as i32 >= threshold;
             self.skip_quiets = depth > 0 && late;
             // Against a prince, pruning never treats a move as giving
@@ -912,6 +936,21 @@ fn quiet_stage_skips_duplicates_and_preserves_move_count() {
     assert_eq!(f.next_move(&shared, false), Some(deferred));
     assert_eq!(f.index, 3);
     assert_eq!(f.next_move(&shared, false), None);
+
+    // With only ordinary refutations, even a duplicate killer should
+    // leave the quiet list untouched until the next stage.
+    f.reset(3, -INF, INF, false);
+    f.moves.clear();
+    f.quiet.clear();
+    f.next_moves = NextMoves::Refutations(f.p.king_threats(f.p.checkers()));
+    f.refutations = [Some(killer), Some(killer), None];
+    assert_eq!(f.next_move(&shared, false), Some(Play(killer)));
+    assert!(f.quiet.is_empty());
+    assert_eq!(
+        f.next_move(&shared, false),
+        Some(Play(Move::new(Sq(11), Sq(21))))
+    );
+    assert!(!f.quiet.is_empty());
 }
 
 pub struct Search {
@@ -1048,14 +1087,14 @@ impl Search {
                         self.killers[frame.ply + 2] = [None; 2]
                     }
                     future[if i == 0 { 2 } else { 0 }].stat = 0;
+                    let killers = self.killers[frame.ply];
+                    let counter = ancestors
+                        .last()
+                        .and_then(|f| self.counters.get(f.follow_up()))
+                        .copied()
+                        .flatten();
+                    frame.refutations = [killers[0], killers[1], counter];
                 }
-                let killers = self.killers[frame.ply];
-                let counter = ancestors
-                    .last()
-                    .and_then(|f| self.counters.get(f.follow_up()))
-                    .copied()
-                    .flatten();
-                frame.refutations = [killers[0], killers[1], counter];
                 frame.enter(ancestors, &self.job, cache, self.nodes)
             }
             if frame.phase == Phase::Pick {
