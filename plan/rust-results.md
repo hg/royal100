@@ -289,6 +289,61 @@ set `BASE_NATIVE` and `NEW_NATIVE` to their absolute paths:
 taskset -c "$CPU" node bench/compare.mjs "$BASE_NATIVE" "$NEW_NATIVE" 1 speed
 ```
 
+### Move generation and static evaluation
+
+At `529bac1`, native `perf record` samples at depth 16 put 42% of user
+cycles in evaluation (including pawns and shelter) and 18% in move
+generation, its per-move callback and `has_moves_with`. The callback
+alone took 12% on a four-second search of the repetition root. `objdump`
+showed a register-saving function call even for moves that needed no
+further legality checks.
+
+Moving the detailed checks out of line lets the compiler inline the common
+case in each move loop. Without a prince, non-king moves can also take
+this path if there are no checks, pins or opposing coronation rights.
+En passant retains its separate occupancy test. A small table supplies
+single-square masks in place of variable 128-bit shifts.
+
+The static score cache now holds 131,072 native entries in the same 1 MiB.
+The index covers the low 16 key bits, leaving room for the clamped score
+alongside the remaining 48 bits. Evaluation also reuses queen rays before
+pin restrictions and skips a bishop ray calculation when its diagonals
+miss the enemy king ring.
+
+On the Ryzen 7 7700, CPU 5, one thread, the same alternating one-second
+benchmark as above improved **9.2%** in geometric mean. Median throughput
+in thousands of nodes/second after warm-up:
+
+| Build | Opening | Prefix | Middlegame | Repetition |
+| --- | ---: | ---: | ---: | ---: |
+| Rust at `529bac1` | 1195 | 1239 | 1314 | 1616 |
+| With move generation and evaluation changes | 1299 | 1357 | 1433 | 1768 |
+
+At depth 16, five alternating runs after one warm-up pair gave a 1.090×
+geometric mean speedup. Median user cycles for all four roots including
+the driver fell from 12.49 to 11.44 billion, instructions from 39.65 to
+36.46 billion. Each iteration's node count, score and PV matched, as did
+the final moves. Another 30 journal positions matched through depth 10. The
+native and both WASM black-box suites and all 2,899 differential replay
+transitions passed.
+
+Both builds counted 64,198,954 nodes at start-position perft 5.
+`hyperfine` on CPU 2 measured 592.0 vs 359.9 ms mean wall time for
+two consecutive perft 5 commands per process, including driver and engine
+startup (one warm-up, five measured runs per build).
+
+To compare fixed work, build each version with `make worker` and run
+from the updated checkout. `bench/fixed.mjs` writes root times to stderr
+and search traces with timing fields removed to stdout.
+
+```sh
+perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- \
+  taskset -c "$CPU" node bench/fixed.mjs "$BASE_NATIVE" > base.txt
+perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- \
+  taskset -c "$CPU" node bench/fixed.mjs "$NEW_NATIVE" > new.txt
+diff -u base.txt new.txt
+```
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

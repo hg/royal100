@@ -671,60 +671,26 @@ impl Position {
             }
         }
         let pins = if prince { 0 } else { self.pins(us) };
-        // If the king is safe even with every intervening piece removed,
-        // moving another piece cannot expose it. This is common while both
-        // princes are still present and many quiet moves are available.
-        let exposed = prince
-            && self.side(!us)
+        let unrestricted = if prince {
+            // Even removing every intervening piece cannot expose the king.
+            self.side(!us)
                 & (king.pawn(us) & self.of(Pawn)
                     | king.knight() & self.of(Knight)
                     | king.king() & self.of(King)
                     | king.lines(true) & (self.of(Bishop) | self.of(Queen))
                     | king.lines(false) & (self.of(Rook) | self.of(Queen))
                     | king.royal() & (self.of(Prince) | self.of(Princess)))
-                != 0;
+                == 0
+        } else {
+            // A queen capture could still expose the king to coronation.
+            checks == 0 && pins == 0 && !self.rights[(!us) as usize]
+        };
         let mut try_move = |m: Move| {
-            let from = m.from;
-            if prince && !exposed && from != king {
-                return emit(m, true);
-            }
-            let to = if m.special == Castle {
-                m.castle_squares().0
+            if unrestricted && m.from != king {
+                emit(m, true)
             } else {
-                m.to
-            };
-            let k = self.at(from);
-            let after = (occ ^ from.bit()) | to.bit();
-            let our_king = if k == King { to } else { king };
-            let pinned = pins & from.bit() != 0;
-            if pinned {
-                let diag = king.file() != from.file() && king.rank() != from.rank();
-                if (king.lines(diag) & from.lines(diag) & to.bit()) == 0 {
-                    return emit(m, false);
-                }
+                self.visit_checked(m, pins, checks, &mut emit)
             }
-            let unsafe_check = prince && {
-                let direct = if k == Pawn {
-                    enemy.pawn(!us)
-                } else {
-                    enemy.attacks(k, occ)
-                };
-                direct & to.bit() != 0
-                    || matches!(m.special,Promote(p) if enemy.attacks(p,occ)&to.bit()!=0)
-            };
-            if (unsafe_check || !prince && (k == King || pinned || checks != 0))
-                && self.attackers(our_king, !us, after, to.bit()) != 0
-            {
-                return emit(m, false);
-            }
-            if !prince
-                && self.at(to) == Queen
-                && self.rights[(!us) as usize]
-                && our_king.attacks(Queen, after) & self.get(!us, Princess) != 0
-            {
-                return false;
-            }
-            emit(m, true)
         };
         if checks != 0 && squares(king.king() & target).any(|to| try_move(Move::new(king, to))) {
             return true;
@@ -825,6 +791,59 @@ impl Position {
         }
         self.ep
             .is_some_and(|push| self.ep_moves(push, |m| emit(m, true)))
+    }
+    // Keep the common non-king path small enough to inline in the move loops.
+    #[inline(never)]
+    fn visit_checked(
+        &self,
+        m: Move,
+        pins: Bits,
+        checks: Bits,
+        emit: &mut impl FnMut(Move, bool) -> bool,
+    ) -> bool {
+        let us = self.turn;
+        let king = self.king(us);
+        let enemy = self.king(!us);
+        let occ = self.all();
+        let prince = self.get(us, Prince) != 0;
+        let from = m.from;
+        let to = if m.special == Castle {
+            m.castle_squares().0
+        } else {
+            m.to
+        };
+        let k = self.at(from);
+        let after = (occ ^ from.bit()) | to.bit();
+        let our_king = if k == King { to } else { king };
+        let pinned = pins & from.bit() != 0;
+        if pinned {
+            let diag = king.file() != from.file() && king.rank() != from.rank();
+            if (king.lines(diag) & from.lines(diag) & to.bit()) == 0 {
+                return emit(m, false);
+            }
+        }
+        let unsafe_check = prince && {
+            let direct = if k == Pawn {
+                enemy.pawn(!us)
+            } else {
+                enemy.attacks(k, occ)
+            };
+            direct & to.bit() != 0
+                || matches!(m.special, Promote(p) if enemy.attacks(p, occ) & to.bit() != 0)
+        };
+        if (unsafe_check || !prince && (k == King || pinned || checks != 0))
+            && self.attackers(our_king, !us, after, to.bit()) != 0
+        {
+            return emit(m, false);
+        }
+        if !prince
+            && self.at(to) == Queen
+            && self.rights[(!us) as usize]
+            && our_king.attacks(Queen, after) & self.get(!us, Princess) != 0
+        {
+            return false;
+        }
+        emit(m, true)
     }
     pub fn has_moves(&self) -> bool {
         self.has_moves_with(self.king_threats(self.checkers()))

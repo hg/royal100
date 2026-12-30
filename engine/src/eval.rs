@@ -55,6 +55,31 @@ const CENTER: Bits = FILE_A * 0b0001111000;
 const EVEN: Bits = (ALL / ((1 << 20) - 1)) * 0b1010101010_0101010101;
 
 #[test]
+fn score_cache_handles_zero_keys_and_collisions() {
+    let mut cache = Evaluator::new().unwrap();
+    let mut p = Position::parse("55/55/4r3k1/55/55/55/5K4/55/55/55 w - - - 0 1").unwrap();
+    let score = cache.evaluate_keyed(&p, 0);
+    assert!(score < 0);
+    assert_eq!(cache.evaluate_keyed(&p, 0), score);
+
+    // A different key in the same slot must replace the negative score.
+    p.turn = Black;
+    let collision = cache.scores.len() as u64;
+    assert_eq!(cache.evaluate_keyed(&p, collision), -score);
+    p.turn = White;
+    assert_eq!(cache.evaluate_keyed(&p, 0), score);
+}
+
+#[test]
+fn pinned_queen_retains_rays_for_threats() {
+    let p = Position::parse("9k/r9/55/55/55/55/55/Q9/55/K9 w - - - 0 1").unwrap();
+    let queen = first(p.of(Queen));
+    let white = Activity::new(&p, White, Pawns::default(), Pawns::default());
+    assert_ne!(white.queen_rays, white.attacks(Queen));
+    assert_eq!(white.queen_rays, queen.attacks(Queen, p.all()));
+}
+
+#[test]
 fn cached_scores_respect_position_and_clock() {
     let mut warm = Evaluator::new().unwrap();
     let mut p = Position::parse(crate::board::START).unwrap();
@@ -168,9 +193,19 @@ pub struct Evaluator {
     shelters: Vec<[Shelter; 2]>,
     // Static evaluation is a pure function of the position and clock.
     // Cache the untapered value only; no search scores, moves or bounds.
-    scores: Vec<(u64, i32)>,
+    scores: Vec<u64>,
 }
-const NO_SCORE: i32 = i32::MIN;
+
+// The slot index already checks the low 16 bits of the position key.
+// Use those bits for the clamped score and keep the rest of the key.
+const SCORE_SLOTS: usize = if cfg!(target_arch = "wasm32") {
+    1 << 16
+} else {
+    1 << 17
+};
+const KEY_MASK: u64 = !0xffff;
+const EMPTY_SCORE: u64 = i16::MIN as u16 as u64;
+
 impl Evaluator {
     pub fn new() -> Result<Self, ()> {
         let mut data = Vec::new();
@@ -180,13 +215,8 @@ impl Evaluator {
         shelters.try_reserve_exact(4096).map_err(|_| ())?;
         shelters.resize(4096, Default::default());
         let mut scores = Vec::new();
-        let score_slots = if cfg!(target_arch = "wasm32") {
-            32768
-        } else {
-            65536
-        };
-        scores.try_reserve_exact(score_slots).map_err(|_| ())?;
-        scores.resize(score_slots, (0, NO_SCORE));
+        scores.try_reserve_exact(SCORE_SLOTS).map_err(|_| ())?;
+        scores.resize(SCORE_SLOTS, EMPTY_SCORE);
         Ok(Self {
             pawns: data,
             shelters,
@@ -204,17 +234,20 @@ impl Evaluator {
         self.evaluate_keyed(p, p.key())
     }
     pub(crate) fn evaluate_keyed(&mut self, p: &Position, key: u64) -> i32 {
-        let slot = key as usize & (self.scores.len() - 1);
-        let (stored, mut score) = self.scores[slot];
-        if stored != key || score == NO_SCORE {
-            score = if let Some(v) = special(p) {
+        let slot = key as usize & (SCORE_SLOTS - 1);
+        let stored = self.scores[slot];
+        let score = if stored != EMPTY_SCORE && stored & KEY_MASK == key & KEY_MASK {
+            stored as i16 as i32
+        } else {
+            let score = if let Some(v) = special(p) {
                 v * p.turn.sign()
             } else {
                 self.classical(p)
             }
             .clamp(-31000, 31000);
-            self.scores[slot] = (key, score);
-        }
+            self.scores[slot] = (key & KEY_MASK) | score as u16 as u64;
+            score
+        };
         score * (100 - p.half as i32).max(0) / 100
     }
     fn classical(&mut self, p: &Position) -> i32 {
@@ -389,6 +422,7 @@ struct Activity {
     all: Bits,
     double: Bits,
     by: [Bits; 9],
+    queen_rays: Bits,
     mobility: Score,
     score: Score,
     attackers: i32,
@@ -420,6 +454,7 @@ impl Activity {
             area,
             pins,
             by,
+            queen_rays: 0,
             ring: ring(king) & !doubled(c, own),
             all: king.king() | pawns.attacks,
             double: doubled(c, own) | (king.king() & pawns.attacks),
@@ -465,6 +500,10 @@ impl Activity {
                 Rook => s.rook(p.all() ^ p.of(Queen) ^ p.get(c, Rook)),
                 _ => s.attacks(kind, p.all()),
             };
+            if kind == Queen {
+                // Threats against a lone queen use its rays even when pinned.
+                self.queen_rays |= b;
+            }
             if pins & s.bit() != 0 {
                 let diag = s.lines(true) & king.bit() != 0;
                 b &= (king.lines(diag) & s.lines(diag)) | king.bit();
@@ -478,7 +517,10 @@ impl Activity {
                 self.hits += n(b & target.king())
             } else if kind == Rook && file(s) & enemy_ring != 0 {
                 score.0 += 16
-            } else if kind == Bishop && s.bishop(p.of(Pawn)) & enemy_ring != 0 {
+            } else if kind == Bishop
+                && s.lines(true) & enemy_ring != 0
+                && s.bishop(p.of(Pawn)) & enemy_ring != 0
+            {
                 score.0 += 24
             }
             let mob = n(b & area) as usize;
@@ -606,8 +648,8 @@ impl Activity {
             let safe = self.area & !protected;
             score.add((16, 11), n(self.attacks(Knight) & q.knight() & safe));
             let sliders =
-                self.attacks(Bishop) & q.bishop(p.all()) | self.attacks(Rook) & q.rook(p.all());
-            score.add((60, 18), n(sliders & safe & self.double))
+                self.attacks(Bishop) & q.lines(true) | self.attacks(Rook) & q.lines(false);
+            score.add((60, 18), n(sliders & e.queen_rays & safe & self.double))
         }
         let helpers = advance(c, own) & !p.side(!c) & (!e.double | self.all);
         for s in squares(self.pawns.passed & (!advance(!c, p.get(!c, Pawn)) | adjacent(helpers))) {

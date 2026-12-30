@@ -82,7 +82,7 @@ impl Sq {
         self.0 as usize
     }
     pub const fn bit(self) -> Bits {
-        1 << self.0
+        SQUARE_BITS[self.i()]
     }
     pub const fn file(self) -> u8 {
         self.0 % 10
@@ -197,6 +197,17 @@ pub fn squares(b: Bits) -> impl Iterator<Item = Sq> {
         }
     })
 }
+// Avoid a variable 128-bit shift for each square in a move.
+static SQUARE_BITS: [Bits; 100] = {
+    let mut bits = [0; 100];
+    let mut i = 0;
+    while i < bits.len() {
+        bits[i] = 1 << i;
+        i += 1;
+    }
+    bits
+};
+
 #[derive(Clone, Copy)]
 struct Attacks {
     king: Bits,
