@@ -24,10 +24,10 @@ test("one WASM module supports both one and multiple search threads", async ({pa
 
 for(const failure of ["helper", "allocation"]) test(`${failure} failure cleans up at startup and preserves an idle pool`, async ({page})=>{
   if(failure==="allocation") {
-    // Give the real WASI allocator room for three threads but not four.
+    // 576 pages (36 MiB) fit three threads but force the fourth allocation to fail.
     await page.route("**/royal100.worker.js",async route=>{
       const response=await route.fetch();
-      const body=(await response.text()).replace("maximum:32768","maximum:752");
+      const body=(await response.text()).replace("maximum:32768","maximum:576");
       await route.fulfill({response,body});
     });
   }

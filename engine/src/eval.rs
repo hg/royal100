@@ -142,6 +142,32 @@ fn pinned_queen_retains_rays_for_threats() {
 }
 
 #[test]
+fn pawn_double_attacks_survive_king_moves_and_cache_replacement() {
+    let mut cache = Evaluator::new().unwrap();
+    let position = |king| {
+        Position::parse(&format!(
+            "9k/2p1p5/55/55/55/55/55/55/5P1P2/{king} w - - - 0 1"
+        ))
+        .unwrap()
+    };
+    let a = position("K9");
+    let b = position("4K5");
+    assert_eq!(a.pawn_key, b.pawn_key);
+    let slot = a.pawn_key as usize & (PAWN_SLOTS - 1);
+    let score = cache.classical(&a);
+    cache.classical(&b);
+    let pawns = &cache.pawns[slot].1;
+    assert_eq!(pawns[0].double, Sq(26).bit());
+    assert_eq!(pawns[1].double, Sq(73).bit());
+
+    // Force an unrelated pawn structure into the same direct-mapped slot.
+    let mut other = Position::parse(crate::board::START).unwrap();
+    other.pawn_key = a.pawn_key ^ PAWN_SLOTS as u64;
+    cache.classical(&other);
+    assert_eq!(cache.classical(&a), score);
+}
+
+#[test]
 fn cached_scores_respect_position_and_clock() {
     let scores = Scores::new(1).unwrap();
     let mut warm = Evaluator::new().unwrap();
@@ -174,6 +200,7 @@ fn cached_scores_respect_position_and_clock() {
 #[derive(Default, Clone, Copy)]
 struct Pawns {
     attacks: Bits,
+    double: Bits,
     span: Bits,
     passed: Bits,
     score: Score,
@@ -186,6 +213,7 @@ impl Pawns {
         let danger = theirs | doubled(!c, theirs);
         let mut a = Self {
             attacks: attacks(c, ours),
+            double: doubled(c, ours),
             span: attacks(c, ours),
             blocked: n(advance(c, ours) & danger),
             ..Self::default()
@@ -256,6 +284,8 @@ struct Shelter {
     castle: [Option<Sq>; 2],
     score: Score,
 }
+const PAWN_SLOTS: usize = 8192;
+const SHELTER_SLOTS: usize = 4096;
 pub struct Evaluator {
     pawns: Vec<(u64, [Pawns; 2])>,
     // Shelter needs additional keys and must never be reused solely on
@@ -313,11 +343,11 @@ impl Scores {
 impl Evaluator {
     pub fn new() -> Result<Self, ()> {
         let mut data = Vec::new();
-        data.try_reserve_exact(32768).map_err(|_| ())?;
-        data.resize(32768, Default::default());
+        data.try_reserve_exact(PAWN_SLOTS).map_err(|_| ())?;
+        data.resize(PAWN_SLOTS, Default::default());
         let mut shelters = Vec::new();
-        shelters.try_reserve_exact(4096).map_err(|_| ())?;
-        shelters.resize(4096, Default::default());
+        shelters.try_reserve_exact(SHELTER_SLOTS).map_err(|_| ())?;
+        shelters.resize(SHELTER_SLOTS, Default::default());
         Ok(Self {
             pawns: data,
             shelters,
@@ -334,7 +364,7 @@ impl Evaluator {
         score * (100 - p.half as i32).max(0) / 100
     }
     fn classical(&mut self, p: &Position) -> i32 {
-        let entry = &mut self.pawns[p.pawn_key as usize & 32767];
+        let entry = &mut self.pawns[p.pawn_key as usize & (PAWN_SLOTS - 1)];
         if entry.0 != p.pawn_key {
             *entry = (p.pawn_key, [Pawns::new(p, White), Pawns::new(p, Black)])
         }
@@ -358,9 +388,10 @@ impl Evaluator {
         if material < 12222 {
             blocked = -1
         }
-        let shelters = &mut self.shelters[p.pawn_key as usize & 4095];
         for (us, them) in [(&white, &black), (&black, &white)] {
-            let entry = &mut shelters[us.c as usize];
+            // King moves with unchanged pawns need not evict each other.
+            let index = (p.pawn_key as usize ^ us.king.i()) & (SHELTER_SLOTS - 1);
+            let entry = &mut self.shelters[index][us.c as usize];
             let castle = p.castle[us.c as usize];
             if entry.key != p.pawn_key || entry.king != Some(us.king) || entry.castle != castle {
                 *entry = Shelter {
@@ -529,7 +560,7 @@ impl<'a> Activity<'a> {
         let low = rank(c.relative(1)) | rank(c.relative(2));
         let area =
             ALL & !(blocked | own & low | king.bit() | p.get(c, Queen) | pins | enemy.attacks);
-        let enemy_ring = ring(target) & !doubled(!c, p.get(!c, Pawn));
+        let enemy_ring = ring(target) & !enemy.double;
         let mut activity = Self {
             c,
             king,
@@ -541,9 +572,9 @@ impl<'a> Activity<'a> {
             rook_attacks: 0,
             queen_attacks: 0,
             queen_rays: 0,
-            ring: ring(king) & !doubled(c, own),
+            ring: ring(king) & !pawns.double,
             all: king.king() | pawns.attacks,
-            double: doubled(c, own) | (king.king() & pawns.attacks),
+            double: pawns.double | (king.king() & pawns.attacks),
             attackers: n(ring(target) & pawns.attacks),
             weight: 0,
             hits: 0,

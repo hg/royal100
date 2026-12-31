@@ -64,9 +64,12 @@ Resizes retain existing helpers and allocate only the difference. The
 numbers measure WASM pages, excluding the JS VM and OS worker overhead.
 
 Chromium passed `browser/wasm.spec.mjs`, including 128 simulated logical
-CPUs, a failed third helper and a real allocation failure with a 47 MiB
-memory ceiling. Both failures cleaned up partial pools, fell back at startup
-and left an existing two-thread pool able to search after failed growth.
+CPUs, a failed third helper and a real allocation failure. Both failures
+cleaned up partial pools, fell back at startup and left an existing
+two-thread pool able to search after failed growth. The test originally
+used a 47 MiB ceiling. With the smaller pawn cache below, a fresh pool
+uses 34.75 MiB at three threads and 38.31 MiB at four. The test now caps
+memory at 576 pages (36 MiB) to exercise the same failure.
 
 Stress with two physical CPUs and 16 search threads exposed an intermittent
 WASI `memory.fill` trap in `calloc` when a helper first allocated a
@@ -625,6 +628,33 @@ The fixed-depth, node-limited, filtered MultiPV and perft 5 comparisons
 matched, as did 5,024 journal evaluations. The saved C++ worker checked
 all 544 timed answers. Native and WASM black-box suites and all 2,899
 differential replay transitions passed.
+
+### Pawn attacks and shelter
+
+The `eb8fd27` eight-thread profile put about 13.6% of cycles in
+`Activity::new`. Each side computed squares attacked by two friendly
+pawns and repeated the calculation for the opposing king ring. Store
+each side's mask once per pawn structure. Reducing the table from
+32,768 to 8,192 entries brings its size from 4.5 to 1.375 MiB per
+worker, saving 25 MiB across eight threads. Mix the king square into
+the shelter index so moving a king back and forth can reuse both
+shelters. Still verify the pawn key, king and castling rights.
+
+Same eight-thread comparison, `eb8fd27` / updated:
+
+| Workload | Throughput | Change | Cycles/node | Instructions/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 16731 / 17000 | +1.6% | 2402 / 2366 | 6878 / 6844 | 16 / 15 |
+| `speed`, 1 s | 14098 / 14210 | +0.8% | 2878 / 2847 | 8565 / 8601 | 17 / 17 |
+
+Throughput increased at 28/30 and 4/4 positions. Mean completed
+journal depth was 15.47 / 15.39. Under `perf record` the journal
+gained 0.6% with median depth 15.5 in both runs. Playing strength
+was not measured. The same correctness comparisons passed, including
+5,024 evaluations and 544 legal timed answers. The WASM stress run
+completed 2,070 immediate stops, using 84.75 MiB at depth 10 and
+232.38 MiB after all endgame tables and pool resizes. All four
+Chromium pool tests passed with the revised allocation ceiling.
 
 ### Rules latency
 
