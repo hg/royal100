@@ -48,6 +48,7 @@ function SavedGameRow({ game, dateFormat, onLoadGame, onChange }: RowProps) {
   const OpenIcon = playing ? FiPlay : FiEye;
   const { message, reason } = formatGameResult(game.result, messages);
   const status = message || (playing ? save.unfinished : board.paused);
+  const shortStatus = game.result.state === StateType.Win ? board.side[game.result.side] : status;
   const mode = setup[modes[game.config.opponent]];
   const date = new Date(game.updatedAt);
 
@@ -70,7 +71,7 @@ function SavedGameRow({ game, dateFormat, onLoadGame, onChange }: RowProps) {
         <div>
           <h3>{game.fileName ?? mode}</h3>
           <p className="muted">
-            <time dateTime={date.toISOString()}>{dateFormat.format(date)}</time> · {status}
+            <time dateTime={date.toISOString()}>{dateFormat.format(date)}</time> · {shortStatus}
           </p>
         </div>
         <div className={styles.saveActions}>

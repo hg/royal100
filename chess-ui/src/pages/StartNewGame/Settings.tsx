@@ -2,7 +2,6 @@ import { BiBot } from "react-icons/bi";
 import { FaChess } from "react-icons/fa";
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi";
 import { IoIosPerson } from "react-icons/io";
-import { LuTimer, LuTimerOff } from "react-icons/lu";
 import { computerLevels } from "../../game/calibration";
 import type { ComputerLevel } from "../../game/calibration";
 import { GameConfig, OpponentType } from "../../game/game";
@@ -28,7 +27,7 @@ interface Props {
   onMoveTimeChange: (seconds: number) => void;
 }
 
-const totalRanges = [5, 10, 30, 60, 180, 360].map((minutes) => minutes * 60);
+const totalRanges = [5, 10, 30, 60, 180, 360, 0].map((minutes) => minutes * 60);
 const plyRanges = [0, 5, 10, 15, 20, 30, 60];
 const sides = ["white", "black", "random"] as const;
 const modes = [
@@ -45,7 +44,9 @@ export function Settings({
   const playsComputer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
   const moveTime = config.plyTime ?? moveTimeRange.default;
-  const moveTimeText = `${moveTime.toLocaleString(locale, { maximumFractionDigits: 3 })} ${setup.seconds}`;
+  const moveTimeText = moveTime === moveTimeRange.unlimited
+    ? setup.unlimited
+    : `${moveTime.toLocaleString(locale, { maximumFractionDigits: 3 })} ${setup.seconds}`;
   let calibrationMessage: string | undefined;
   switch (calibration?.status) {
     case "running":
@@ -144,45 +145,21 @@ export function Settings({
 
       <section className={styles.setupSection} aria-labelledby="setup-clocks">
         <h3 id="setup-clocks">{setup.clocks}</h3>
-        <fieldset className={styles.fullWidth}>
-          <legend>{setup.timeControl}</legend>
-          <div className={styles.choices}>
-            <label className="choice">
-              <input
-                type="radio"
-                name="timing"
-                checked={timed}
-                onChange={() => setConfig(current => ({ ...current, totalTime: 600 }))}
-              />
-              <LuTimer aria-hidden="true" /> {setup.timed}
-            </label>
-            <label className="choice">
-              <input
-                type="radio"
-                name="timing"
-                checked={!timed}
-                onChange={() => setConfig(current => ({ ...current, totalTime: 0 }))}
-              />
-              <LuTimerOff aria-hidden="true" /> {setup.untimed}
-            </label>
-          </div>
-        </fieldset>
-
+        <TimeControl
+          title={setup.timePerSide}
+          value={config.totalTime}
+          onChange={(totalTime) => setConfig(current => ({ ...current, totalTime }))}
+          ranges={totalRanges}
+          zeroLabel={setup.unlimited}
+        />
         {timed && (
-          <>
-            <TimeControl
-              title={setup.timePerSide}
-              value={config.totalTime}
-              onChange={(totalTime) => setConfig(current => ({ ...current, totalTime }))}
-              ranges={totalRanges}
-            />
-            <TimeControl
-              title={setup.increment}
-              value={config.plyIncrement}
-              onChange={(plyIncrement) => setConfig(current => ({ ...current, plyIncrement }))}
-              ranges={plyRanges}
-            />
-          </>
+          <TimeControl
+            title={setup.increment}
+            value={config.plyIncrement}
+            onChange={(plyIncrement) => setConfig(current => ({ ...current, plyIncrement }))}
+            ranges={plyRanges}
+            zeroLabel={setup.noIncrement}
+          />
         )}
       </section>
     </div>

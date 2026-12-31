@@ -165,11 +165,6 @@ button[aria-pressed="true"]:hover:not(:disabled) {
   justify-self: start;
   gap: 0.25rem;
 
-  > svg {
-    flex: none;
-    color: var(--accent);
-  }
-
   > button {
     min-block-size: 2.25rem;
     padding: 0.2rem 0.4rem;

@@ -1,5 +1,4 @@
 import { GameConfig, OpponentType, UndoMove } from "../../game/game";
-import { moveTimeRange } from "../../game/types";
 import type { StateSetter } from "../../types";
 import { useMessages } from "../../i18n";
 import styles from "./index.module.css";
@@ -8,7 +7,6 @@ interface Props {
   config: GameConfig;
   setConfig: StateSetter<GameConfig>;
   invalidFen: boolean;
-  onMoveTimeChange: (seconds: number | undefined) => void;
 }
 
 const undoOptions = [
@@ -17,7 +15,7 @@ const undoOptions = [
   [UndoMove.Full, "undoFull"],
 ] as const;
 
-export function AdvancedSettings({ config, setConfig, invalidFen, onMoveTimeChange }: Props) {
+export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
   const { setup } = useMessages();
   const isAuto = config.opponent === OpponentType.Auto;
   return (
@@ -37,24 +35,6 @@ export function AdvancedSettings({ config, setConfig, invalidFen, onMoveTimeChan
           </select>
         </div>
       )}
-
-      <div className="field">
-        <label htmlFor="ply-time">{setup.engineMoveTime}</label>
-        <input
-          id="ply-time"
-          type="number"
-          min={moveTimeRange.min}
-          max={24 * 60 * 60 - 1}
-          step={0.001}
-          value={config.plyTime ?? ""}
-          aria-describedby="custom-move-time-help"
-          onChange={(event) => {
-            const { value, valueAsNumber } = event.currentTarget;
-            onMoveTimeChange(value ? valueAsNumber : undefined);
-          }}
-        />
-        <small id="custom-move-time-help" className="muted">{setup.engineMoveTimeHelp}</small>
-      </div>
 
       <div className={`field ${styles.fen}`}>
         <label htmlFor="fen">{setup.startingPosition}</label>

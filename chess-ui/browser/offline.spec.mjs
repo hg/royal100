@@ -54,10 +54,10 @@ test("Grandmaster uses measured WASM search speed to set the move time", async (
   await expect(page.getByRole("group", {name: "Difficulty presets"}).getByRole("status")).toBeEmpty();
   await expect(page.getByRole("button", {name: "Start game", exact: true})).toBeEnabled();
   await page.getByText("Advanced settings", {exact: true}).click();
-  const customTime = page.getByRole("spinbutton", {name: "Search time per move (seconds)"});
-  await expect(customTime).toHaveValue(String(seconds));
-  await customTime.fill("1.125");
-  await expect(slider).toHaveAttribute("aria-valuetext", "1.125 sec");
+  await expect(page.getByRole("spinbutton")).toHaveCount(0);
+  await slider.press("Home");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0.1 sec");
   await expect(grandmaster).toHaveAttribute("aria-pressed", "false");
 });
 
@@ -91,28 +91,18 @@ test("manual adjustment cancels calibration and a failed retry keeps the chosen 
   await expect(start).toBeEnabled();
 });
 
-for (const [label, seconds, timed] of [["Slider budget", 2, false], ["Custom budget", 0.125, true]]) {
+for (const [label, seconds, timed] of [["Untimed game", 2, false], ["Timed game", 0.15, true]]) {
   test(`${label} starts an uncapped threaded search`, async ({page}) => {
     await page.evaluate(() => Object.defineProperty(navigator, "hardwareConcurrency", {value: 4}));
     const slider = page.getByRole("slider", {name: "Computer level"});
     await expect(page.getByText("1 sec", {exact: true})).toBeVisible();
-    if (timed) {
-      await page.getByText("Advanced settings", {exact: true}).click();
-      const input = page.getByRole("spinbutton", {name: "Search time per move (seconds)"});
-      await expect(input).toHaveValue("1");
-      await input.clear();
-      await expect(page.getByText("1 sec", {exact: true})).toBeVisible();
-      await input.fill(String(seconds));
-      await expect(page.getByText("0.125 sec", {exact: true})).toBeVisible();
-    } else {
-      const position = await page.evaluate(async (value) => {
-        const {moveTimeToSlider} = await import("/src/game/types.ts");
-        return moveTimeToSlider(value);
-      }, seconds);
-      await slider.fill(String(position));
-      await expect(slider).toHaveAttribute("aria-valuetext", "2 sec");
-      await page.getByRole("radio", {name: "Untimed", exact: true}).locator("..").click();
-    }
+    const position = await page.evaluate(async (value) => {
+      const {moveTimeToSlider} = await import("/src/game/types.ts");
+      return moveTimeToSlider(value);
+    }, seconds);
+    await slider.fill(String(position));
+    await expect(slider).toHaveAttribute("aria-valuetext", `${seconds} sec`);
+    if (!timed) await page.getByRole("button", {name: "Unlimited", exact: true}).click();
     await page.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
     const threads = page.waitForEvent("console", {
       predicate: event => event.text() === "request: setoption name Threads value 4",
@@ -141,6 +131,42 @@ for (const [label, seconds, timed] of [["Slider budget", 2, false], ["Custom bud
     expect(moveTime).toBe(seconds);
   });
 }
+
+test("unlimited clocks and search can be selected independently and used in a game", async ({page}) => {
+  const clock = page.getByRole("group", {name: "Time per side"});
+  const unlimitedClock = clock.getByRole("button", {name: "Unlimited", exact: true});
+  const increment = page.getByRole("group", {name: "Increment per move"});
+  await expect(increment.getByRole("button", {name: "10 sec", exact: true})).toHaveAttribute("aria-pressed", "true");
+  await unlimitedClock.click();
+  await expect(increment).toBeHidden();
+  await clock.getByRole("button", {name: "5 min", exact: true}).click();
+  await expect(increment.getByRole("button", {name: "10 sec", exact: true})).toHaveAttribute("aria-pressed", "true");
+
+  const slider = page.getByRole("slider", {name: "Computer level"});
+  await slider.press("End");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", "60 sec");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
+  await expect(increment).toBeVisible();
+  await unlimitedClock.click();
+  await page.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
+
+  const search = page.waitForEvent("console", {predicate: event => event.text() === "request: go infinite"});
+  await page.getByRole("button", {name: "Start game", exact: true}).click();
+  await search;
+  await page.getByRole("button", {name: "Stop search"}).click();
+  await page.getByRole("button", {name: /^Resign\b/}).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Resign", exact: true}).click();
+  await expect(page.getByRole("dialog").getByText("White wins: resignation")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", {name: "Close", exact: true}).click();
+  await page.getByRole("button", {name: /^Exit\b/}).click();
+  await expect(unlimitedClock).toHaveAttribute("aria-pressed", "true");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
+  const pastGames = page.getByRole("region", {name: "Past games"});
+  await expect(pastGames.getByText(/ · White$/)).toBeVisible();
+});
 
 for(const [name,base] of [["reconverging-history",3],["suppressed-coronation",2],["stale-coronation-right",2],["coronation-timeout",54]]) {
   test(`migrate and reload ${name}`,async ({page})=>{

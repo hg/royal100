@@ -44,7 +44,7 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
     setConfig(current => ({ ...current, opponent }));
   }
 
-  function changeMoveTime(plyTime: number | undefined) {
+  function changeMoveTime(plyTime: number) {
     cancelCalibration();
     setConfig(current => ({ ...current, plyTime }));
   }
@@ -93,9 +93,7 @@ function NewGame({ config, setConfig, onStartGame }: Omit<Props, "onLoadGame">) 
 
       <details className="disclosure">
         <summary>{setup.advanced}</summary>
-        <AdvancedSettings
-          config={config} setConfig={setConfig} invalidFen={invalidFen} onMoveTimeChange={changeMoveTime}
-        />
+        <AdvancedSettings config={config} setConfig={setConfig} invalidFen={invalidFen} />
       </details>
 
       <div className={styles.startActions}>

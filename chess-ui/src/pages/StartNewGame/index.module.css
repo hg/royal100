@@ -36,10 +36,6 @@
   > :global(.language-selector) {
     margin-inline-start: auto;
 
-    > svg {
-      color: #d8ad8c;
-    }
-
     > button {
       color: inherit;
 

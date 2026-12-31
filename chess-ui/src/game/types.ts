@@ -15,26 +15,25 @@ export const UndoMove = {
 } as const;
 export type UndoMove = (typeof UndoMove)[keyof typeof UndoMove];
 
-// Search time per move in seconds. The setup slider moves through
-// human-friendly stops rather than millisecond-level
-// values; Advanced settings still accepts arbitrary or longer times.
-// The 20s cap lets a device ~17x slower than a fast desktop (0.2M vs 3.2M
-// nodes/s in Chromium) reach the depth a fast device hits at the 1s default.
+// Finite search-time stops in seconds. The final slider stop removes the cap.
 export const moveTimeOptions = [
   0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75,
   1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20,
+  30, 40, 50, 60,
 ] as const;
 
 export const moveTimeRange = {
   min: moveTimeOptions[0],
   max: moveTimeOptions[moveTimeOptions.length - 1],
   default: 1,
+  unlimited: 0,
 } as const;
 
-export const moveTimeSliderSteps = moveTimeOptions.length - 1;
+export const moveTimeSliderSteps = moveTimeOptions.length;
 
 export function moveTimeToSlider(seconds: number): number {
-  const { min, max } = moveTimeRange;
+  const { min, max, unlimited } = moveTimeRange;
+  if (seconds === unlimited) return moveTimeSliderSteps;
   const clamped = Math.min(max, Math.max(min, seconds));
   let nearest = 0;
   for (let index = 1; index < moveTimeOptions.length; index++) {
@@ -47,8 +46,8 @@ export function moveTimeToSlider(seconds: number): number {
 }
 
 export function sliderToMoveTime(position: number): number {
-  const index = Math.min(moveTimeOptions.length - 1, Math.max(0, Math.round(position)));
-  return moveTimeOptions[index];
+  const index = Math.min(moveTimeSliderSteps, Math.max(0, Math.round(position)));
+  return index === moveTimeSliderSteps ? moveTimeRange.unlimited : moveTimeOptions[index];
 }
 
 export interface GameConfig {

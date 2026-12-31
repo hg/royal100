@@ -1,4 +1,3 @@
-import { FiGlobe } from "react-icons/fi";
 import { setLocale, useLocale, useMessages } from "../i18n";
 
 export function LanguageSelector() {
@@ -7,7 +6,6 @@ export function LanguageSelector() {
 
   return (
     <div className="language-selector" role="group" aria-label={language}>
-      <FiGlobe aria-hidden="true" />
       <button type="button" lang="en" aria-pressed={locale === "en"} onClick={() => setLocale("en")}>
         English
       </button>
