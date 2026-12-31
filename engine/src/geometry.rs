@@ -3,6 +3,9 @@ pub use Kind::*;
 use std::fmt;
 use std::ops::Not;
 
+#[cfg(all(target_arch = "x86_64", target_feature = "bmi2"))]
+mod sliders;
+
 pub type Bits = u128;
 pub const ALL: Bits = (1 << 100) - 1;
 pub const FILE_A: Bits = ALL / 1023;
@@ -137,7 +140,7 @@ impl Sq {
         ray_from(low, ray) & ray_from(high, ray + 2)
     }
     #[inline(always)]
-    fn ray(self, d: usize, occ: Bits) -> Bits {
+    const fn ray(self, d: usize, occ: Bits) -> Bits {
         let line = ray_from(self, d);
         let blockers = occ & line;
         // Include the first blocker. With no blocker either mask is all ones.
@@ -148,13 +151,19 @@ impl Sq {
         };
         line & mask
     }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "bmi2")))]
+    #[inline(always)]
+    fn axis(self, axis: usize, occ: Bits) -> Bits {
+        let d = [0, 1, 4, 5][axis];
+        self.ray(d, occ) | self.ray(d + 2, occ)
+    }
     #[inline]
     pub fn rook(self, occ: Bits) -> Bits {
-        self.ray(0, occ) | self.ray(1, occ) | self.ray(2, occ) | self.ray(3, occ)
+        self.axis(0, occ) | self.axis(1, occ)
     }
     #[inline]
     pub fn bishop(self, occ: Bits) -> Bits {
-        self.ray(4, occ) | self.ray(5, occ) | self.ray(6, occ) | self.ray(7, occ)
+        self.axis(2, occ) | self.axis(3, occ)
     }
     #[inline(always)]
     pub fn attacks(self, k: Kind, occ: Bits) -> Bits {
@@ -239,7 +248,7 @@ const DIRECTIONS: [(i32, i32); 8] = [
 ];
 
 #[inline(always)]
-fn ray_from(s: Sq, d: usize) -> Bits {
+const fn ray_from(s: Sq, d: usize) -> Bits {
     RAYS[s.i()][d]
 }
 
@@ -366,6 +375,26 @@ fn royal_attacks_match_every_neighbourhood() {
                 break;
             }
             occ = (occ - 1) & s.king();
+        }
+    }
+}
+
+#[test]
+fn slider_attacks_match_rays_for_every_line_occupancy() {
+    for s in squares(ALL) {
+        for (axis, d) in [0, 1, 4, 5].into_iter().enumerate() {
+            let line = ray_from(s, d) | ray_from(s, d + 2);
+            let mut subset = line;
+            loop {
+                let expected = s.ray(d, subset) | s.ray(d + 2, subset);
+                for occ in [subset, subset | (ALL ^ line)] {
+                    assert_eq!(s.axis(axis, occ), expected, "{s} {axis} {occ:x}");
+                }
+                if subset == 0 {
+                    break;
+                }
+                subset = (subset - 1) & line;
+            }
         }
     }
 }

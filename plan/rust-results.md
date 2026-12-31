@@ -593,6 +593,39 @@ MultiPV, node-limited and perft comparisons matched as above. Rust tests,
 native and both WASM black-box suites and all 2,899 differential replay
 transitions passed. Playing strength was not measured.
 
+### Native slider attacks
+
+At `e09ed94`, the eight-thread journal profile attributed 14.2% of
+cycles to `Activity::new`, 15.1% to the tactical and quiet generators
+and 6.4% to `Position::attackers`. All three clip slider rays at the
+nearest occupied square. On x86-64 builds with BMI2, two PEXT instructions
+now pack the relevant occupancy on each line. A lookup returns both
+rays. The portable ray function builds the table at compile time and
+remains the implementation for the AVX2 rules and WASM builds.
+
+Same `make worker` builds and alternating commands as above, eight
+threads pinned to CPUs 0–7 of the Ryzen 7 7700. Geometric mean of
+per-position median throughput in thousands of nodes/second, baseline
+/ updated. `perf stat` includes warm-up.
+
+| Workload | Throughput | Change | Cycles/node | Instructions/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 16148 / 16597 | +2.8% | 2488 / 2419 | 7262 / 6875 | 15 / 15 |
+| `speed`, 1 s | 13537 / 14054 | +3.8% | 2996 / 2896 | 9108 / 8603 | 17 / 17 |
+
+All 34 positions improved. Repeating the journal under `perf record
+-e cycles:u -F 1499` gave +2.9%. The binary grew by 611 KiB and cache
+misses per node rose from 4.44 to 4.73 on the journal. PEXT performance
+varies by CPU, especially on older AMD processors. No strength test was run.
+
+Test every occupancy on each line, both with and without other squares
+occupied. Run Rust tests with `RUSTFLAGS="-C target-cpu=native"` as
+well as the ordinary portable build. Both passed in debug and release.
+The fixed-depth, node-limited, filtered MultiPV and perft 5 comparisons
+matched, as did 5,024 journal evaluations. The saved C++ worker checked
+all 544 timed answers. Native and WASM black-box suites and all 2,899
+differential replay transitions passed.
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.
