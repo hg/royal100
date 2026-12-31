@@ -164,8 +164,12 @@ test("unlimited clocks and search can be selected independently and used in a ga
   await page.getByRole("button", {name: "Stop search"}).click();
   await page.getByRole("button", {name: /^Resign\b/}).click();
   await page.getByRole("dialog").getByRole("button", {name: "Resign", exact: true}).click();
-  await expect(page.getByRole("dialog").getByText("White wins: resignation")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", {name: "Close", exact: true}).click();
+  const result = page.getByRole("dialog", {name: "Game over"});
+  await expect(result.getByText("White wins: resignation")).toBeVisible();
+  const winner = result.locator(".piece-preview.k-piece.white");
+  await expect(winner).toBeVisible();
+  await expect(winner).toHaveCSS("background-image", /wK[.-]/);
+  await result.getByRole("button", {name: "Close", exact: true}).click();
   await page.getByRole("button", {name: /^Exit\b/}).click();
   await expect(unlimitedClock).toHaveAttribute("aria-pressed", "true");
   await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
