@@ -656,6 +656,30 @@ completed 2,070 immediate stops, using 84.75 MiB at depth 10 and
 232.38 MiB after all endgame tables and pool resizes. All four
 Chromium pool tests passed with the revised allocation ceiling.
 
+### Quiet move partitioning
+
+At `e0fe751`, an eight-thread `perf record` of branch and cache misses
+on a short journal run (130 ms, two rounds) put 11.6% of branch misses
+in `score_quiets`. Collect up to 64 score comparisons in a bit mask,
+then visit the set bits in ascending order. Each swap moves a selected
+move to its own or an earlier slot, so the mask stays valid. Native
+disassembly shows vector comparisons. A test compares the full move
+list to the original partition, including ties and the unsorted tail.
+
+Same eight-thread comparison, `e0fe751` / updated:
+
+| Workload | Throughput | Change | Cycles/node | Branch misses/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 16752 / 17008 | +1.5% | 2385 / 2345 | 17.65 / 16.35 | 15 / 15 |
+| `speed`, 1 s | 14144 / 14174 | +0.2% | 2867 / 2848 | 17.75 / 17.19 | 17 / 18 |
+
+The journal improved at 26/30 positions and gained 0.7% on repeat
+under `perf record`. The one-second result was within run-to-run
+variation (2/4 improved). All 544 answers were legal. The same search
+traces, perft 5 branches and 5,024 evaluations matched `e09ed94`.
+Rust checks, native and WASM suites, Chromium pool tests and 2,899
+differential transitions passed. Playing strength was not measured.
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.

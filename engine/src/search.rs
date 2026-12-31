@@ -170,6 +170,27 @@ fn bonus(d: i32) -> i32 {
 fn destination(p: &Position, m: Move) -> usize {
     (p.turn as usize * 8 + p.at(m.from) as usize - 1) * 100 + m.to.i()
 }
+
+fn order_quiets(quiet: &mut [(i32, Action)], limit: i32) {
+    // The first move seeds the sorted prefix regardless of score.
+    let mut sorted = 1;
+    for base in (1..quiet.len()).step_by(64) {
+        // Collect the comparisons before swapping. Each swap touches
+        // only the selected move and an earlier slot, so later bits
+        // remain valid and the tail keeps its original partition order.
+        let mut mask = 0u64;
+        for (i, &(score, _)) in quiet[base..].iter().take(64).enumerate() {
+            mask |= u64::from(score <= limit) << i;
+        }
+        while mask != 0 {
+            quiet.swap(sorted, base + mask.trailing_zeros() as usize);
+            sorted += 1;
+            mask &= mask - 1;
+        }
+    }
+    quiet[..sorted].sort_by_key(|entry| entry.0);
+}
+
 #[derive(Clone)]
 pub struct Job {
     pub game: Game,
@@ -585,16 +606,7 @@ impl Frame {
                 *score =
                     -(shared.history(p.turn, m).load(Relaxed) as i32) - 2 * (a + b + c) - d - low;
             }
-            // The first move seeds the sorted prefix regardless of
-            // score. Keep the unpromising tail in partition order.
-            let mut sorted = 1;
-            for i in 1..quiet.len() {
-                if quiet[i].0 <= 3000 * self.depth {
-                    quiet.swap(sorted, i);
-                    sorted += 1;
-                }
-            }
-            quiet[..sorted].sort_by_key(|entry| entry.0);
+            order_quiets(quiet, 3000 * self.depth);
         }
     }
     fn next_move(&mut self, shared: &Shared, root: bool) -> Option<Action> {
@@ -907,6 +919,31 @@ impl Frame {
                     shared.reward(prev, key, delta)
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn quiet_partition_preserves_ties_and_tail_across_mask_boundaries() {
+    for len in [1, 2, 63, 64, 65, 66, 128, 129, 130, 193] {
+        for limit in [-1, 2, 6] {
+            let mut moves: Vec<_> = (0..len)
+                .map(|i| {
+                    let m = Move::new(Sq(i / 10), Sq(90 + i % 10));
+                    ((i32::from(i) * 3 + 6) % 7, Play(m))
+                })
+                .collect();
+            let mut expected = moves.clone();
+            let mut sorted = 1;
+            for i in 1..expected.len() {
+                if expected[i].0 <= limit {
+                    expected.swap(sorted, i);
+                    sorted += 1;
+                }
+            }
+            expected[..sorted].sort_by_key(|entry| entry.0);
+            order_quiets(&mut moves, limit);
+            assert_eq!(moves, expected, "len={len}, limit={limit}");
         }
     }
 }
