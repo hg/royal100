@@ -185,6 +185,10 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     db.close();
     await black.goto(origin);
     expect(await black.evaluate(()=>crossOriginIsolated)).toBe(true);
+    const version = git("show","-s","--format=%cs · %h","--abbrev=10","HEAD");
+    await expect(black.getByRole("link", {
+      name: new RegExp(`^Source code · ${version}$`),
+    })).toBeVisible();
     await expect(black.getByText(/Live games are unavailable/)).toBeVisible();
     await black.getByRole("link",{name:"Play offline"}).click();
     await black.locator('input[type="file"]').setInputFiles("test/data/reconverging-history.royal100");

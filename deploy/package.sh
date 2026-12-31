@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 build=${1:-$(git rev-parse HEAD)}
 [[ $build =~ ^[0-9a-f]{40}$ ]]
+build_info=$(git show -s --format='%cs · %h' --abbrev=10 "$build")
 out=${2:-"$PWD/dist"}
 mkdir -p "$out/bin"
 out=$(realpath "$out")
@@ -21,7 +22,8 @@ for exe in "$out/bin/rules" "$out/bin/royal100"; do
   fi
 done
 
-pnpm --dir chess-ui build --outDir "$out/web" --emptyOutDir
+VITE_BUILD_INFO="$build_info" \
+  pnpm --dir chess-ui build --outDir "$out/web" --emptyOutDir
 zstd -qrk16 "$out/web"
 cd "$out"
 find bin web -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
