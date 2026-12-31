@@ -5,7 +5,7 @@ import { IoIosPerson } from "react-icons/io";
 import { computerLevels } from "../../game/calibration";
 import type { ComputerLevel } from "../../game/calibration";
 import { GameConfig, OpponentType } from "../../game/game";
-import { moveTimeRange, moveTimeSliderSteps, moveTimeToSlider, sliderToMoveTime } from "../../game/types";
+import { formatMoveTime, moveTimeOptions, moveTimeRange } from "../../game/types";
 import type { StateSetter } from "../../types";
 import { useLocale, useMessages } from "../../i18n";
 import { TimeControl } from "./TimeControl";
@@ -44,9 +44,8 @@ export function Settings({
   const playsComputer = config.opponent === OpponentType.Computer;
   const timed = config.totalTime > 0;
   const moveTime = config.plyTime ?? moveTimeRange.default;
-  const moveTimeText = moveTime === moveTimeRange.unlimited
-    ? setup.unlimited
-    : `${moveTime.toLocaleString(locale, { maximumFractionDigits: 3 })} ${setup.seconds}`;
+  const customMoveTime = moveTime !== moveTimeRange.unlimited &&
+    !moveTimeOptions.some(option => option === moveTime);
   let calibrationMessage: string | undefined;
   switch (calibration?.status) {
     case "running":
@@ -103,23 +102,25 @@ export function Settings({
         )}
 
         <div className={`field ${styles.fullWidth}`}>
-          <div className={styles.moveTimeLabel}>
-            <label htmlFor="move-time">
-              {config.opponent === OpponentType.Human ? setup.hintLevel : setup.engineLevel}
-            </label>
-            <output htmlFor="move-time">{moveTimeText}</output>
-          </div>
-          <input
+          <label htmlFor="move-time">{setup.moveTimeLabel}</label>
+          <select
             id="move-time"
-            type="range"
-            min={0}
-            max={moveTimeSliderSteps}
-            step={1}
-            value={moveTimeToSlider(moveTime)}
+            value={String(moveTime)}
             aria-describedby="move-time-help"
-            aria-valuetext={moveTimeText}
-            onChange={(event) => onMoveTimeChange(sliderToMoveTime(event.currentTarget.valueAsNumber))}
-          />
+            onChange={(event) => onMoveTimeChange(Number(event.currentTarget.value))}
+          >
+            {customMoveTime && (
+              <option value={String(moveTime)}>
+                {formatMoveTime(moveTime, setup, locale)} ({setup.calibrated})
+              </option>
+            )}
+            {moveTimeOptions.map(seconds => (
+              <option key={seconds} value={String(seconds)}>
+                {formatMoveTime(seconds, setup, locale)}
+              </option>
+            ))}
+            <option value={String(moveTimeRange.unlimited)}>{setup.unlimited}</option>
+          </select>
           <small id="move-time-help" className="muted">{setup.moveTimeHelp}</small>
           {config.opponent !== OpponentType.Human && (
             <div role="group" aria-label={setup.levelPresets}>

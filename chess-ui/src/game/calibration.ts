@@ -2,7 +2,7 @@ import { fens } from "../utils/consts.ts";
 import { numCpus } from "../utils/system.ts";
 import { Clock } from "./clock.ts";
 import { Engine, offlineWorker } from "./engine.ts";
-import { moveTimeToSlider, sliderToMoveTime } from "./types.ts";
+import { roundMoveTime } from "./types.ts";
 
 // Relative search budgets, in nodes, based on the former preset times
 // at a reference throughput of three million nodes per second.
@@ -39,7 +39,7 @@ export async function calibrateMoveTime(level: ComputerLevel, signal: AbortSigna
       milliseconds += sample.milliseconds;
     }
     const seconds = levelNodes[level] * milliseconds / nodes / 1000;
-    return sliderToMoveTime(moveTimeToSlider(seconds));
+    return roundMoveTime(seconds);
   } finally {
     signal.removeEventListener("abort", abort);
     engine.quit();

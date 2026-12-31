@@ -35,29 +35,29 @@ test("Grandmaster uses measured WASM search speed to set the move time", async (
   await grandmaster.click();
   await expect(grandmaster).toHaveAttribute("aria-pressed", "true");
 
-  const {samples, sliderValue, seconds} = await page.evaluate(async () => {
-    const {moveTimeToSlider, sliderToMoveTime} = await import("/src/game/types.ts");
+  const {samples, seconds, isPreset} = await page.evaluate(async () => {
+    const {moveTimeOptions, roundMoveTime} = await import("/src/game/types.ts");
     const samples = window.calibrationSamples;
     const nodes = samples.reduce((sum, [count]) => sum + count, 0);
     const ms = samples.reduce((sum, [, time]) => sum + time, 0);
-    const sliderValue = moveTimeToSlider(6000 * ms / nodes);
-    return {samples, sliderValue, seconds: sliderToMoveTime(sliderValue)};
+    const seconds = roundMoveTime(6000 * ms / nodes);
+    return {samples, seconds, isPreset: moveTimeOptions.includes(seconds)};
   });
   expect(samples).toHaveLength(2);
   for (const [nodes, milliseconds] of samples) {
     expect(nodes).toBeGreaterThan(0);
     expect(milliseconds).toBeGreaterThan(0);
   }
-  const slider = page.getByRole("slider", {name: "Computer level"});
-  await expect(slider).toHaveValue(String(sliderValue));
-  await expect(slider).toHaveAttribute("aria-valuetext", `${seconds} sec`);
+  const select = page.getByRole("combobox", {name: "Maximum time per move"});
+  await expect(select).toHaveValue(String(seconds));
+  if (!isPreset) await expect(select.locator("option:checked")).toContainText("(calibrated)");
   await expect(page.getByRole("group", {name: "Difficulty presets"}).getByRole("status")).toBeEmpty();
   await expect(page.getByRole("button", {name: "Start game", exact: true})).toBeEnabled();
   await page.getByText("Advanced settings", {exact: true}).click();
   await expect(page.getByRole("spinbutton")).toHaveCount(0);
-  await slider.press("Home");
-  await slider.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", "0.1 sec");
+  await select.selectOption("0.1");
+  await expect(select).toHaveValue("0.1");
+  await expect(select.locator("option:checked")).toHaveText("0.1 sec");
   await expect(grandmaster).toHaveAttribute("aria-pressed", "false");
 });
 
@@ -73,35 +73,32 @@ test("manual adjustment cancels calibration and a failed retry keeps the chosen 
   }));
   const master = page.getByRole("button", {name: "Master", exact: true});
   const start = page.getByRole("button", {name: "Start game", exact: true});
-  const slider = page.getByRole("slider", {name: "Computer level"});
+  const select = page.getByRole("combobox", {name: "Maximum time per move"});
 
   const search = page.waitForEvent("console", {predicate: event => event.text() === "request: go movetime 350"});
   await master.click();
   await search;
   await expect(page.getByText("Calibrating Master on this device…")).toBeVisible();
   await expect(start).toBeDisabled();
-  await slider.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", "1.25 sec");
+  await select.selectOption("2");
+  await expect(select).toHaveValue("2");
+  await expect(select.locator("option:checked")).toHaveText("2 sec");
   await expect(start).toBeEnabled();
 
   fail = true;
   await master.click();
   await expect(page.getByText("Could not calibrate the engine. Try again or set the time manually.")).toBeVisible();
-  await expect(slider).toHaveAttribute("aria-valuetext", "1.25 sec");
+  await expect(select).toHaveValue("2");
   await expect(start).toBeEnabled();
 });
 
-for (const [label, seconds, timed] of [["Untimed game", 2, false], ["Timed game", 0.15, true]]) {
+for (const [label, seconds, timed] of [["Untimed game", 2, false], ["Timed game", 0.25, true]]) {
   test(`${label} starts an uncapped threaded search`, async ({page}) => {
     await page.evaluate(() => Object.defineProperty(navigator, "hardwareConcurrency", {value: 4}));
-    const slider = page.getByRole("slider", {name: "Computer level"});
-    await expect(page.getByText("1 sec", {exact: true})).toBeVisible();
-    const position = await page.evaluate(async (value) => {
-      const {moveTimeToSlider} = await import("/src/game/types.ts");
-      return moveTimeToSlider(value);
-    }, seconds);
-    await slider.fill(String(position));
-    await expect(slider).toHaveAttribute("aria-valuetext", `${seconds} sec`);
+    const select = page.getByRole("combobox", {name: "Maximum time per move"});
+    await expect(select).toHaveValue("1");
+    await select.selectOption(String(seconds));
+    await expect(select).toHaveValue(String(seconds));
     if (!timed) await page.getByRole("button", {name: "Unlimited", exact: true}).click();
     await page.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
     const threads = page.waitForEvent("console", {
@@ -147,13 +144,12 @@ test("unlimited clocks and search can be selected independently and used in a ga
   await clock.getByRole("button", {name: "5 min", exact: true}).click();
   await expect(increment.getByRole("button", {name: "10 sec", exact: true})).toHaveAttribute("aria-pressed", "true");
 
-  const slider = page.getByRole("slider", {name: "Computer level"});
-  await slider.press("End");
-  await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
-  await slider.press("ArrowLeft");
-  await expect(slider).toHaveAttribute("aria-valuetext", "60 sec");
-  await slider.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
+  const searchTime = page.getByRole("combobox", {name: "Maximum time per move"});
+  await searchTime.selectOption("0");
+  await expect(searchTime.locator("option:checked")).toHaveText("Unlimited");
+  await searchTime.selectOption("600");
+  await expect(searchTime.locator("option:checked")).toHaveText("10 min");
+  await searchTime.selectOption("0");
   await expect(increment).toBeVisible();
   await unlimitedClock.click();
   await page.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
@@ -172,7 +168,8 @@ test("unlimited clocks and search can be selected independently and used in a ga
   await result.getByRole("button", {name: "Close", exact: true}).click();
   await page.getByRole("button", {name: /^Exit\b/}).click();
   await expect(unlimitedClock).toHaveAttribute("aria-pressed", "true");
-  await expect(slider).toHaveAttribute("aria-valuetext", "Unlimited");
+  await expect(searchTime).toHaveValue("0");
+  await expect(searchTime.locator("option:checked")).toHaveText("Unlimited");
   const pastGames = page.getByRole("region", {name: "Past games"});
   await expect(pastGames.getByText(/ · White$/)).toBeVisible();
 });

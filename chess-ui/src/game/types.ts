@@ -15,39 +15,34 @@ export const UndoMove = {
 } as const;
 export type UndoMove = (typeof UndoMove)[keyof typeof UndoMove];
 
-// Finite search-time stops in seconds. The final slider stop removes the cap.
+// Human-friendly search-time presets in seconds. Zero removes the cap.
 export const moveTimeOptions = [
-  0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75,
-  1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20,
-  30, 40, 50, 60,
+  0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600,
 ] as const;
 
 export const moveTimeRange = {
-  min: moveTimeOptions[0],
+  min: 0.01,
   max: moveTimeOptions[moveTimeOptions.length - 1],
   default: 1,
   unlimited: 0,
 } as const;
 
-export const moveTimeSliderSteps = moveTimeOptions.length;
-
-export function moveTimeToSlider(seconds: number): number {
-  const { min, max, unlimited } = moveTimeRange;
-  if (seconds === unlimited) return moveTimeSliderSteps;
-  const clamped = Math.min(max, Math.max(min, seconds));
-  let nearest = 0;
-  for (let index = 1; index < moveTimeOptions.length; index++) {
-    if (Math.abs(Math.log(moveTimeOptions[index] / clamped)) <
-        Math.abs(Math.log(moveTimeOptions[nearest] / clamped))) {
-      nearest = index;
-    }
-  }
-  return nearest;
+export function roundMoveTime(seconds: number): number {
+  return Math.max(moveTimeRange.min, Math.round(seconds * 100) / 100);
 }
 
-export function sliderToMoveTime(position: number): number {
-  const index = Math.min(moveTimeSliderSteps, Math.max(0, Math.round(position)));
-  return index === moveTimeSliderSteps ? moveTimeRange.unlimited : moveTimeOptions[index];
+export function formatMoveTime(
+  seconds: number,
+  units: { seconds: string; minutes: string; unlimited: string },
+  locale?: string,
+): string {
+  if (seconds === moveTimeRange.unlimited) return units.unlimited;
+  if (seconds >= 60 && seconds % 60 === 0) {
+    const minutes = (seconds / 60).toLocaleString(locale, { maximumFractionDigits: 2 });
+    return `${minutes} ${units.minutes}`;
+  }
+  const value = seconds.toLocaleString(locale, { maximumFractionDigits: 2 });
+  return `${value} ${units.seconds}`;
 }
 
 export interface GameConfig {
