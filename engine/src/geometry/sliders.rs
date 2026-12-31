@@ -24,6 +24,9 @@ struct Line {
     offset: usize,
 }
 
+// Each pair of 32-byte line descriptors (rook or bishop) fits in
+// one cache line when the table starts on a 64-byte boundary.
+#[repr(align(64))]
 struct Sliders {
     lines: [[Line; 4]; 100],
     attacks: [Bits; 38_912],

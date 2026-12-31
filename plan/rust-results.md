@@ -680,6 +680,29 @@ traces, perft 5 branches and 5,024 evaluations matched `e09ed94`.
 Rust checks, native and WASM suites, Chromium pool tests and 2,899
 differential transitions passed. Playing strength was not measured.
 
+### Slider alignment and combined result
+
+In the `5a4fde4` native binary, `nm -SC` showed the slider table
+starting at `0x21f70`. The pair of 32-byte line descriptors for a
+rook or bishop straddled two cache lines. With 64-byte alignment the
+table starts at `0x21f80`. Against `5a4fde4`, throughput rose 0.7%
+on the journal and 0.8% at one second. Cache misses per node dropped
+from 4.86 to 4.78 and 5.78 to 5.71 respectively. The gain was small:
+a repeat under `perf record` measured +0.2% on the journal.
+
+Direct comparison of `e09ed94` / updated including all four changes,
+eight native threads on CPUs 0–7 of the Ryzen 7 7700:
+
+| Workload | Throughput (knodes/s) | Change | Cycles/node | Instructions/node | Median depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `journal`, 250 ms | 16065 / 17017 | +5.9% | 2496 / 2350 | 7259 / 6880 | 15 / 15 |
+| `speed`, 1 s | 13513 / 14299 | +5.8% | 3013 / 2826 | 9110 / 8634 | 17 / 17 |
+
+Throughput rose at 29/30 journal and 4/4 one-second positions. The
+`perf record` repeat gained 5.0% on the journal. All 544 timed replies
+were legal. These runs measure throughput; playing strength and
+performance on other CPUs remain unmeasured.
+
 ### Rules latency
 
 Host startup to ready in ms and round-trip p95 in **microseconds**, C++ / Rust.
