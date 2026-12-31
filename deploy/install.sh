@@ -13,7 +13,7 @@ systemctl enable royal100.service
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-printf '%s\n' 'chess ALL=(root) NOPASSWD: /usr/bin/systemctl restart royal100' >"$tmp/royal100"
+printf '%s\n' 'chess ALL=(root) NOPASSWD: /usr/bin/systemctl restart royal100, /usr/bin/systemctl reset-failed royal100' >"$tmp/royal100"
 visudo -cf "$tmp/royal100"
 install -m 440 "$tmp/royal100" /etc/sudoers.d/royal100
 

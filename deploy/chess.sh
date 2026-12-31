@@ -87,6 +87,9 @@ fi
 
 bin=/opt/royal100/bin
 web=/var/www/chess
+# A manual deployment needs a fresh start budget, even if the last run
+# reached the limit. Keep the limit in place for automatic restarts.
+sudo -n systemctl reset-failed royal100
 backup=$(sudo -n mktemp -d /opt/royal100/previous.XXXXXXXX)
 sudo -n cp -a "$bin" "$backup/bin"
 sudo -n cp -a "$web" "$backup/web"
@@ -106,9 +109,16 @@ rollback() {
   local status=$?
   if (( status == 0 )); then return; fi
   echo "Deployment failed; restoring $backup" >&2
+  local restore_failed=0
   if ! { install_binaries "$backup/bin" &&
-    sudo -n systemctl restart royal100 &&
-    sudo -n rsync -a --checksum --delay-updates "$backup/web/" "$web/"; }; then
+    sudo -n systemctl reset-failed royal100 &&
+    sudo -n systemctl restart royal100; }; then
+    restore_failed=1
+  fi
+  if ! sudo -n rsync -a --checksum --delay-updates "$backup/web/" "$web/"; then
+    restore_failed=1
+  fi
+  if (( restore_failed )); then
     echo "Automatic restore failed. The previous release is in $backup" >&2
   fi
   return "$status"
@@ -127,9 +137,11 @@ sync=(sudo -n rsync -a --checksum --delay-updates --chown=chess:chess --chmod=D7
 "${sync[@]}" --exclude=/index.html --exclude=/index.html.zst "$stage/web/" "$web/"
 "${sync[@]}" "$stage/web/index.html" "$stage/web/index.html.zst" "$web/"
 for host in royalchess100.com www.royalchess100.com; do
-  curl -fsS --max-time 15 "https://$host/online" | cmp "$stage/web/index.html" -
+  curl -fsS --max-time 15 "https://$host/online" | cmp "$stage/web/index.html" - ||
+    { echo "Release page check failed on https://$host/online" >&2; exit 1; }
   curl -fsS --max-time 15 -H 'X-Royal100-Version: 1' "https://$host/api/session" |
-    python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["alias"] != "")'
+    python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["alias"] != "")' ||
+    { echo "Session API check failed on https://$host/api/session" >&2; exit 1; }
   echo "Verified https://$host/online"
 done
 trap - EXIT
