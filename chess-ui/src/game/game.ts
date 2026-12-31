@@ -59,7 +59,7 @@ export class Game {
   private disposed = false;
   private operation?: AbortController;
   private undidMove?: Color;
-  private score?: Score;
+  private score?: Score & { side: Color };
   private undo: UndoMove = UndoMove.Single;
   private history: Move[] = [];
   private position?: Position;
@@ -80,10 +80,8 @@ export class Game {
     };
     this.engine = options.createEngine(this.clocks);
     this.unsubscribeScore = this.engine.subscribeScore((score) => {
-      // Auto plays both sides; display the score from White's perspective.
-      this.score = this.isAuto && this.turnColor === "black"
-        ? { ...score, value: -score.value }
-        : score;
+      // The engine reports from the root side's perspective, even for hints.
+      this.score = { ...score, side: this.position?.fen.color ?? "white" };
       this.notifyChange();
     });
   }
@@ -199,8 +197,13 @@ export class Game {
     return this.suggestedMove;
   }
 
+  // The display always uses White's perspective, regardless of who searched.
   get gameScore(): Score | undefined {
-    return this.config?.showAnalysis ? this.score : undefined;
+    if (!this.config?.showAnalysis || !this.score) return;
+    const { type, value, side } = this.score;
+    // "mate 0" means the root side is already mated.
+    const rootValue = type === ScoreType.Mate && value === 0 ? -0 : value;
+    return { type, value: side === "black" ? -rootValue : rootValue };
   }
 
   get hasWon(): boolean {

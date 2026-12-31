@@ -64,7 +64,7 @@ export function AdvancedSettings({ config, setConfig, invalidFen }: Props) {
             setConfig(current => ({ ...current, showAnalysis }));
           }}
         />
-        {isAuto ? setup.showEngineEvaluation : setup.showAnalysis}
+        {setup.showEngineEvaluation}
       </label>
     </div>
   );

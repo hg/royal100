@@ -3,7 +3,7 @@ import type { GameState } from "../../game/game.ts";
 import type { Messages } from "../../i18n/en.ts";
 import { ScoreType } from "../../utils/chess.ts";
 import type { Score } from "../../utils/chess.ts";
-import { sign } from "../../utils/util.ts";
+import { clamp } from "../../utils/util.ts";
 
 const winReasons = {
   [WinReason.Mate]: "checkmate",
@@ -31,10 +31,14 @@ export function formatGameResult(state: GameState, { result }: Messages) {
   return { message: "", reason: "" };
 }
 
-export function formatScore({ type, value }: Score, { result }: Messages): string {
-  const abs = Math.abs(value);
-  if (type !== ScoreType.Mate) {
-    return `${sign(value)}${abs}%`;
+export function formatEvaluation({ type, value }: Score, { board, result }: Messages) {
+  if (type === ScoreType.Chances && value === 0) {
+    return { balance: 0, label: board.evenPosition };
   }
-  return result.mateIn(abs);
+
+  const blackLeads = value < 0 || Object.is(value, -0);
+  const strength = type === ScoreType.Mate ? 100 : clamp(Math.abs(value), 0, 100);
+  const detail = type === ScoreType.Mate ? result.mateIn(Math.abs(value)) : `${strength}%`;
+  const lead = board.evaluationLead[blackLeads ? "black" : "white"];
+  return { balance: blackLeads ? strength : -strength, label: `${lead} · ${detail}` };
 }

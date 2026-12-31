@@ -123,6 +123,11 @@ for (const [label, seconds, timed] of [["Untimed game", 2, false], ["Timed game"
       const [game] = await listSavedGames();
       return game?.moveCount;
     })).toBe(1);
+    if (!timed) {
+      await expect(page.getByRole("meter", {name: "Evaluation"})).toHaveAttribute(
+        "aria-valuetext", /^(Even position|(White|Black) ahead · \d+%)$/,
+      );
+    }
     const moveTime = await page.evaluate(async () => {
       const {listSavedGames} = await import("/src/game/savedGames.ts");
       const [game] = await listSavedGames();

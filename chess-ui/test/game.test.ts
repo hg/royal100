@@ -96,6 +96,13 @@ test("computer opens for a player on black, publishes scores and stops a search 
   assert.equal(game.canMove, true);
   assert.equal(game.moves.length, 1);
   assert.deepEqual(game.gameScore, { type: ScoreType.Chances, value: 12 });
+
+  engine.search = () => {
+    engine.emitScore({ type: ScoreType.Chances, value: 12 });
+    return { from: "e9", to: "e8" };
+  };
+  await game.getHint();
+  assert.deepEqual(game.gameScore, { type: ScoreType.Chances, value: -12 });
 });
 
 test("Auto plays both sides to completion with no player input", async (t) => {
