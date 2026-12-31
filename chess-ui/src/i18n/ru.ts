@@ -11,6 +11,7 @@ export const ru: Messages = {
   or: "или",
   close: "Закрыть",
   closeNotice: "Закрыть уведомление",
+  offlineReady: "Теперь можно играть без интернета",
   sourceCode: "Исходный код",
   cancel: "Отмена",
   confirm: "Подтвердить",

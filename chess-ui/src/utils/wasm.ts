@@ -1,11 +1,6 @@
-import { useState } from "react";
-
-export function useWasmCheck() {
-  const [supported] = useState(() =>
-    globalThis.crossOriginIsolated &&
+export function supportsOfflineGame() {
+  return globalThis.crossOriginIsolated &&
     typeof SharedArrayBuffer === "function" &&
     typeof Worker === "function" &&
-    typeof WebAssembly === "object"
-  );
-  return supported;
+    typeof WebAssembly === "object";
 }

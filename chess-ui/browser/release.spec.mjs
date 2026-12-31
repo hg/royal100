@@ -1,8 +1,8 @@
 // Run from chess-ui after deploy/package.sh. All processes,
 // state and proxy configuration are private to this test.
-import {test,expect} from "@playwright/test";
+import {test,expect,chromium} from "@playwright/test";
 import {execFileSync,spawn,spawnSync} from "node:child_process";
-import {createHash,randomBytes} from "node:crypto";
+import {createHash,randomBytes,X509Certificate} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {copyFileSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -62,7 +62,7 @@ function seed(file){
   db.close();
 }
 
-test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallback",async({browser})=>{
+test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallback",async({launchOptions})=>{
   test.skip(!process.env.REHEARSE);
   test.setTimeout(90000);
   const dir=mkdtempSync(join(tmpdir(),"royal100-release-"));
@@ -70,6 +70,7 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
   const args=["-listen",listener,"-origin",origin,"-worker",worker,"-database",state];
   const env={...process.env,PATH:`${dir}:${process.env.PATH}`,XDG_DATA_HOME:dir,XDG_CONFIG_HOME:dir};
   const children=new Set();
+  let browser;
   function launch(cmd,args){
     const child=spawn(cmd,args,{cwd:dir,env,stdio:"inherit"});
     children.add(child);
@@ -118,7 +119,15 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
 
     execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
       "-addext","subjectAltName=IP:127.0.0.1","-keyout","server.key","-out","server.pem"],{cwd:dir,stdio:"ignore"});
-    setDefaultCACertificates([...getCACertificates(),read(join(dir,"server.pem"))]);
+    const certificate = read(join(dir,"server.pem"));
+    setDefaultCACertificates([...getCACertificates(), certificate]);
+    // Chromium's service worker fetches require trust at the browser level.
+    const key = new X509Certificate(certificate).publicKey.export({type: "spki", format: "der"});
+    const pin = createHash("sha256").update(key).digest("base64");
+    browser = await chromium.launch({
+      ...launchOptions,
+      args: [...(launchOptions.args ?? []), `--ignore-certificate-errors-spki-list=${pin}`],
+    });
     const site=read("../deploy/chess.conf").replace("www.royalchess100.com, royalchess100.com",origin)
       .replace("import common","bind 127.0.0.1\n\ttls server.pem server.key\n\timport common")
       .replace("/var/www/chess",resolve("../dist/web")).replace("127.0.0.1:8081",listener);
@@ -143,7 +152,7 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     expect((await api("archive?alias=silverfox32")).games).toMatchObject([{id:id.finished,black:"SilverFox32"}]);
     expect(await game("review")).toMatchObject({status:"playing",boardRevision:2,turn:"black",remaining:[610000,600000]});
     const replay=await api("games/"+id.finished);
-    const black=await browser.newPage({locale:"en-US",ignoreHTTPSErrors:true});
+    const black=await browser.newPage({locale:"en-US"});
     await black.context().addCookies([{name:"__Host-royal100-black",value:cookies.black,url:origin,secure:true,httpOnly:true}]);
     await black.goto(`${origin}/game/${id.choice}`);
     await expect(black.getByRole("button",{name:"Decline"})).toBeVisible();
@@ -157,7 +166,7 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     await black.getByRole("button",{name:"Decline"}).click();
     await expect(black.getByText("White wins · checkmate")).toBeVisible();
     expect(await api("leaderboard")).toEqual([{alias:"WHITE",rank:1,wins:2}]);
-    const white=await browser.newPage({locale:"en-US",ignoreHTTPSErrors:true});
+    const white=await browser.newPage({locale:"en-US"});
     await white.context().addCookies([{name:"__Host-royal100-white",value:cookies.white,url:origin,secure:true,httpOnly:true}]);
     await white.goto(`${origin}/game/${id.promotion}`);
     await white.locator('[name="action"]').fill("a9b10");
@@ -165,7 +174,7 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     await white.getByRole("button",{name:"Knight"}).click();
     await expect.poll(async()=>(await game("promotion")).pending).toBe(true);
     await white.close();
-    const old=await browser.newPage({locale:"en-US",ignoreHTTPSErrors:true});
+    const old=await browser.newPage({locale:"en-US"});
     await old.route("**/api/**",r=>r.continue({headers:{...r.request().headers(),"x-royal100-version":"0"}}));
     await old.goto(origin+"/online");
     await expect(old.getByRole("button",{name:"Reload"})).toBeVisible();
@@ -183,20 +192,42 @@ test("packaged upgrade, clock gate, recovery, Caddy, reconnect and offline fallb
     expect(db.prepare("SELECT COUNT(*) n FROM chat").get().n).toBe(0);
     expect(db.prepare("SELECT COUNT(*) n FROM receipts WHERE outcome IS NULL").get().n).toBe(0);
     db.close();
-    await black.goto(origin);
-    expect(await black.evaluate(()=>crossOriginIsolated)).toBe(true);
+    await black.close();
+
+    const local = await browser.newContext({locale: "en-US"});
+    await local.addInitScript(() => Object.defineProperty(navigator, "hardwareConcurrency", {value: 2}));
+    const firstVisit = await local.newPage();
+    await firstVisit.goto(origin);
     const version = git("show","-s","--format=%cs · %h","--abbrev=10","HEAD");
-    await expect(black.getByRole("link", {
+    await expect(firstVisit.getByRole("link", {
       name: new RegExp(`^Source code · ${version}$`),
     })).toBeVisible();
-    await expect(black.getByText(/Live games are unavailable/)).toBeVisible();
-    await black.getByRole("link",{name:"Play offline"}).click();
-    await black.locator('input[type="file"]').setInputFiles("test/data/reconverging-history.royal100");
-    await black.getByRole("button",{name:"Continue"}).click();
-    await expect(black.locator("cg-board piece")).toHaveCount(4);
-    await black.close();
+    await expect(firstVisit.getByText(/Live games are unavailable/)).toBeVisible();
+    const readyNotice = "Now you can play fully offline";
+    await expect(firstVisit.getByText(readyNotice)).toBeVisible();
+    await firstVisit.close();
+
+    await local.setOffline(true);
+    const offline = await local.newPage();
+    const home = await offline.goto(origin);
+    expect(home.fromServiceWorker()).toBe(true);
+    expect(await offline.evaluate(() => crossOriginIsolated)).toBe(true);
+    await expect(offline.getByText(readyNotice)).toHaveCount(0);
+    await offline.getByRole("link", {name: "Play offline"}).click();
+    await offline.reload();
+    await offline.getByRole("combobox", {name: "Maximum time per move"}).selectOption("0.1");
+    await offline.getByRole("radio", {name: "Black", exact: true}).locator("..").click();
+    await offline.getByRole("button", {name: "Start game", exact: true}).click();
+    await expect(offline.getByTitle("Total half-moves")).toHaveText("1");
+
+    await offline.reload();
+    await offline.locator('input[type="file"]').setInputFiles("test/data/reconverging-history.royal100");
+    const imported = offline.getByRole("listitem").filter({hasText: "reconverging-history.royal100"});
+    await imported.getByRole("button", {name: "Continue"}).click();
+    await expect(offline.locator("cg-board piece")).toHaveCount(4);
+    await local.close();
   }finally{
-    await Promise.all([...children].map(stop));
+    await Promise.all([browser?.close(), ...[...children].map(stop)]);
     rmSync(dir,{force:true,recursive:true});
   }
 });

@@ -5,7 +5,7 @@ import { defaultConfig } from "./game/game";
 import type { GameConfig } from "./game/game";
 import type { StateSetter } from "./types";
 import "./App.css";
-import { useWasmCheck } from "./utils/wasm";
+import { supportsOfflineGame } from "./utils/wasm";
 import type { SerializedState } from "./game/state";
 import { requestGameStoragePersistence } from "./game/savedGames";
 import { HotkeyContextProvider } from "./utils/hotkeys";
@@ -36,7 +36,7 @@ interface GameSession {
 }
 
 function Offline(props: GameSession & { onReturnToSetup: () => void }) {
-  return useWasmCheck() ? <ChessBoard {...props} /> : <WasmUnsupported />;
+  return supportsOfflineGame() ? <ChessBoard {...props} /> : <WasmUnsupported />;
 }
 
 interface AppState {
