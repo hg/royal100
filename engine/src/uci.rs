@@ -341,12 +341,10 @@ impl Engine {
             "valid_moves" => {
                 let mut moves = vec![];
                 p.moves(&mut moves);
-                let text = if p.all() == p.of(King) {
-                    "insufficient_material".into()
-                } else if p.outcome(!moves.is_empty(), false) == Outcome::Mate {
-                    "mate".into()
-                } else {
-                    moves
+                let text = match p.outcome(!moves.is_empty(), false) {
+                    Outcome::InsufficientMaterial => "insufficient_material".into(),
+                    Outcome::Mate => "mate".into(),
+                    _ => moves
                         .iter()
                         .filter_map(|a| {
                             if let Play(m) = a {
@@ -356,7 +354,7 @@ impl Engine {
                             }
                         })
                         .collect::<Vec<_>>()
-                        .join(" ")
+                        .join(" "),
                 };
                 out(format!("valid_moves: {text}"))
             }

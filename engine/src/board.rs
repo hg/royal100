@@ -966,9 +966,10 @@ impl Position {
         });
     }
     pub fn outcome(&self, has_moves: bool, legacy: bool) -> Outcome {
+        let extra = self.all() & !self.of(King);
         if self.pending {
             Outcome::Live
-        } else if !legacy && self.all() == self.of(King) {
+        } else if !legacy && extra == 0 {
             Outcome::InsufficientMaterial
         } else if !has_moves {
             if self.checkers() != 0 || self.checking(self.turn) != 0 {
@@ -976,6 +977,11 @@ impl Position {
             } else {
                 Outcome::Stalemate
             }
+        } else if !legacy
+            && extra.is_power_of_two()
+            && extra & (self.of(Knight) | self.of(Bishop)) != 0
+        {
+            Outcome::InsufficientMaterial
         } else if self.half >= 100 {
             Outcome::FiftyMoves
         } else {

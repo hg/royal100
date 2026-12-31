@@ -92,15 +92,18 @@ func TestWorkers(t *testing.T) {
 			t.Fatal(g)
 		}
 	}
-	for fen, reason := range map[string]string{"9k/55/55/55/55/55/55/1q8/55/K9 w - - - 100 1": "Stalemate", "9k/55/55/55/55/55/55/55/1n8/K9 w - - - 100 1": "FiftyMoves"} {
+	for fen, reason := range map[string]string{
+		"9k/55/55/55/55/55/55/1q8/55/K9 w - - - 100 1":  "Stalemate",
+		"n8k/55/55/55/55/55/55/55/1N8/K9 w - - - 100 1": "FiftyMoves",
+	} {
 		if call(rules.Position{Fen: fen}, "").State.Result.Reason != reason {
 			t.Fatal(reason)
 		}
 	}
-	board := call(rules.Position{Fen: "9k/55/55/55/55/55/55/55/1n8/K9 w - - - 0 1"}, "").State
+	board := call(rules.Position{Fen: "55/55/55/55/55/55/6Nn1k/7K2/55/55 w - - - 2 112"}, "").State
 	g := Start(State{Creator: "A", Guest: "B", Settings: Settings{Preset: "10+10"}}, board, "A", 0)
 	r := Receipt{Account: "A", Sequence: 1, ReceivedAt: Second, Observed: 1,
-		Command: Command{Kind: "move", BoardRevision: 1, From: "a1", To: "b2"}}
+		Command: Command{Kind: "move", BoardRevision: 1, From: "h3", To: "h4"}}
 	req := Prepare(g, r).Request
 	if req == nil {
 		t.Fatal("last capture must be legal")

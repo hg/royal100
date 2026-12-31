@@ -218,10 +218,14 @@ test("search on drawn roots returns no move and a zero score", async t => {
   for (const [fen, reason] of [
     ["9k/55/55/55/55/55/55/1q8/55/K9 w - - - 100 1", "Stalemate"],
     ["9k/55/55/55/55/55/55/55/55/K9 w - - - 0 1", "InsufficientMaterial"],
+    ["55/55/55/55/55/55/6NK1k/55/55/55 b - - - 0 112", "InsufficientMaterial"],
     [startFen.replace("0 1", "100 1"), "FiftyMoves"],
   ]) {
     const root = await install(rules, { fen }, []);
     assert.deepEqual(root.result, draw(reason));
+    if (reason === "InsufficientMaterial") {
+      assert.equal(await query(engine, "valid_moves"), "insufficient_material");
+    }
     const lines = await engine.command("go depth 1", bestLine);
     assert.match(lines.at(-1), noMove);
     score(lines, /\bscore cp 0\b/);

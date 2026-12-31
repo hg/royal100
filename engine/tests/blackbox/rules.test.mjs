@@ -176,7 +176,7 @@ test("coronation: capturing the princess removes the right and promotion can tri
   assert.equal(crowned.turn, "white");
 });
 
-test("adjudication: mate, stalemate and bare kings precede the halfmove limit", async t => {
+test("adjudication: mate, stalemate and insufficient material precede the halfmove limit", async t => {
   const { rules } = await worker(t);
   for (const half of [99, 100]) {
     for (const [board, result, checkers] of [
@@ -185,7 +185,7 @@ test("adjudication: mate, stalemate and bare kings precede the halfmove limit", 
       ["9k/55/55/55/55/55/55/55/55/K9", draw("InsufficientMaterial"), []],
       ["r1bs2t1nr/pppppk1ppp/2n3p3/55/55/55/3p6/2N1q2PP1/PP3RP2P/6KBNR", win("black"), []],
       ...["N", "B"].map(piece => [
-        `9k/55/55/55/55/55/55/55/2${piece}7/K9`, half === 100 ? draw("FiftyMoves") : null, [],
+        `9k/55/55/55/55/55/55/55/2${piece}7/K9`, draw("InsufficientMaterial"), [],
       ]),
     ]) {
       const s = await state(rules, "verify", { fen: `${board} w - - - ${half} 1` });
@@ -194,8 +194,8 @@ test("adjudication: mate, stalemate and bare kings precede the halfmove limit", 
     }
   }
 
-  const beforeLimit = { fen: "9k/55/55/55/55/55/55/55/1N8/K9 w - - - 99 1" };
-  const limit = await transition(rules, beforeLimit, "b2c4", "9k/55/55/55/55/55/2N7/55/55/K9 b - - - 100 1",
+  const beforeLimit = { fen: "n8k/55/55/55/55/55/55/55/1N8/K9 w - - - 99 1" };
+  const limit = await transition(rules, beforeLimit, "b2c4", "n8k/55/55/55/55/55/2N7/55/55/K9 b - - - 100 1",
     { moving: "N", captured: null });
   assert.deepEqual(limit.result, draw("FiftyMoves"));
   await errorCode(rules, { op: "apply", position: limit, action: "j10i10" }, "illegal_action");
@@ -206,9 +206,9 @@ test("adjudication: mate, stalemate and bare kings precede the halfmove limit", 
 
 test("replay only allows moves past bare kings in compatibility mode", async t => {
   const { rules } = await worker(t);
-  const position = { fen: "9k/55/55/55/55/55/55/55/1n8/K9 w - - - 93 7" };
+  const position = { fen: "9k/55/55/55/55/55/55/55/1r8/K9 w - - - 93 7" };
   const taken = await transition(rules, position, "a1b2", "9k/55/55/55/55/55/55/55/1K8/55 b - - - 0 7",
-    { moving: "K", captured: "n" });
+    { moving: "K", captured: "r" });
   assert.deepEqual(taken.result, draw("InsufficientMaterial"));
   const replay = { op: "replay", position, actions: ["a1b2", "j10i10", "b2c3"] };
   await errorCode(rules, replay, "illegal_action", 1);
@@ -225,6 +225,23 @@ test("replay only allows moves past bare kings in compatibility mode", async t =
     op: "replay", position: { fen: startFen.replace("0 1", "100 1") }, actions: ["a2a3"],
     allowPastInsufficientMaterial: true,
   }, "illegal_action", 0);
+});
+
+test("the saved self-play ending draws on the capture that leaves a lone knight", async t => {
+  const { rules } = await worker(t);
+  const position = { fen: "55/55/55/55/55/55/6Nn1k/7K2/55/55 w - - - 2 112" };
+  const taken = await transition(rules, position, "h3h4", "55/55/55/55/55/55/6NK1k/55/55/55 b - - - 0 112",
+    { moving: "K", captured: "n" });
+  assert.deepEqual(taken.result, draw("InsufficientMaterial"));
+  legal(taken, []);
+  await errorCode(rules, { op: "apply", position: taken, action: "j4j5" }, "illegal_action");
+
+  const replay = { op: "replay", position, actions: ["h3h4", "j4j5", "g4h2", "j5i6"] };
+  await errorCode(rules, replay, "illegal_action", 1);
+  const { states } = await rules({ ...replay, allowPastInsufficientMaterial: true });
+  assert.equal(states.length, 5);
+  assert.equal(states.at(-1).fen, "55/55/55/55/8k1/55/7K2/55/7N2/55 w - - - 3 114");
+  assert.deepEqual(states.at(-1).result, taken.result);
 });
 
 test("long replay: 512 actions with clocks, repetition without an automatic draw, and error indices", async t => {

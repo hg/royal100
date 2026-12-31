@@ -73,7 +73,8 @@ export async function vectors(compare) {
     for (const half of [99,100]) {
       for (const [board,reason] of [
         ["9k/55/55/55/55/55/55/55/55/K9","InsufficientMaterial"],
-        ["9k/55/55/55/55/55/55/55/1n8/K9",half===100?"FiftyMoves":undefined],
+        ["9k/55/55/55/55/55/55/55/1n8/K9","InsufficientMaterial"],
+        ["n8k/55/55/55/55/55/55/55/1N8/K9",half===100?"FiftyMoves":undefined],
         ["9k/55/55/55/55/55/55/1q8/55/K9","Stalemate"],
         ["9k/55/55/55/55/55/55/2k7/1q8/K9".replace("9k","55"),"Mate"],
         ["r1bs11t1nr/pppppk1ppp/11n111p111/55/55/55/111p111111/11N1q11PP1/PP111RP11P/111111KBNR","Mate"],
@@ -83,7 +84,7 @@ export async function vectors(compare) {
         assert.equal(!state.legal.length,!!reason);
       }
     }
-    const lastCapture = {fen:"9k/55/55/55/55/55/55/55/1n8/K9 w - - - 0 1"};
+    const lastCapture = {fen:"9k/55/55/55/55/55/55/55/1r8/K9 w - - - 0 1"};
     const bareKings = await apply(lastCapture,"a1b2");
     assert.deepEqual(bareKings.result,{state:"Draw",reason:"InsufficientMaterial"});
     assert.deepEqual(bareKings.legal,[]);

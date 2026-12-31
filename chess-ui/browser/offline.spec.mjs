@@ -290,17 +290,17 @@ test("the game publishes capture, decision, terminal result and forced reply",as
   }
 });
 
-test("capturing the last non-king piece ends the game as a draw", async ({page}) => {
+test("a capture leaving only kings and a knight ends the game as a draw", async ({page}) => {
   const final = await page.evaluate(async () => {
     const game = create();
-    await game.newGame({...config, fen:"9k/55/55/55/55/55/55/55/1n8/K9 w - - - 0 1"});
-    await game.move("a1","b2");
+    await game.newGame({...config, fen:"55/55/55/55/55/55/6Nn1k/7K2/55/55 w - - - 2 112"});
+    await game.move("h3","h4");
     return game.serialize();
   });
   expect(final.state).toEqual({state:"Draw",reason:"InsufficientMaterial"});
   expect(final.runningSide).toBeNull();
   expect(final.moves).toHaveLength(1);
-  expect(final.moves[0]).toMatchObject({action:"a1b2",captured:{role:"n-piece"}});
+  expect(final.moves[0]).toMatchObject({action:"h3h4",captured:{role:"n-piece"}});
 });
 
 test("an old active save with only kings finishes without losing its history", async ({page}) => {
