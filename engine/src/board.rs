@@ -868,13 +868,14 @@ impl Position {
         // ray. Use the resulting attacks to check all pins together.
         let pinned = pins & from.bit() != 0;
         let unsafe_check = prince && {
-            let direct = if k == Pawn {
-                enemy.pawn(!us)
-            } else {
-                enemy.attacks(k, occ)
+            // A newly promoted slider may attack back through the
+            // pawn's origin, including diagonally after a capture.
+            let direct = match m.special {
+                Promote(piece) => enemy.attacks(piece, after),
+                _ if k == Pawn => enemy.pawn(!us),
+                _ => enemy.attacks(k, after),
             };
             direct & to.bit() != 0
-                || matches!(m.special, Promote(p) if enemy.attacks(p, occ) & to.bit() != 0)
         };
         // The destination still blocks rays, but a captured piece there
         // can no longer attack our king.

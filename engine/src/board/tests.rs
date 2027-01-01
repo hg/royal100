@@ -299,6 +299,32 @@ fn compulsory_king_capture_cancels_an_otherwise_legal_en_passant() {
 }
 
 #[test]
+fn a_promotion_can_attack_the_king_through_the_vacated_pawn_square() {
+    // Both princes are alive. White may leave a1 under attack by the
+    // rook, except when the promoted piece itself attacks Black's king.
+    for (board, target, allowed) in [
+        ("r8t/4P5/55/4k5/55/55/55/55/55", "e9e10", "bn"),
+        ("r4n3t/4P5/3k6/55/55/55/55/55/55", "e9f10", "rn"),
+    ] {
+        for (rank, safe) in [("K8T", false), ("1K7T", true)] {
+            let fen = format!("{board}/{rank} w - - - 0 1");
+            let p = Position::parse(&fen).unwrap();
+            assert_eq!(p.checkers(), 0);
+            assert_eq!(p.checking(Black) == 0, safe);
+            let moves = p.inspect(false).1;
+            for piece in ['q', 'r', 'b', 'n'] {
+                let token = format!("{target}{piece}");
+                assert_eq!(
+                    moves.iter().any(|a| a.to_string() == token),
+                    safe || allowed.contains(piece),
+                    "{fen} {token}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn mandatory_king_capture_still_respects_pins_and_promotion() {
     // The e8 knight attacks f10 but moving it would expose e1. Even the
     // free pawn on b2 cannot save White, and mate precedes the clock draw.
