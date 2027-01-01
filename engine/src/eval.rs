@@ -338,6 +338,22 @@ fn castling_shelter_uses_the_kings_landing_square() {
 }
 
 #[test]
+fn a_castling_right_cannot_cancel_a_pawn_in_the_score_cache() {
+    // The a1 castling right and the b3 pawn used the same key. With
+    // White to move and no other rights their contributions cancelled.
+    let a = Position::parse("9k/9p/55/55/55/55/55/1P8/55/R3K5 w Q - - 0 1").unwrap();
+    let b = Position::parse("9k/9p/55/55/55/55/55/55/55/R3K5 w - - - 0 1").unwrap();
+    let mut evaluator = Evaluator::new().unwrap();
+    let mut pair = |first: &Position, second: &Position| {
+        let scores = Scores::new(1).unwrap();
+        [first, second].map(|p| evaluator.evaluate(p, p.key(), &scores))
+    };
+    let [with, without] = pair(&a, &b);
+    assert_eq!(pair(&b, &a), [without, with]);
+    assert_ne!(a.key(), b.key());
+}
+
+#[test]
 fn cached_scores_respect_position_and_clock() {
     let scores = Scores::new(1).unwrap();
     let mut warm = Evaluator::new().unwrap();

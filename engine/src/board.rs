@@ -163,8 +163,11 @@ static PIECE_SQUARES: [[[PieceSquare; 100]; 9]; 2] = {
                     let edge = if file < 5 { file } else { 9 - file };
                     psqt::BONUS[piece - 1][5 * rank + edge]
                 };
+                // Reserve the high bit for piece-square inputs. Position
+                // flags also use small integers, and equal keys XOR away.
+                let id = (colour * 10 + k as usize) * 100 + index;
                 table[colour][k as usize][index] = PieceSquare {
-                    hash: mix(((colour * 10 + k as usize) * 100 + index) as u64),
+                    hash: mix((1 << 63) | id as u64),
                     mg: c.sign() * (k.value() + mg),
                     eg: c.sign() * (k.end_value() + eg),
                 };
