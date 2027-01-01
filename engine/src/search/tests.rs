@@ -164,6 +164,27 @@ fn search_one_move(fen: &str, token: &str, depth: i32) -> Answer {
 }
 
 #[test]
+fn declining_coronation_avoids_an_impossible_king_capture() {
+    // Rxj8 checks j10. A new queen on a9 would have to take the king
+    // on a1, leaving j10 in check. Keeping the princess allows a king move.
+    let fen = "9k/s9/9q/55/55/55/55/55/9R/K8T w - s - 0 1";
+    let answer = search_one_move(fen, "j2j8", 1);
+    let mut p = Position::parse(fen).unwrap();
+    p.play(answer.line[0]);
+    assert!(p.pending);
+    let mut crowned = p;
+    crowned.play(Accept);
+    assert_ne!(crowned.checking(Black), 0);
+    assert_eq!(crowned.inspect(false).0, Outcome::Mate);
+
+    assert_eq!(answer.line[1], Decline);
+    p.play(Decline);
+    assert!(p.inspect(false).1.contains(&answer.line[2]));
+    p.play(answer.line[2]);
+    assert_eq!(p.checking(White), 0);
+}
+
+#[test]
 fn coronation_search_keeps_the_side_and_depth_for_the_only_evasion() {
     // The capture on j8 checks the king. Only a crowned queen can reach
     // j9 to interpose. Declining is mate on this very ply.
