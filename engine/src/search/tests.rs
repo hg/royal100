@@ -51,15 +51,39 @@ fn search_cycle_depends_on_castling_rights_and_played_history() {
     }
 }
 
+fn repeated_root_at_halfmove_99() -> Job {
+    job(Game::position(
+        "fen 9k/55/55/55/55/55/55/55/55/KR8 w - - - 95 1 moves b1b2 j10j9 b2b1 j9j10",
+    )
+    .unwrap())
+}
+
+#[test]
+fn a_repeated_root_prefers_a_fresh_move_on_a_tie_but_keeps_both_lines() {
+    // Both rook moves draw on the clock. The first in the filter would
+    // repeat the previous lap, and must still be available for MultiPV.
+    let mut job = repeated_root_at_halfmove_99();
+    let repeat = Play(Move::new(Sq(1), Sq(11)));
+    let fresh = Play(Move::new(Sq(1), Sq(2)));
+    job.roots = vec![repeat, fresh];
+    job.multi = 2;
+    let mut search = Search::new(job, 0);
+    let mut cache = Evaluator::new().unwrap();
+    while !search.done {
+        search.step(&mut cache);
+    }
+    assert_eq!(search.answers.len(), 2);
+    for (answer, action) in search.answers.iter().zip([fresh, repeat]) {
+        assert_eq!(answer.score, 0);
+        assert_eq!(answer.line, [action]);
+    }
+}
+
 #[test]
 fn widening_the_window_at_a_repeated_root_keeps_the_search_depth() {
     // A round trip restores the board and rights. Every move now draws
     // on the clock, so a window just below zero must fail high.
-    let game = Game::position(
-        "fen 9k/55/55/55/55/55/55/55/55/KR8 w - - - 95 1 moves b1b2 j10j9 b2b1 j9j10",
-    )
-    .unwrap();
-    let mut job = job(game);
+    let mut job = repeated_root_at_halfmove_99();
     job.depth = 4;
     let mut search = Search::new(job, 0);
     search.depth = 4;
@@ -94,6 +118,31 @@ fn successive_fail_highs_outside_table_range_keep_the_last_completed_depth() {
         assert!(search.stack[0].beta > beta);
         assert_eq!(search.answers[0].depth, 7);
         assert!(search.stack[0].depth >= search.answers[0].depth);
+    }
+}
+
+#[test]
+fn saved_pawn_pushes_do_not_disappear_from_the_move_picker() {
+    // In these pawn-table races only a5 wins. A killer or countermove
+    // from another branch may reorder a legal push, never remove it.
+    for (fen, from) in [
+        ("55/55/55/55/55/55/55/2k7/P9/K9 w - - - 99 1", Sq(10)),
+        ("55/55/55/55/55/55/55/Pk8/55/K9 w - - - 99 1", Sq(20)),
+    ] {
+        let p = Position::parse(fen).unwrap();
+        let job = job(Game::new(p));
+        let push = Move::new(from, Sq(40));
+        assert!(job.roots.contains(&Play(push)));
+        let mut frame = Frame::new(p);
+        frame.reset(3, -INF, INF, false);
+        frame.ply = 1;
+        frame.refutations = [Some(push), None, Some(push)];
+        frame.enter(&[Frame::new(p)], &job, &mut Evaluator::new().unwrap(), 1);
+        let picked: Vec<_> = std::iter::from_fn(|| frame.next_move(&job.shared, false)).collect();
+        assert_eq!(picked.len(), job.roots.len(), "{fen}: {picked:?}");
+        for a in job.roots {
+            assert!(picked.contains(&a), "{fen}: missing {a}");
+        }
     }
 }
 

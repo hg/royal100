@@ -575,6 +575,21 @@ impl Frame {
                 self.moves.push(a);
                 false
             });
+            // At a repeated root try ways out before playing another
+            // lap. Keep the repeated moves in the final stage: one may
+            // still be best, or the only move allowed by searchmoves.
+            if root && staged && self.played_occurrences(job).next().is_some() {
+                self.quiet.retain(|&entry| {
+                    let mut child = *p;
+                    child.play(entry.1);
+                    if child.half != 0 && job.game.history.contains(&child.key()) {
+                        self.order.push(entry);
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
         }
     }
     // Keep quiet generation and scoring out of the main search loop.
@@ -592,10 +607,18 @@ impl Frame {
     fn add_refutations(&mut self, threats: KingThreats, root: bool) {
         // Root quiets come from the (possibly filtered) root list.
         let mut deferred = (!root).then_some(threats);
-        let has_capture =
-            !self.moves.is_empty() || !self.order.is_empty() || !self.rejected.is_empty();
         self.rejected.clear();
         for m in self.refutations.into_iter().flatten() {
+            // Keep the usual priority for single pushes and second-rank
+            // doubles. Other pushes stay in the ordinary quiet list.
+            let distance = m.from.rank().abs_diff(m.to.rank());
+            if !root
+                && self.p.at(m.from) == Pawn
+                && distance > 1
+                && (distance != 2 || self.p.turn.relative(m.from.rank()) != 1)
+            {
+                continue;
+            }
             let a = Play(m);
             let candidate = match deferred.and_then(|t| self.p.quiet_candidate(t, m)) {
                 Some(legal) => legal,
@@ -609,16 +632,7 @@ impl Frame {
             if !candidate || self.rejected.contains(&a) {
                 continue;
             }
-            // The reference picker recognises single pushes and
-            // second-rank doubles as pawn refutations. A long
-            // push must still remain available at the root.
-            let distance = m.from.rank().abs_diff(m.to.rank());
-            let long = self.p.at(m.from) == Pawn
-                && distance > 1
-                && (distance != 2 || self.p.turn.relative(m.from.rank()) != 1);
-            if root || !long || (!has_capture && self.quiet.len() == 1) {
-                self.moves.push(a);
-            }
+            self.moves.push(a);
             self.rejected.push(a);
         }
         self.next_moves = NextMoves::ScoreQuiets(deferred);

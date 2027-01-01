@@ -958,7 +958,7 @@ impl Position {
         });
     }
     // Test a saved quiet without enumerating the other moves. Leave
-    // special moves and the picker's long-push exception to the list.
+    // special moves to the list.
     pub(crate) fn quiet_candidate(&self, threats: KingThreats, m: Move) -> Option<bool> {
         debug_assert_eq!(threats.checkers, 0);
         let us = self.turn;
@@ -970,12 +970,10 @@ impl Position {
         }
         let k = self.at(m.from);
         if k == Pawn {
-            let one = m.from.push(us);
-            if us.relative(m.from.rank()) == 8 || self.at(one) != Empty {
+            if us.relative(m.from.rank()) == 8
+                || !self.pawn_pushes(us, m.from.bit()).contains(&m.to.bit())
+            {
                 return Some(false);
-            }
-            if m.to != one && (m.to != one.push(us) || us.relative(m.from.rank()) != 1) {
-                return None;
             }
         } else if m.from.attacks(k, self.all()) & m.to.bit() == 0 {
             return Some(false);
@@ -1134,6 +1132,7 @@ fn search_stages_preserve_move_order_and_rejections() {
         "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR b KQkq Ss - 0 1",
         "4k5/55/55/55/55/55/55/55/55/R3K4R w KQ - - 0 1",
         "9k/55/55/55/3pP5/55/55/55/55/K9 w - - d9d6 0 1",
+        "9k/55/55/55/55/55/1n8/1PP7/P9/K9 w - - - 0 1",
         "r1b6k/1P8/55/55/55/55/55/55/55/5K4 w - - - 0 1",
         "r8k/55/55/55/55/55/55/55/N9/K9 w - - - 0 1",
         "rt7k/7P2/55/55/55/55/55/3R6/55/KT8 w - - - 0 1",
