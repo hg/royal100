@@ -253,3 +253,51 @@ fn exchange_counts_a_pinned_recapture_only_after_the_pinner_leaves() {
     };
     assert!(!p.see(capture, 0));
 }
+
+#[test]
+fn exchange_can_recapture_along_the_pin() {
+    // Qe6 loses the queen for a rook. The black rook still shields e10
+    // from the rook on e1 after taking the queen.
+    let mut p = Position::parse("4k5/55/55/4r5/55/3Q6/55/55/55/K3R5 w - - - 0 1").unwrap();
+    let Play(offer) = legal(&p, "d5e6") else {
+        unreachable!()
+    };
+    let safe = p.see(offer, 0);
+    p.play(Play(offer));
+    p.play(legal(&p, "e7e6"));
+    legal(&p, "e1e6");
+    assert!(!safe);
+}
+
+#[test]
+fn exchange_ignores_an_unrelated_pin_when_the_pinner_moves() {
+    // Rxd6 releases e7. The a10 rook still pins c10, not the e7 pawn.
+    let mut p = Position::parse("R1n1k5/55/55/4p5/3pR5/55/55/55/55/K9 w - - - 0 1").unwrap();
+    let Play(capture) = legal(&p, "e6d6") else {
+        unreachable!()
+    };
+    let safe = p.see(capture, 0);
+    p.play(Play(capture));
+    legal(&p, "e7d6");
+    assert!(!safe);
+}
+
+#[test]
+fn exchange_excludes_recaptures_that_open_a_royal_wall() {
+    // After Qxc5, d6xc5 would answer the queen's check but open the
+    // princess's path through d6. Black can only move the king.
+    let mut p = Position::parse("55/55/55/4S5/3ppp4/2p1k5/55/55/55/K1Q7 w - - - 0 1").unwrap();
+    let Play(capture) = legal(&p, "c1c5") else {
+        unreachable!()
+    };
+    let wins_pawn = p.see(capture, Pawn.value());
+    p.play(Play(capture));
+    let (outcome, replies) = p.inspect(false);
+    assert_eq!(outcome, Outcome::Live);
+    assert!(
+        replies
+            .iter()
+            .all(|a| matches!(a, Play(m) if p.at(m.from) == King))
+    );
+    assert!(wins_pawn);
+}

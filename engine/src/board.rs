@@ -523,24 +523,17 @@ impl Position {
         }
     }
     pub fn pins(&self, c: Colour) -> Bits {
-        self.blockers(c).0
-    }
-    fn blockers(&self, c: Colour) -> (Bits, Bits) {
         if self.get(c, Prince) != 0 {
-            return (0, 0);
+            return 0;
         }
         let king = self.king(c);
         let snipers = self.side(!c)
             & ((king.lines(true) & (self.of(Bishop) | self.of(Queen)))
                 | (king.lines(false) & (self.of(Rook) | self.of(Queen))));
         let mut pins = 0;
-        let mut pinners = 0;
         for s in squares(snipers) {
             let between = s.between(king) & self.all() & !snipers;
             if between.is_power_of_two() {
-                if between & self.side(c) != 0 {
-                    pinners |= s.bit()
-                }
                 pins |= between
             }
         }
@@ -548,14 +541,11 @@ impl Position {
         if royals != 0 {
             for &(wall, dest) in king.walls() {
                 if dest & royals != 0 && wall & !self.all() == 0 {
-                    if wall.is_power_of_two() && wall & self.side(c) != 0 {
-                        pinners |= dest
-                    }
                     pins |= wall
                 }
             }
         }
-        (pins, pinners)
+        pins
     }
     pub fn see(&self, m: Move, threshold: i32) -> bool {
         if m.special != Normal {
@@ -578,11 +568,17 @@ impl Position {
             if candidates == 0 {
                 break;
             }
-            // A slider which has already moved or been exchanged no longer
-            // prevents the blocker from recapturing.
-            let (blockers, pinners) = self.blockers(c);
-            if pinners & occ != 0 {
-                candidates &= !blockers;
+            // Pins change during the exchange. The recapturing piece can
+            // still shield its king on the target, whose old occupant is gone.
+            if self.get(c, Prince) & occ == 0 {
+                let king = self.king(c);
+                let target = m.to.bit();
+                for from in squares(candidates & !king.bit()) {
+                    let after = (occ ^ from.bit()) | target;
+                    if self.attackers(king, !c, after) & !target != 0 {
+                        candidates &= !from.bit();
+                    }
+                }
             }
             if candidates == 0 {
                 break;
