@@ -60,3 +60,32 @@ fn castling_handles_overlapping_king_and_rook_squares() {
         assert_eq!(p, expected, "{castle}");
     }
 }
+
+#[test]
+fn a_friendly_princess_cannot_pin_the_kings_neighbours() {
+    let p = Position::parse("9k/55/55/4S5/3PNP4/4K5/55/55/55/55 w - - - 0 1").unwrap();
+    assert_eq!(p.pins(White), 0);
+    for action in ["d6d7", "e6c7", "f6f7"] {
+        legal(&p, action);
+    }
+}
+
+#[test]
+fn a_wall_pawn_can_capture_the_attacking_royal_unless_also_pinned() {
+    // Moving any blocker opens the princess's path to e5. Both flank
+    // pawns can remove her instead, unless c7 also pins d6 to the king.
+    for (rank, captures) in [("4s5", &["d6e7", "f6e7"][..]), ("2b1s5", &["f6e7"][..])] {
+        let fen = format!("9k/55/55/{rank}/3PNP4/4K5/55/55/55/55 w - s - 0 1");
+        let p = Position::parse(&fen).unwrap();
+        assert_eq!(p.checkers(), 0);
+        let mut moves: Vec<_> = p
+            .inspect(false)
+            .1
+            .into_iter()
+            .filter(|a| matches!(a, Play(m) if p.at(m.from) != King))
+            .map(|a| a.to_string())
+            .collect();
+        moves.sort();
+        assert_eq!(moves, captures, "{fen}");
+    }
+}

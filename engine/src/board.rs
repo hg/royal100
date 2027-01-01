@@ -544,7 +544,7 @@ impl Position {
                 pins |= between
             }
         }
-        let royals = king.royal() & (self.of(Prince) | self.of(Princess));
+        let royals = king.royal() & self.side(!c) & (self.of(Prince) | self.of(Princess));
         if royals != 0 {
             for &(wall, dest) in king.walls() {
                 if dest & royals != 0 && wall & !self.all() == 0 {
@@ -849,13 +849,9 @@ impl Position {
         let k = self.at(from);
         let after = (occ ^ from.bit()) | to.bit();
         let our_king = if k == King { to } else { king };
+        // A wall blocker can capture the attacking royal off the king's
+        // ray. Use the resulting attacks to check all pins together.
         let pinned = pins & from.bit() != 0;
-        if pinned {
-            let diag = king.file() != from.file() && king.rank() != from.rank();
-            if (king.lines(diag) & from.lines(diag) & to.bit()) == 0 {
-                return emit(m, false);
-            }
-        }
         let unsafe_check = prince && {
             let direct = if k == Pawn {
                 enemy.pawn(!us)

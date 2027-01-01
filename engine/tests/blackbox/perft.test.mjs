@@ -51,8 +51,9 @@ const cases = [
   {
     name: "royal wall check evasions",
     fen: royalWallFen,
-    totals: [8, 107, 1465],
-    divide: { e5d4: 249, e5e4: 253, e5f4: 263, e5d5: 207, e5f5: 221, d6e7: 51, f6e7: 51, c5e6: 170 },
+    // The reference missed d6xe7 and f6xe7 after c5e6 and each of Black's three king moves.
+    totals: [8, 107, 1471],
+    divide: { e5d4: 249, e5e4: 253, e5f4: 263, e5d5: 207, e5f5: 221, d6e7: 51, f6e7: 51, c5e6: 176 },
   },
   {
     name: "prince succession",
