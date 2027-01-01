@@ -132,6 +132,24 @@ fn workers_can_replace_the_same_score_slot() {
 }
 
 #[test]
+fn supported_minor_outposts_use_the_same_relative_ranks() {
+    // d3 supports e4. The flipped knight on e7 has the same mobility,
+    // pawn support and distance to its king. Try the far boundary as well.
+    let activity = |p: &Position| {
+        let us = Pawns::new(p, p.turn);
+        let them = Pawns::new(p, !p.turn);
+        Activity::new(p, p.turn, &us, &them).score.pair()
+    };
+    for fen in [
+        "9k/55/55/55/55/55/4N5/3P6/55/K9 w - - - 0 1",
+        "9k/55/55/4B5/3P6/55/55/55/55/K9 w - - - 0 1",
+    ] {
+        let p = Position::parse(fen).unwrap();
+        assert_eq!(activity(&p), activity(&p.flipped()), "{fen}");
+    }
+}
+
+#[test]
 fn pinned_queen_retains_rays_for_threats() {
     let p = Position::parse("9k/r9/55/55/55/55/55/Q9/55/K9 w - - - 0 1").unwrap();
     let queen = first(p.of(Queen));
@@ -659,11 +677,8 @@ impl<'a> Activity<'a> {
         let own = p.get(c, Pawn);
         let blocked = own & advance(!c, p.all());
         let score = &mut self.score;
-        let outposts = (if c == White {
-            rank(3) | rank(4) | rank(5)
-        } else {
-            rank(4) | rank(3) | rank(2)
-        }) & pawns.attacks
+        let outposts = (rank(c.relative(3)) | rank(c.relative(4)) | rank(c.relative(5)))
+            & pawns.attacks
             & !enemy.span;
         for s in squares(p.get(c, kind)) {
             let mut b = match kind {
