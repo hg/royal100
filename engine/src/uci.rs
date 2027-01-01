@@ -197,6 +197,8 @@ struct Run {
     start: u64,
     limits: Limits,
     shared: Arc<Shared>,
+    // A rules replay can install the next game while tables are building.
+    game: Game,
     roots: Vec<Action>,
     tasks: Vec<Table>,
     search: Option<Search>,
@@ -430,6 +432,7 @@ impl Engine {
                     start: now,
                     limits,
                     shared,
+                    game: self.root.clone(),
                     roots,
                     tasks,
                     search: None,
@@ -481,7 +484,7 @@ impl Engine {
             return false;
         };
         let start = clock();
-        let p = &self.root.pos;
+        let p = &run.game.pos;
         loop {
             let now = clock();
             let ms = now.saturating_sub(run.start);
@@ -559,7 +562,7 @@ impl Engine {
                 continue;
             }
             let job = Job {
-                game: self.root.clone(),
+                game: run.game.clone(),
                 roots: run.roots.clone(),
                 tables: self.store.tables.clone(),
                 scores: self.scores.clone(),
@@ -618,6 +621,35 @@ fn royal_table_distinguishes_mate_from_stalemate_under_a_root_filter() {
             assert!(!lines.iter().any(|s| s.contains("tablebase draw")));
         }
     }
+}
+
+#[test]
+fn installing_a_replay_before_the_first_slice_keeps_the_search_root() {
+    // Ni8 mates on halfmove 100. The staged replay lacks the h8 knight
+    // covering j9, so the very same move draws there.
+    let mut engine = Engine::new().unwrap();
+    let mut lines = vec![];
+    for command in [
+        "position fen 9k/7K2/7N2/6N3/55/55/55/55/55/N9 w - - - 99 1",
+        r#"rules {"id":"next","op":"replay","position":{"fen":"55/7K1k/55/6N3/55/55/55/55/55/N9 b - - - 98 1"},"actions":["j9j10"]}"#,
+        "go depth 1 searchmoves g7i8",
+        r#"rules {"id":"use","op":"install","verified":"next"}"#,
+    ] {
+        engine.command(command, 0, |s| lines.push(s));
+    }
+    assert!(
+        lines.last().unwrap().contains("\"installed\":true"),
+        "{lines:?}"
+    );
+    let finish = |engine: &mut Engine, score: &str| {
+        let mut lines = vec![];
+        assert!(!engine.tick(|| 0, |s| lines.push(s)));
+        assert!(lines[0].contains(score), "{lines:?}");
+        assert_eq!(lines[1], "bestmove g7i8");
+    };
+    finish(&mut engine, "score mate 1");
+    engine.command("go depth 1 searchmoves g7i8", 0, |s| panic!("{s}"));
+    finish(&mut engine, "score cp 0");
 }
 
 #[test]
