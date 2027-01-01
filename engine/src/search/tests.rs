@@ -74,6 +74,30 @@ fn widening_the_window_at_a_repeated_root_keeps_the_search_depth() {
 }
 
 #[test]
+fn successive_fail_highs_outside_table_range_keep_the_last_completed_depth() {
+    // Feed successive lower bounds to the aspiration loop. The window
+    // must grow without publishing a shallow result as a new iteration.
+    let game = Game::position("fen 3R6/1kr7/55/3K6/p1N7/55/55/55/55/55 w - - - 0 82").unwrap();
+    let mut job = job(game);
+    job.depth = 8;
+    let mut search = Search::new(job, 0);
+    search.depth = 8;
+    search.answers.push(Answer {
+        depth: 7,
+        ..Answer::default()
+    });
+    search.begin();
+    for _ in 0..3 {
+        let beta = search.stack[0].beta;
+        search.stack[0].finish(beta);
+        assert!(!search.iteration());
+        assert!(search.stack[0].beta > beta);
+        assert_eq!(search.answers[0].depth, 7);
+        assert!(search.stack[0].depth >= search.answers[0].depth);
+    }
+}
+
+#[test]
 fn quiescence_searches_the_only_escape_from_check() {
     let mut cache = Evaluator::new().unwrap();
     for (fen, check, escape) in [

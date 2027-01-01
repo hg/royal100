@@ -205,6 +205,11 @@ pub struct Job {
     pub multi: usize,
     pub mate: i32,
 }
+impl Job {
+    fn allows_table_probes(&self) -> bool {
+        self.game.pos.all().count_ones() <= 5
+    }
+}
 #[derive(Clone, Default)]
 pub struct Answer {
     pub depth: i32,
@@ -395,7 +400,7 @@ impl Frame {
                 Outcome::Mate => return self.finish(-MATE + self.ply as i32),
                 _ => return self.finish(0),
             }
-            if job.game.pos.all().count_ones() <= 5
+            if job.allows_table_probes()
                 && p.all().count_ones() == 3
                 && p.of(Pawn) == 0
                 && self.ply <= MAX_PLY - 100
@@ -1015,7 +1020,6 @@ pub struct Search {
     pub done: bool,
     nodes: u64,
     delta: i32,
-    fail_high: i32,
     counters: Vec<Option<Move>>,
 }
 impl Search {
@@ -1035,7 +1039,6 @@ impl Search {
             done: false,
             nodes: 0,
             delta: 19,
-            fail_high: 0,
             counters: vec![None; DESTINATIONS],
         };
         s.begin();
@@ -1044,7 +1047,6 @@ impl Search {
     fn begin(&mut self) {
         let root = &mut self.stack[0];
         self.delta = 19;
-        self.fail_high = 0;
         let (alpha, beta) = if self.depth >= 4 {
             let prev = self.answers[self.partial.len()].score;
             ((prev - self.delta).max(-INF), (prev + self.delta).min(INF))
@@ -1065,16 +1067,20 @@ impl Search {
         if root.best <= root.initial_alpha || root.best >= root.beta {
             let mut alpha = root.initial_alpha;
             let mut beta = root.beta;
+            let mut depth = self.depth;
             if root.best <= alpha {
                 beta = (alpha + beta) / 2;
                 alpha = (root.best - self.delta).max(-INF);
-                self.fail_high = 0;
             } else {
                 beta = (root.best + self.delta).min(INF);
-                // At a repeated root, shortening the retry can put the
-                // way out of a played cycle back beyond the horizon.
+                // Outside the reach of table probes, avoid compounding
+                // reductions below the last completed depth. At repeated
+                // roots keep the full horizon to see past the cycle.
                 if !root.in_played_history(&self.job) {
-                    self.fail_high += 1;
+                    if self.job.allows_table_probes() {
+                        depth = root.depth;
+                    }
+                    depth = (depth - 1).max(1);
                 }
             }
             root.moves.clear();
@@ -1085,7 +1091,7 @@ impl Search {
                     .filter(|m| !self.partial.iter().any(|v| v.line.first() == Some(m))),
             );
             self.delta += self.delta / 4 + 5;
-            root.reset((self.depth - self.fail_high).max(1), alpha, beta, false);
+            root.reset(depth, alpha, beta, false);
             return false;
         }
         let mut line = root.pv.clone();
