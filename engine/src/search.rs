@@ -15,6 +15,9 @@ use std::sync::{
 const INF: i32 = 32001;
 const MAX_PLY: usize = 246;
 const MAX_ACTIONS: usize = MAX_PLY * 2 + 1;
+#[cfg(test)]
+mod tests;
+
 pub type Line = Vec<Action>;
 fn prepend(line: &mut Line, a: Action, tail: &[Action]) {
     line.clear();

@@ -89,3 +89,82 @@ fn a_wall_pawn_can_capture_the_attacking_royal_unless_also_pinned() {
         assert_eq!(moves, captures, "{fen}");
     }
 }
+
+#[test]
+fn en_passant_filters_each_capture_before_recording_the_push() {
+    // b5xc4 would remove both shields on the fifth rank. b4xc3 leaves b5.
+    let mut p = Position::parse("55/55/55/55/55/kp7R/1p8/55/2P7/K9 w - - - 17 3").unwrap();
+    p.play(legal(&p, "c2c5"));
+    let ep = legal(&p, "b4c3");
+    let mut without = p;
+    without.ep = None;
+    assert_ne!(p.key(), without.key());
+    assert!(!p.inspect(false).1.iter().any(|a| a.to_string() == "b5c4"));
+    p.play(ep);
+    assert_eq!(
+        p,
+        Position::parse("55/55/55/55/55/kp7R/55/2p7/55/K9 w - - - 0 4").unwrap()
+    );
+
+    // With b4 absent the push must disappear from both FEN and repetition key.
+    let pinned = Position::parse("55/55/55/55/55/kpP6R/55/55/55/K9 b - - c2c5 0 3").unwrap();
+    let plain = Position::parse("55/55/55/55/55/kpP6R/55/55/55/K9 b - - - 0 3").unwrap();
+    assert_eq!(pinned.fen(), plain.fen());
+    assert_eq!(pinned.key(), plain.key());
+}
+
+#[test]
+fn en_passant_can_replace_the_captured_pawn_on_a_rook_ray() {
+    // The e-file opens during removal but the capturing pawn closes it again.
+    let triple = Position::parse("55/55/55/4k5/55/3pP5/5p4/55/55/K3R5 b - - e2e5 0 1").unwrap();
+    let double = Position::parse("55/55/55/4k5/55/3pP5/5p4/55/55/K3R5 b - - e3e5 0 1").unwrap();
+    assert_ne!(triple.key(), double.key());
+    assert_eq!(triple.pawn_key, double.pawn_key);
+    assert_eq!(legal(&triple, "d5e4"), legal(&double, "d5e4"));
+    let extra = legal(&triple, "f4e3");
+    assert!(!double.inspect(false).1.contains(&extra));
+}
+
+#[test]
+fn mandatory_king_capture_still_respects_pins_and_promotion() {
+    // The e8 knight attacks f10 but moving it would expose e1. Even the
+    // free pawn on b2 cannot save White, and mate precedes the clock draw.
+    let p = Position::parse("4rk3r/t9/4N5/55/55/55/55/55/1P8/4K5 w kq - - 100 1").unwrap();
+    assert_eq!(p.checkers(), 0);
+    assert!(!p.has_moves());
+    assert_eq!(p.inspect(false).0, Outcome::Mate);
+
+    // A second attacker can take the king. The successor inherits neither
+    // castling right, and the pawn must promote even on this capture.
+    let p = Position::parse("4rk3r/t5P3/4N5/55/55/55/55/55/1P8/4K5 w kq - - 99 1").unwrap();
+    assert!(p.has_moves());
+    let moves = p.inspect(false).1;
+    assert_eq!(moves.len(), 4);
+    for piece in ['q', 'r', 'b', 'n'] {
+        let mut child = p;
+        child.play(legal(&p, &format!("g9f10{piece}")));
+        let fen = format!(
+            "4r{}3r/k9/4N5/55/55/55/55/55/1P8/4K5 b - - - 0 1",
+            piece.to_ascii_uppercase()
+        );
+        assert_eq!(child, Position::parse(&fen).unwrap());
+    }
+}
+
+#[test]
+fn exchange_counts_a_pinned_recapture_only_after_the_pinner_leaves() {
+    // e7 cannot recapture Qxd6 while the rook pins it to e10.
+    let p = Position::parse("4k5/55/55/4p5/3p6/55/55/55/55/K2QR5 w - - - 0 1").unwrap();
+    let Play(capture) = legal(&p, "d1d6") else {
+        unreachable!()
+    };
+    assert!(p.see(capture, Pawn.value()));
+    assert!(!p.see(capture, Pawn.value() + 1));
+
+    // If the pinning rook itself takes the pawn, e7xd6 wins the rook.
+    let p = Position::parse("4k5/55/55/4p5/3pR5/55/55/55/55/K9 w - - - 0 1").unwrap();
+    let Play(capture) = legal(&p, "e6d6") else {
+        unreachable!()
+    };
+    assert!(!p.see(capture, 0));
+}

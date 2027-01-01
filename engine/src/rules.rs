@@ -255,6 +255,51 @@ impl Codec {
 }
 
 #[test]
+fn restored_coronation_records_only_board_plies_in_history() {
+    let before = "9k/55/9s/55/55/55/55/55/R8q/K9 w - s - 73 12";
+    let fen = "9k/55/9s/55/55/55/55/55/9R/K9 b - s - 0 12";
+    let checkpoint = json!({"fen":fen, "pending":{"before":before, "capture":"a2j2"}});
+    let initial_key = Position::parse(before).unwrap().key();
+    let plain = Position::parse(fen).unwrap();
+    for (choice, piece) in [("accept", "q"), ("decline", "s")] {
+        let mut replay = Replay::load(&checkpoint).unwrap();
+        assert_ne!(replay.game.pos.key(), plain.key());
+        assert_eq!(replay.game.history, [initial_key]);
+        assert!(replay.append(&json!("j8j7"), false).is_none());
+
+        replay.append(&json!(choice), false).unwrap();
+        let resolved =
+            Position::parse(&format!("9k/55/9{piece}/55/55/55/55/55/9R/K9 b - - - 0 12")).unwrap();
+        assert_eq!(replay.game.pos, resolved);
+        assert_ne!(resolved.key(), plain.key());
+        assert_eq!(replay.game.history, [initial_key]);
+        replay.append(&json!("j8j7"), false).unwrap();
+        assert_eq!(replay.game.history, [initial_key, resolved.key()]);
+
+        // Taking the newly crowned queen cannot open another decision.
+        replay.append(&json!("j2j7"), false).unwrap();
+        assert!(replay.pending.is_none());
+        assert_eq!(
+            replay.game.pos,
+            Position::parse("9k/55/55/9R/55/55/55/55/55/K9 b - - - 0 13").unwrap()
+        );
+    }
+}
+
+#[test]
+fn legacy_replay_bypasses_material_draw_but_stops_at_the_clock_limit() {
+    let mut replay =
+        Replay::load(&json!({"fen":"9k/55/55/55/55/55/55/55/55/KN8 w - - - 99 1"})).unwrap();
+    let step = json!("b1c3");
+    assert!(replay.append(&step, false).is_none());
+    replay.append(&step, true).unwrap();
+    let p = replay.game.pos;
+    assert_eq!(p.inspect(false).0, Outcome::InsufficientMaterial);
+    assert_eq!(p.inspect(true).0, Outcome::FiftyMoves);
+    assert!(replay.append(&json!("j10i9"), true).is_none());
+}
+
+#[test]
 fn seeded_reconstruction() {
     let mut seed = 319_u64;
     for _ in 0..3 {

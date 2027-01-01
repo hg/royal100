@@ -653,6 +653,82 @@ fn pawn_index(a: Sq, k: Sq, d: Sq, attack: bool) -> usize {
 }
 
 #[test]
+fn pawn_table_finds_the_only_winning_underpromotion_at_halfmove_99() {
+    use crate::board::Outcome;
+
+    // c10=Q takes away a8, Black's last flight square. c10=R leaves it
+    // open and the pawn move resets the budget for the ensuing rook mate.
+    let p = Position::parse("55/k1P7/2K7/55/55/55/55/55/55/55 w - - - 99 1").unwrap();
+    let mut store = Store::default();
+    for t in Table::needed(&p) {
+        while !store.advance(t).unwrap() {}
+    }
+    let tables = &store.tables;
+    let score = tables.score(&p, 0).unwrap();
+    assert!((WIN..MATE - 100).contains(&score));
+    // Same ending with Black pushing on the other wing.
+    let mirrored = Position::parse("55/55/55/55/55/55/55/7k2/7p1K/55 b - - - 99 1").unwrap();
+    assert_eq!(tables.score(&mirrored, 0), Some(score));
+
+    let mut promotions = vec![];
+    for action in p.inspect(false).1 {
+        let mut child = p;
+        child.play(action);
+        let outcome = child.inspect(false).0;
+        if child.of(Pawn) != 0 {
+            assert_eq!(outcome, Outcome::FiftyMoves, "{action}");
+            continue;
+        }
+        let token = action.to_string();
+        match token.as_str() {
+            "c9c10q" => {
+                assert_eq!(outcome, Outcome::Stalemate);
+                assert_eq!(tables.score(&child, 1), Some(0));
+            }
+            "c9c10r" => {
+                assert_eq!(outcome, Outcome::Live);
+                assert!(tables.score(&child, 1).unwrap() < -WIN);
+            }
+            "c9c10b" | "c9c10n" => assert_eq!(outcome, Outcome::InsufficientMaterial),
+            _ => panic!("unexpected promotion {action}"),
+        }
+        promotions.push(token);
+    }
+    promotions.sort();
+    assert_eq!(promotions, ["c9c10b", "c9c10n", "c9c10q", "c9c10r"]);
+}
+
+#[test]
+fn rook_knight_table_reply_counts_match_legal_evasions() {
+    // The retrograde solver needs every legal escape, including captures
+    // that leave this table. White owns the rook in both directions.
+    for (table, fen) in [
+        // Knight pinned on the checking file, or able to interpose from c5.
+        (RvN, "k9/55/55/55/55/n9/55/55/55/R4K4 b - - - 0 1"),
+        (RvN, "k9/55/55/55/55/2n7/55/55/55/R4K4 b - - - 0 1"),
+        // A knight check mates when the rook blocks b1; from c1 it can take c2.
+        (NvR, "55/55/55/55/55/55/55/1k8/2n7/KR8 w - - - 0 1"),
+        (NvR, "55/55/55/55/55/55/55/1k8/2n7/K1R7 w - - - 0 1"),
+    ] {
+        let p = Position::parse(fen).unwrap();
+        let state = State {
+            a: first(p.of(Rook)),
+            k: p.king(White),
+            b: first(p.of(Knight)),
+            d: p.king(Black),
+            attack: p.turn == White,
+        };
+        let mut moves = vec![];
+        p.moves(&mut moves);
+        assert_eq!(
+            state.replies(table) as usize,
+            moves.len(),
+            "{fen}: {moves:?}"
+        );
+    }
+}
+
+#[test]
 fn resumed_mate_table() {
     let mut store = Store::default();
     let p = Position::parse("55/55/4r3k1/55/55/55/5K4/55/55/55 w - - - 64 124").unwrap();
