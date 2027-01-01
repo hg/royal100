@@ -688,6 +688,58 @@ fn pawn_table_counts_long_pushes_as_one_move_in_a_race() {
 }
 
 #[test]
+fn pawn_table_counts_the_king_manoeuvre_before_promotion() {
+    use crate::board::Outcome;
+
+    // Play forward to the clock or promotion, independently of the tables.
+    // With the clock reset, a rook or queen wins against a bare king
+    // unless the move stalemates or the king can take the new piece.
+    fn wins(p: Position, owner: Colour) -> bool {
+        let (outcome, moves) = p.inspect(false);
+        match outcome {
+            Outcome::Mate => return p.turn != owner,
+            Outcome::Live => {}
+            _ => return false,
+        }
+        if p.of(Pawn) == 0 {
+            assert_eq!(p.half, 0);
+            assert_ne!(p.of(Queen) | p.of(Rook), 0);
+            return !moves
+                .iter()
+                .any(|a| matches!(a, crate::board::Play(m) if p.captured(*m) != Empty));
+        }
+        let can_win = |a| {
+            let mut child = p;
+            child.play(a);
+            wins(child, owner)
+        };
+        if p.turn == owner {
+            moves.into_iter().any(can_win)
+        } else {
+            moves.into_iter().all(can_win)
+        }
+    }
+
+    // With White's king on e8, Black has no move. White to move needs
+    // five plies: step aside, force the king off e10, then guard e10
+    // before promoting. After Kd8 Black must move and four plies suffice.
+    for (king, turn, plies) in [("4K5", "w", 5), ("3K6", "b", 4)] {
+        let fen = format!("4k5/4P5/{king}/55/55/55/55/55/55/55 {turn} - - - 0 1");
+        let p = Position::parse(&fen).unwrap();
+        for (mut p, owner) in [(p, White), (p.flipped(), Black)] {
+            for left in [plies - 1, plies] {
+                p.half = 100 - left;
+                let won = wins(p, owner);
+                assert_eq!(won, left == plies, "{}", p.fen());
+                let score = PAWN_TABLES.score(&p, 0).unwrap();
+                let sign = if owner == p.turn { 1 } else { -1 };
+                assert_eq!(score.signum(), if won { sign } else { 0 }, "{}", p.fen());
+            }
+        }
+    }
+}
+
+#[test]
 fn pawn_table_finds_the_only_winning_underpromotion_at_halfmove_99() {
     use crate::board::Outcome;
 
