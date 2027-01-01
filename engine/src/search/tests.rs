@@ -52,6 +52,28 @@ fn search_cycle_depends_on_castling_rights_and_played_history() {
 }
 
 #[test]
+fn widening_the_window_at_a_repeated_root_keeps_the_search_depth() {
+    // A round trip restores the board and rights. Every move now draws
+    // on the clock, so a window just below zero must fail high.
+    let game = Game::position(
+        "fen 9k/55/55/55/55/55/55/55/55/KR8 w - - - 95 1 moves b1b2 j10j9 b2b1 j9j10",
+    )
+    .unwrap();
+    let mut job = job(game);
+    job.depth = 4;
+    let mut search = Search::new(job, 0);
+    search.depth = 4;
+    search.stack[0].reset(4, -2, -1, false);
+    let mut cache = Evaluator::new().unwrap();
+    assert!(!search.step(&mut cache));
+    assert!(search.answers.is_empty());
+    assert!(search.stack[0].beta > 0);
+    assert_eq!(search.stack[0].depth, 4);
+    assert!(search.step(&mut cache));
+    assert_eq!(search.answers[0].score, 0);
+}
+
+#[test]
 fn quiescence_searches_the_only_escape_from_check() {
     let mut cache = Evaluator::new().unwrap();
     for (fen, check, escape) in [

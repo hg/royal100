@@ -365,6 +365,14 @@ impl Frame {
         self.best = value;
         self.phase = Phase::Done
     }
+    fn in_played_history(&self, job: &Job) -> bool {
+        job.game
+            .history
+            .iter()
+            .rev()
+            .take((self.p.half as usize).saturating_sub(self.ply))
+            .any(|&key| key == self.key)
+    }
     fn enter(&mut self, ancestors: &[Frame], job: &Job, cache: &mut Evaluator, nodes: u64) {
         let p = &self.p;
         self.key = p.key();
@@ -402,13 +410,7 @@ impl Frame {
                     .rev()
                     .take(p.half as usize)
                     .any(|f| f.key == self.key)
-                && !job
-                    .game
-                    .history
-                    .iter()
-                    .rev()
-                    .take((p.half as usize).saturating_sub(self.ply))
-                    .any(|&key| key == self.key)
+                && !self.in_played_history(job)
             {
                 return self.finish(2 * (nodes & 1) as i32 - 1);
             }
@@ -1069,7 +1071,11 @@ impl Search {
                 self.fail_high = 0;
             } else {
                 beta = (root.best + self.delta).min(INF);
-                self.fail_high += 1;
+                // At a repeated root, shortening the retry can put the
+                // way out of a played cycle back beyond the horizon.
+                if !root.in_played_history(&self.job) {
+                    self.fail_high += 1;
+                }
             }
             root.moves.clear();
             root.moves.extend(
