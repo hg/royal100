@@ -167,6 +167,28 @@ fn opening_space_is_equal_for_both_sides() {
 }
 
 #[test]
+fn opening_the_last_four_squares_of_a_ray_preserves_mobility_credit() {
+    // On e5 the bishop has 17 squares and the rook 18. A friendly pawn
+    // on f6 or e6 counts as defended but hides four squares beyond it.
+    for (piece, blockers) in [('B', "5P4"), ('R', "4P5"), ('Q', "4PP4")] {
+        let mobility = |rank| {
+            let fen = format!("8k1/9p/55/55/{rank}/4{piece}5/55/55/9P/1K8 w - - - 0 1");
+            let p = Position::parse(&fen).unwrap();
+            let us = Pawns::new(&p, White);
+            let them = Pawns::new(&p, Black);
+            Activity::new(&p, White, &us, &them).mobility.pair()
+        };
+        let blocked = mobility(blockers);
+        let open = mobility("55");
+        assert!(blocked.0 > 0 && blocked.1 > 0);
+        assert!(
+            open.0 >= blocked.0 && open.1 >= blocked.1,
+            "{piece}: {blocked:?} to {open:?}"
+        );
+    }
+}
+
+#[test]
 fn a_rook_trapped_by_a_central_king_is_penalized_on_either_wing() {
     // Each rook can slide three squares towards its king. Retaining
     // castling rights gives it another way out of the corner.
@@ -792,8 +814,9 @@ impl<'a> Activity<'a> {
                 score.0 += 24
             }
             let mob = n(b & area) as usize;
-            self.mobility
-                .add(MOBILITY[(kind as usize - 2).min(3)][mob.min(27)], 1);
+            // On the larger board a slider can exceed its last tuned entry.
+            let bonuses = MOBILITY[(kind as usize - 2).min(3)];
+            self.mobility.add(bonuses[mob.min(bonuses.len() - 1)], 1);
             match kind {
                 Knight | Bishop => {
                     if outposts & s.bit() != 0 {
@@ -1052,10 +1075,14 @@ impl<'a> Activity<'a> {
                 .fold(0, |v, s| v.max(progress(s, e.king, k)));
             score.add((v, v), -1);
             let royals = p.side(!c) & (p.of(Princess) | p.of(Prince));
-            if n(p.all()) == 4
-                && n(p.of(Bishop) | p.of(Knight)) == 1
-                && n(p.side(!c)) == 2
-                && royals != 0
+            // Against a lone rook or minor the royal and king need to
+            // approach together, even if they still have a supporting minor.
+            let minors = p.of(Bishop) | p.of(Knight);
+            if n(p.side(c)) == 2
+                && p.side(c) & (minors | p.of(Rook)) != 0
+                && royals.is_power_of_two()
+                && n(p.side(!c)) <= 3
+                && p.side(!c) & !(minors | royals | p.of(King)) == 0
             {
                 let v = 70 * (8 - edge(k.file()) - edge(k.rank()))
                     - 55 * dist(e.king, k)

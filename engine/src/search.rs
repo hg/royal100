@@ -804,7 +804,14 @@ impl Frame {
             self.child_depth = (depth - 1 + extension).max(0);
             let mut d = self.child_depth;
             self.reduced = false;
+            // In open bishop and rook endings a late move can shut down
+            // a whole ray. Keep the reply and follow-up at depth three.
+            let keep_depth = depth == 3
+                && p.all().count_ones() <= 6
+                && p.of(Prince) == 0
+                && p.of(Rook) | p.of(Bishop) != 0;
             let lmr = depth >= 3
+                && !keep_depth
                 && count > if root { 3 } else { 1 }
                 && (!root || !self.root_winners.contains(&a))
                 && !(child.p.all().count_ones() <= 5
@@ -1110,11 +1117,11 @@ impl Search {
                 alpha = (root.best - self.delta).max(-INF);
             } else {
                 beta = (root.best + self.delta).min(INF);
-                // Outside the reach of table probes, avoid compounding
-                // reductions below the last completed depth. At repeated
-                // roots keep the full horizon to see past the cycle.
+                // Avoid compounding reductions outside table range and
+                // in queen endings, where checks can hide the conversion.
+                // Repeated roots keep the full horizon to see past the cycle.
                 if root.played_occurrences(&self.job).next().is_none() {
-                    if self.job.allows_table_probes() {
+                    if self.job.allows_table_probes() && root.p.of(Queen) == 0 {
                         depth = root.depth;
                     }
                     depth = (depth - 1).max(1);

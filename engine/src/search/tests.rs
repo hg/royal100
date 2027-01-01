@@ -133,26 +133,33 @@ fn widening_the_window_at_a_repeated_root_keeps_the_search_depth() {
 }
 
 #[test]
-fn successive_fail_highs_outside_table_range_keep_the_last_completed_depth() {
+fn successive_fail_highs_in_large_positions_and_queen_endings_keep_completed_depth() {
     // Feed successive lower bounds to the aspiration loop. The window
     // must grow without publishing a shallow result as a new iteration.
-    let game = Game::position("fen 3R6/1kr7/55/3K6/p1N7/55/55/55/55/55 w - - - 0 82").unwrap();
-    let mut job = job(game);
-    job.depth = 8;
-    let mut search = Search::new(job, 0);
-    search.depth = 8;
-    search.answers.push(Answer {
-        depth: 7,
-        ..Answer::default()
-    });
-    search.begin();
-    for _ in 0..3 {
-        let beta = search.stack[0].beta;
-        search.stack[0].finish(beta);
-        assert!(!search.iteration());
-        assert!(search.stack[0].beta > beta);
-        assert_eq!(search.answers[0].depth, 7);
-        assert!(search.stack[0].depth >= search.answers[0].depth);
+    for position in [
+        "fen 3R6/1kr7/55/3K6/p1N7/55/55/55/55/55 w - - - 0 82",
+        "fen 55/55/55/55/5K1P2/7q2/5R4/3k6/55/55 b - - - 9 100",
+    ] {
+        let mut job = job(Game::position(position).unwrap());
+        job.depth = 8;
+        let mut search = Search::new(job, 0);
+        search.depth = 8;
+        search.answers.push(Answer {
+            depth: 7,
+            ..Answer::default()
+        });
+        search.begin();
+        for _ in 0..3 {
+            let beta = search.stack[0].beta;
+            search.stack[0].finish(beta);
+            assert!(!search.iteration());
+            assert!(search.stack[0].beta > beta);
+            assert_eq!(search.answers[0].depth, 7);
+            assert!(
+                search.stack[0].depth >= search.answers[0].depth,
+                "{position}"
+            );
+        }
     }
 }
 
