@@ -584,6 +584,44 @@ impl Drop for Engine {
 }
 
 #[test]
+fn stopping_mid_multipv_keeps_the_last_completed_mate() {
+    use std::cell::Cell;
+
+    // The first allowed move stalemates. The second mates on halfmove 100.
+    let mut engine = Engine::new().unwrap();
+    for command in [
+        "position fen 9k/7K2/7N2/6N3/55/55/55/55/55/N9 w - - - 99 1",
+        "setoption name MultiPV value 2",
+        "go infinite searchmoves a1c2 g7i8",
+    ] {
+        engine.command(command, 0, |s| panic!("{s}"));
+    }
+    // Advance one search step per tick so we can stop between PVs.
+    let now = Cell::new(0);
+    let clock = || {
+        now.set(now.get() + 3);
+        now.get()
+    };
+    let mut lines = vec![];
+    for _ in 0..8 {
+        assert!(engine.tick(clock, |s| lines.push(s)));
+        if !lines.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].contains("multipv 1 score mate 1") && lines[0].ends_with("pv g7i8"));
+    assert!(lines[1].contains("multipv 2 score cp 0") && lines[1].ends_with("pv a1c2"));
+
+    // A partial next iteration must not publish another ranking or fall
+    // back to the first root when interrupted.
+    assert!(engine.tick(clock, |s| panic!("{s}")));
+    engine.command("stop", now.get(), |s| lines.push(s));
+    assert_eq!(&lines[2..], ["bestmove g7i8"]);
+    assert!(!engine.active());
+}
+
+#[test]
 fn fake_clock_stop_and_ponder() {
     let mut e = Engine::new().unwrap();
     let mut lines = vec![];

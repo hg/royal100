@@ -62,6 +62,34 @@ fn castling_handles_overlapping_king_and_rook_squares() {
 }
 
 #[test]
+fn castling_right_stays_with_the_named_rook_after_the_outer_rook_is_taken() {
+    let position = |right| {
+        Position::parse(&format!(
+            "5k4/55/55/55/55/55/55/55/8b1/3K3R1R b {right} - - 5 10"
+        ))
+        .unwrap()
+    };
+    let mut inner = position("H");
+    let mut outer = position("K");
+    assert_eq!(outer, position("J"));
+    assert_ne!(inner.key(), outer.key());
+
+    // After Bxj1, h1 is the outermost rook. Its existing right is now
+    // written K, but it cannot inherit a right that belonged to j1.
+    for p in [&mut inner, &mut outer] {
+        p.play(legal(p, "i2j1"));
+        assert_eq!(Position::parse(&p.fen()), Some(*p));
+    }
+    assert_eq!(
+        inner.fen(),
+        "5k4/55/55/55/55/55/55/55/55/3K3R1b w K - - 0 11"
+    );
+    assert!(!outer.can_castle());
+    let castle = legal(&inner, "d1h1");
+    assert!(!outer.inspect(false).1.contains(&castle));
+}
+
+#[test]
 fn a_friendly_princess_cannot_pin_the_kings_neighbours() {
     let p = Position::parse("9k/55/55/4S5/3PNP4/4K5/55/55/55/55 w - - - 0 1").unwrap();
     assert_eq!(p.pins(White), 0);
@@ -126,6 +154,21 @@ fn en_passant_can_replace_the_captured_pawn_on_a_rook_ray() {
 }
 
 #[test]
+fn compulsory_king_capture_cancels_an_otherwise_legal_en_passant() {
+    // With a prince on j1, White can uncover the f3-d1 diagonal. Black
+    // must then take the king, even though d4 could normally take on e3.
+    let mut p = Position::parse("9k/55/55/55/55/55/3p6/5b4/4P5/3K5T w - - - 0 1").unwrap();
+    let push = legal(&p, "e2e5");
+    p.play(push);
+    assert_eq!(p.fen(), "9k/55/55/55/55/4P5/3p6/5b4/55/3K5T b - - - 0 1");
+    assert_eq!(p.inspect(false).1, [legal(&p, "f3d1")]);
+
+    let mut safe = Position::parse("9k/55/55/55/55/55/3p6/5b4/4P5/2K6T w - - - 0 1").unwrap();
+    safe.play(legal(&safe, "e2e5"));
+    assert!(matches!(legal(&safe, "d4e3"), Play(m) if m.special == EnPassant));
+}
+
+#[test]
 fn mandatory_king_capture_still_respects_pins_and_promotion() {
     // The e8 knight attacks f10 but moving it would expose e1. Even the
     // free pawn on b2 cannot save White, and mate precedes the clock draw.
@@ -149,6 +192,26 @@ fn mandatory_king_capture_still_respects_pins_and_promotion() {
         );
         assert_eq!(child, Position::parse(&fen).unwrap());
     }
+}
+
+#[test]
+fn escaping_check_by_taking_a_queen_must_also_survive_coronation() {
+    // Both pieces can remove the checking queen. Rxb2 opens the a-file to
+    // a possible crown on a9, whereas Kxb2 moves the king off that file.
+    let mut p = Position::parse("9k/s9/55/55/55/55/55/55/Rq8/K9 w - s - 0 1").unwrap();
+    let spent = Position::parse("9k/s9/55/55/55/55/55/55/Rq8/K9 w - - - 0 1").unwrap();
+    legal(&spent, "a2b2");
+    let escape = legal(&p, "a1b2");
+    assert_eq!(p.inspect(false).1, [escape]);
+    p.play(escape);
+    p.play(legal(&p, "accept"));
+    assert_eq!(p.checking(Black), 0);
+
+    // Bxa3 keeps a piece between the new queen and the king.
+    let mut p = Position::parse("8k1/s9/55/55/55/55/55/q9/1B8/K9 w - s - 0 1").unwrap();
+    p.play(legal(&p, "b2a3"));
+    p.play(legal(&p, "accept"));
+    assert_eq!(p.checking(Black), 0);
 }
 
 #[test]

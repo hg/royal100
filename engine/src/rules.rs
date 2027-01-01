@@ -287,6 +287,34 @@ fn restored_coronation_records_only_board_plies_in_history() {
 }
 
 #[test]
+fn a_crowned_queen_can_trigger_the_other_sides_coronation() {
+    let start = "9k/55/9s/55/55/55/8S1/55/Q8q/K9 w - Ss - 17 23";
+    let mut replay = Replay::load(&json!({"fen":start})).unwrap();
+    for action in ["a2j2", "accept", "j8j2"] {
+        replay.append(&json!(action), false).unwrap();
+    }
+
+    // A checkpoint taken here must retain Black's crowned queen in the
+    // pre-capture position and leave only White's decision outstanding.
+    let state = serde_json::to_value(replay.snapshot()).unwrap();
+    assert_eq!(
+        state["pending"],
+        json!({
+            "before": "9k/55/9q/55/55/55/8S1/55/9Q/K9 b - S - 0 23",
+            "capture": "j8j2"
+        })
+    );
+    let mut restored = Replay::load(&state).unwrap();
+    assert_eq!(restored.game.pos, replay.game.pos);
+    restored.append(&json!("accept"), false).unwrap();
+    assert_eq!(
+        restored.game.pos.fen(),
+        "9k/55/55/55/55/55/8Q1/55/9q/K9 w - - - 0 24"
+    );
+    assert!(restored.pending.is_none());
+}
+
+#[test]
 fn legacy_replay_bypasses_material_draw_but_stops_at_the_clock_limit() {
     let mut replay =
         Replay::load(&json!({"fen":"9k/55/55/55/55/55/55/55/55/KN8 w - - - 99 1"})).unwrap();

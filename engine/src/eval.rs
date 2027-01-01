@@ -168,6 +168,26 @@ fn pawn_double_attacks_survive_king_moves_and_cache_replacement() {
 }
 
 #[test]
+fn wrong_bishop_draw_requires_an_edge_pawn_and_a_defender_at_the_corner() {
+    // A bishop on c3 cannot control a10. Moving it to d3, moving the pawn
+    // off the edge, or leaving the corner should restore normal evaluation.
+    for (board, expected) in [
+        ("k9/55/P9/55/55/55/55/2B7/55/5K4", Some(0)),
+        ("1k8/55/P9/55/55/55/55/2B7/55/5K4", Some(0)),
+        ("k9/55/P9/55/55/55/55/3B6/55/5K4", None),
+        ("k9/55/1P8/55/55/55/55/2B7/55/5K4", None),
+        ("2k7/55/P9/55/55/55/55/2B7/55/5K4", None),
+    ] {
+        let p = Position::parse(&format!("{board} w - - - 0 1")).unwrap();
+        for p in [p, p.flipped()] {
+            assert_eq!(special(&p), expected, "{}", p.fen());
+            // This is an evaluation shortcut; play can still continue.
+            assert_eq!(p.inspect(false).0, crate::board::Outcome::Live);
+        }
+    }
+}
+
+#[test]
 fn castling_shelter_uses_the_kings_landing_square() {
     use crate::board::{Castle, Play};
 
