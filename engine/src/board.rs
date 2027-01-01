@@ -630,6 +630,17 @@ impl Position {
             self.ep = Some(push)
         }
     }
+    // Keep each distance separate so move generation can recover the origin.
+    pub(crate) fn pawn_pushes(&self, c: Colour, pawns: Bits) -> [Bits; 3] {
+        let empty = !self.all();
+        let step = |b: Bits| (if c == White { b << 10 } else { b >> 10 }) & empty;
+        let third = 1023 << (10 * c.relative(2));
+        let fourth = 1023 << (10 * c.relative(3));
+        let one = step(pawns);
+        let two = step(one & (third | fourth));
+        let three = step(two & fourth);
+        [one, two, three]
+    }
     fn visit(
         &self,
         threats: KingThreats,
@@ -732,12 +743,7 @@ impl Position {
             let pawn_checks = verify(Pawn, ordinary);
             let up = |b: Bits| if us == White { b << 10 } else { b >> 10 };
             if set != MoveSet::Tactical && ordinary != 0 {
-                let one = up(ordinary) & !occ;
-                let two =
-                    up(one & ((1023 << (10 * us.relative(2))) | (1023 << (10 * us.relative(3)))))
-                        & !occ;
-                let three = up(two & (1023 << (10 * us.relative(3)))) & !occ;
-                for (i, pushes) in [one, two, three].into_iter().enumerate() {
+                for (i, pushes) in self.pawn_pushes(us, ordinary).into_iter().enumerate() {
                     for to in squares(pushes & evasion) {
                         let from = Sq((to.0 as i32 - us.sign() * 10 * (i as i32 + 1)) as u8);
                         if try_move(Move::new(from, to), pawn_checks) {

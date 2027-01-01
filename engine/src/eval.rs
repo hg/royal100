@@ -81,6 +81,32 @@ fn adjacent(b: Bits) -> Bits {
 fn attacks(c: Colour, b: Bits) -> Bits {
     adjacent(advance(c, b))
 }
+fn pawn_push_attacks(p: &Position, c: Colour, safe: Bits) -> Bits {
+    let [one, two, three] = p.pawn_pushes(c, p.get(c, Pawn));
+    attacks(c, (one | two | three) & safe)
+}
+
+#[test]
+fn pawn_push_threats_respect_distance_blockers_and_landing_safety() {
+    for (fen, threatens) in [
+        // e2-e5 and e3-e5 both threaten f6.
+        ("9k/55/55/55/5n4/55/55/55/4P5/K9 w - - - 0 1", true),
+        ("9k/55/55/55/5n4/55/55/4P5/55/K9 w - - - 0 1", true),
+        // A blocker on e4 stops the triple. A pawn on e4 cannot double.
+        ("9k/55/55/55/5n4/55/4B5/55/4P5/K9 w - - - 0 1", false),
+        ("9k/55/55/5n4/55/55/4P5/55/55/K9 w - - - 0 1", false),
+    ] {
+        let p = Position::parse(fen).unwrap();
+        for p in [p, p.flipped()] {
+            let target = p.of(Knight);
+            let landing = Sq(10 * p.turn.relative(4) + 4);
+            let hits = |safe| pawn_push_attacks(&p, p.turn, safe) & target != 0;
+            assert_eq!(hits(ALL), threatens, "{}", p.fen());
+            assert!(!hits(!landing.bit()), "{}", p.fen());
+        }
+    }
+}
+
 fn doubled(c: Colour, b: Bits) -> Bits {
     let a = advance(c, b);
     ((a & !FILE_A) >> 1) & ((a & !(FILE_A << 9)) << 1)
@@ -841,11 +867,9 @@ impl<'a> Activity<'a> {
         score.add((7, 7), n(e.all & !protected & self.all));
         let safe = !e.all | self.all;
         score.add((173, 94), n(attacks(c, own & safe) & pieces));
-        let mut pushes = advance(c, own) & !p.all();
-        pushes |= advance(c, pushes & rank(if c == White { 2 } else { 5 })) & !p.all();
         score.add(
             (48, 39),
-            n(attacks(c, pushes & !e.pawns.attacks & safe) & pieces),
+            n(pawn_push_attacks(p, c, !e.pawns.attacks & safe) & pieces),
         );
         if p.get(!c, Queen).is_power_of_two() {
             let q = first(p.get(!c, Queen));
