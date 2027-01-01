@@ -370,13 +370,44 @@ impl Frame {
         self.best = value;
         self.phase = Phase::Done
     }
-    fn in_played_history(&self, job: &Job) -> bool {
+    fn played_occurrences<'a>(&'a self, job: &'a Job) -> impl Iterator<Item = &'a u64> {
         job.game
             .history
             .iter()
             .rev()
             .take((self.p.half as usize).saturating_sub(self.ply))
-            .any(|&key| key == self.key)
+            .filter(move |&&key| key == self.key)
+    }
+    fn cycle_score(&self, ancestors: &[Frame], job: &Job, nodes: u64) -> Option<i32> {
+        if self.p.half < 4 || self.ply < 4 {
+            return None;
+        }
+        let reversible = &ancestors[ancestors.len().saturating_sub(self.p.half as usize)..];
+        let start = reversible.iter().rposition(|f| f.key == self.key)?;
+        let mut played = self.played_occurrences(job);
+        if played.next().is_none() {
+            return Some(2 * (nodes & 1) as i32 - 1);
+        }
+        // Let the search explore a position only visited once in play.
+        // Cutting off that early can hide a tactical exit from the checks.
+        played.next()?;
+        // Quiet shuffles can hide a winning or losing continuation. But
+        // another lap of perpetual checks makes no progress, and extending
+        // each check lets the horizon mistake that lap for an advantage.
+        let mut checked_every_turn = [true; 2];
+        for f in &reversible[start..] {
+            checked_every_turn[f.p.turn as usize] &= f.checkers.is_some_and(|c| c != 0);
+        }
+        match (
+            checked_every_turn[self.p.turn as usize],
+            checked_every_turn[!self.p.turn as usize],
+        ) {
+            // A sub-centipawn tie-break against giving the same checks.
+            (true, false) => Some(2),
+            (false, true) => Some(-2),
+            (true, true) => Some(0),
+            _ => None,
+        }
     }
     fn enter(&mut self, ancestors: &[Frame], job: &Job, cache: &mut Evaluator, nodes: u64) {
         let p = &self.p;
@@ -408,16 +439,8 @@ impl Frame {
             {
                 return self.finish(v);
             }
-            if p.half >= 4
-                && self.ply >= 4
-                && ancestors
-                    .iter()
-                    .rev()
-                    .take(p.half as usize)
-                    .any(|f| f.key == self.key)
-                && !self.in_played_history(job)
-            {
-                return self.finish(2 * (nodes & 1) as i32 - 1);
+            if let Some(score) = self.cycle_score(ancestors, job, nodes) {
+                return self.finish(score);
             }
             if self.depth > 0 {
                 self.alpha = self.alpha.max(-MATE + self.ply as i32);
@@ -1076,7 +1099,7 @@ impl Search {
                 // Outside the reach of table probes, avoid compounding
                 // reductions below the last completed depth. At repeated
                 // roots keep the full horizon to see past the cycle.
-                if !root.in_played_history(&self.job) {
+                if root.played_occurrences(&self.job).next().is_none() {
                     if self.job.allows_table_probes() {
                         depth = root.depth;
                     }

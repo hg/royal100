@@ -180,6 +180,27 @@ test("search looks past the queen shuffle", async t => {
   assert.notEqual(ordinaryMove(lines, root.legal).move, "i4e4");
 });
 
+test("repeating queen checks do not score as a Black advantage", async t => {
+  const engine = launch(t);
+  const rules = rulesClient(engine, true);
+  await ready(engine, ["setoption name Threads value 1"]);
+
+  // From ply 213 of 2027-01-01_19-00-33.royal100, replay both checking laps.
+  const fen = "55/pp8/2p3Q3/8k1/4N5/3P5P/6p1P1/6qn2/55/1K8 b - - - 21 107";
+  const prefix = ["g3b3", "b1c1", "b3c3", "c1b1", "c3b3", "b1a1", "b3a3", "a1b1", "a3b3", "b1a1"];
+  const root = await install(rules, { fen }, prefix);
+  assert.equal(root.result, null);
+  assert.ok(root.legal.includes("b3a3"));
+  const lines = await engine.command("go depth 12", bestLine);
+  score(lines, /^info depth 12\b.*\bscore cp 0\b/);
+  assert.notEqual(ordinaryMove(lines, root.legal).move, "b3a3");
+
+  // After the other half of the shuffle, Black should also vary its move.
+  const next = await install(rules, { fen }, [...prefix, "b3a3", "a1b1"]);
+  const progress = await engine.command("go depth 12", bestLine);
+  assert.notEqual(ordinaryMove(progress, next.legal).move, "a3b3");
+});
+
 test("search finds mate on the 100th halfmove for both colours", async t => {
   const engine = launch(t);
   const rules = rulesClient(engine, true);
