@@ -2,6 +2,9 @@ use crate::geometry::*;
 use crate::psqt;
 use std::fmt::{self, Write};
 
+#[cfg(test)]
+mod tests;
+
 pub const START: &str =
     "rnbskqtbnr/pppppppppp/55/55/55/55/55/55/PPPPPPPPPP/RNBSKQTBNR w KQkq Ss - 0 1";
 
@@ -805,9 +808,10 @@ impl Position {
                     special: Castle,
                 };
                 let (kt, rt) = m.castle_squares();
-                let walk = king.between(kt) | kt.bit();
-                if (walk | rook.between(rt) | rt.bit()) & occ & !king.bit() & !rook.bit() == 0
-                    && squares(walk & !king.bit()).all(|s| self.attackers(s, !us, occ) == 0)
+                let transit = king.between(kt);
+                let path = transit | kt.bit() | rook.between(rt) | rt.bit();
+                if path & occ & !king.bit() & !rook.bit() == 0
+                    && squares(transit).all(|s| self.attackers(s, !us, occ) == 0)
                     && try_move(m, ALL)
                 {
                     return true;
@@ -834,11 +838,14 @@ impl Position {
         let occ = self.all();
         let prince = self.get(us, Prince) != 0;
         let from = m.from;
-        let to = if m.special == Castle {
-            m.castle_squares().0
-        } else {
-            m.to
-        };
+        let to = m.to;
+        if m.special == Castle {
+            // In Royal 960 the rook can shield the king's destination, even
+            // when the king itself stays put. Move both pieces before testing it.
+            let (kt, rt) = m.castle_squares();
+            let after = (occ ^ from.bit() ^ to.bit()) | kt.bit() | rt.bit();
+            return self.attackers(kt, !us, after) == 0 && emit(m, true);
+        }
         let k = self.at(from);
         let after = (occ ^ from.bit()) | to.bit();
         let our_king = if k == King { to } else { king };
