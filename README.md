@@ -1,24 +1,20 @@
 # Королевские шахматы 100
 
 Вариация шахмат на доске 10×10 клеток.
-
-Движок на основе Stockfish перенесён на Rust и работает в браузере через WASM.
-
-Движок распространяется под GPLv3, см. [engine/COPYRIGHT](engine/COPYRIGHT).
-
 Онлайн-версия доступна на https://royalchess100.com
 
 # Royal Chess 100
 
 A chess variant played on a 10×10 board.
-
-The Stockfish-derived engine runs on Linux and in browsers through WebAssembly.
-
-The engine is under GPL-3.0-or-later, see [engine/COPYRIGHT](engine/COPYRIGHT).
-
 The online version is available at https://royalchess100.com
 
-## Build the Rust engine
+Stockfish derived engine runs in browsers through WebAssembly:
+
+- [rewrite report](plan/rust-results.md)
+- [inherited bugs fixed](engine/BUGS.md)
+- [GPL-3.0-or-later](engine/COPYRIGHT)
+
+## Build the engine
 
 Use stable Rust on Linux with GNU Make. With rustup:
 
@@ -29,12 +25,6 @@ make -C engine worker        # engine/royal100, optimized for this CPU
 make -C engine rules         # engine/rules, x86-64 with AVX2
 make -C engine install-wasm  # build and install the WASM module and JS into the UI
 ```
-
-`make -C engine wasm` leaves the bundle in `engine/`. Cargo builds use the
-committed lockfile. `BUILD_ID` defaults to `local`; pass an absolute
-`NATIVE_EXE` or `RULES_EXE` to change the corresponding executable path. The C++ archive in
-`engine-cpp/` is outside the build. See [engine notes](engine/README.md)
-and the [migration report](plan/rust-results.md).
 
 ## Test a compiled engine binary
 

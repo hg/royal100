@@ -1,0 +1,25 @@
+# Inherited engine bugs fixed
+
+This is a partial list of fixes in the new engine for bugs reproduced in the original C++ engine archived in `engine-cpp`:
+
+| Commit | Bug | Description |
+| --- | --- | --- |
+| `938e521` | Royal 960 position keys | The C++ engine gave positions the same key when the board was identical but a different rook held the castling right. Rust includes the designated rook’s file in the key. |
+| `938e521` | Stale replay installs | If a new replay failed FEN validation, the C++ worker could still install the previous staged replay. Rust clears the staged replay before validating a new one. |
+| `938e521` | UCI search input validation | A `searchmoves` list containing both legal and invalid entries silently ignored the invalid ones, and a limit such as `depth 2junk` was accepted as `depth 2`. Rust rejects both requests. |
+| `938e521` | Interrupted MultiPV search | The C++ engine could publish an unfinished ranking and return a different move from the best move at the last completed depth. Rust publishes and retains complete iterations. |
+| `938e521` | Pondering after search completes | A completed ponder search kept a CPU core busy while waiting for `stop` or `ponderhit`. Rust waits for input without spinning. |
+| `938e521` | Thread-pool resize failures | Resizing while pondering could block UCI command processing, and a failed allocation could abort the engine. Rust rejects resizes during active search and keeps the existing pool if an idle resize fails. |
+| `938e521` | Depth-zero perft | `go perft 0` started a normal search instead of counting the root as one node. |
+| `938e521` | Spurious tablebase hit counts | The C++ engine counted every root move as a tablebase hit, reporting `tbhits 34` from the starting position even though no table was probed. Rust omits the misleading counter. |
+| `7d8feeb` | Position flipping | The C++ `flip` debug command could lose coronation rights and the en passant opportunity. Rust mirrors both along with the board. |
+| `a86d3dc` | Royal 960 castling safety | Moving the rook could expose the king’s destination to attack, even when the king stayed put. Castling now checks the destination with both pieces on their final squares. |
+| `fbcf59e` | Royal-wall pins | Friendly royals could pin their own king’s wall blockers, and flank blockers could be barred from capturing the attacking royal. Only enemy royals can cause these pins, and a capture is allowed if the resulting position leaves the king safe. |
+| `4b6ef2d` | Kingside castling shelter | Evaluation estimated pawn shelter on the g-file even though the king lands on the h-file. It now uses the actual landing square. |
+| `534318e` | Shared-wall checks | Double or triple check was treated as requiring a king move. A single interposition is now allowed when it blocks every checker. |
+| `6f69b80` | Static exchange evaluation | The initial pin information could rule out legal recaptures or count an illegal recapture that opened a royal wall. The engine now checks king safety on the board as it changes during the exchange. |
+| `450dfc6` | King capture and succession | The engine could reject a compulsory king capture because it still counted the successor’s two-square prince attacks. It now uses the successor’s shorter king range after the capture. |
+| `5fc5c01` | Compulsory captures in search | At the search horizon the engine could score the position before a forced king capture or miss a winning underpromotion. It now searches those captures with all promotion choices. |
+| `5fc5c01` | Quiet escapes with both princes alive | With formal check suppressed, search could prune quiet moves that saved an attacked king. It now preserves those replies at positive depth. |
+
+Related adjudication change: `ebc18a2` extends the original bare-kings rule to draw a lone bishop or knight against a bare king by insufficient material, instead of playing on to the 50-move limit.
