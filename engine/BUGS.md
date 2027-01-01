@@ -33,6 +33,7 @@ This is a partial list of fixes in the new engine for bugs reproduced in the ori
 | `24c1baf` | Lost pawn pushes in search | A triple push or a double from the third rank saved as a killer move could be skipped as a refutation and then discarded as a duplicate. In two pawn races this removed the only winning move. Rust keeps these pushes in the quiet list. |
 | `7901968` | Promotion during an exchange | The C++ exchange evaluator counted `Nxb1` against a rook as profitable even though `cxb1=Q` won material for Black. Rust checks for legal promotion recaptures before ending the exchange, including on later plies. |
 | `59ffb89` | Mobility on open lines | The C++ mobility bonus dropped to zero above 13 squares for a bishop or 14 for a rook. Both can reach four more squares on this board. Rust keeps each piece’s last tuned bonus. |
+| `ab1b30e` | Replaying search lines | UCI `position` rejected the engine’s own castling and coronation tokens. In Royal 960, `valid_moves` and `perft` could also list `d1c1` twice for a king step and a castle. Rust accepts search actions and uses the rook square to distinguish the castle. |
 
 The two search depth reductions were observed in C++ traces. The archived engine still passed both game fixtures. The repeating queen move and missed mating net surfaced in Rust after the evaluation changes.
 
