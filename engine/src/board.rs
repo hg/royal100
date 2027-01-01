@@ -561,15 +561,23 @@ impl Position {
             return false;
         }
         swap = self.at(m.from).value() - swap;
-        if swap <= 0 {
-            return true;
-        }
         let mut occ = self.all() & !m.from.bit() & !m.to.bit();
         let mut c = self.colour(m.from);
         let mut wins = true;
         loop {
             c = !c;
-            let mut candidates = self.attackers(m.to, c, occ);
+            let mut candidates = if swap < i32::from(wins) {
+                // Taking the piece alone cannot cross the threshold. A
+                // promotion may still do so, provided the pawn can move.
+                if c.relative(m.to.rank()) != 9
+                    || swap + Queen.value() - Pawn.value() < i32::from(wins)
+                {
+                    break;
+                }
+                m.to.pawn(!c) & self.get(c, Pawn) & occ
+            } else {
+                self.attackers(m.to, c, occ)
+            };
             if candidates == 0 {
                 break;
             }
@@ -596,10 +604,9 @@ impl Position {
             else {
                 return wins ^ (self.attackers(m.to, !c, occ) != 0);
             };
+            // If a promoted queen is taken, its extra value cancels
+            // the promotion gain. The next swap still costs one pawn.
             swap = k.value() - swap;
-            if swap < i32::from(wins) {
-                break;
-            }
             occ ^= first(candidates & self.of(k)).bit();
         }
         wins

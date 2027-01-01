@@ -453,6 +453,46 @@ fn escaping_check_by_taking_a_queen_must_also_survive_coronation() {
 }
 
 #[test]
+fn exchange_accounts_for_promotion_on_either_side_of_a_recapture() {
+    // Compare the threshold shortcut with playing out legal captures on
+    // the target. Both sides can stop, including after a promotion.
+    fn gain(mut p: Position, m: Move) -> i32 {
+        let mut value = p.captured(m).value();
+        if let Promote(k) = m.special {
+            value += k.value() - Pawn.value();
+        }
+        p.play(Play(m));
+        let mut reply = 0;
+        for a in p.inspect(false).1 {
+            if let Play(next) = a
+                && next.to == m.to
+            {
+                reply = reply.max(gain(p, next));
+            }
+        }
+        value - reply
+    }
+    for (fen, token) in [
+        // Nxb1 looks profitable until cxb1=Q. A rook on b4 can take
+        // the new queen, leaving only the pawn's original value gained.
+        ("9k/55/55/55/55/55/55/9K/2pN6/1r8 w - - - 0 1", "d2b1"),
+        ("9k/55/55/55/55/55/1R8/9K/2pN6/1r8 w - - - 0 1", "d2b1"),
+        // On c1 the rook pins the pawn, ruling out the promotion.
+        ("2k7/55/55/55/55/55/55/9K/2pN6/1rR7 w - - - 0 1", "d2b1"),
+        // Qxb10+ wins the knight: ...Nxb10 allows axb10=Q.
+        ("1n7k/P9/n9/1Q8/55/55/55/55/55/8K1 w - - - 0 1", "b7b10"),
+    ] {
+        let p = Position::parse(fen).unwrap();
+        let Play(m) = legal(&p, token) else {
+            unreachable!()
+        };
+        let score = gain(p, m);
+        assert!(p.see(m, score), "{fen}: {score}");
+        assert!(!p.see(m, score + 1), "{fen}: {score}");
+    }
+}
+
+#[test]
 fn exchange_can_continue_after_a_royal_takes_a_defended_piece() {
     // The rook guards d5. A prince or princess can take there anyway,
     // uncovering the f7 bishop for the final recapture.
