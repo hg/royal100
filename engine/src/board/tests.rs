@@ -217,6 +217,40 @@ fn mandatory_king_capture_still_respects_pins_and_promotion() {
 }
 
 #[test]
+fn compulsory_capture_can_end_check_by_turning_the_prince_into_a_king() {
+    // Nd6-b7 opens the c7 prince's attack on e5 and the d4 rook's
+    // attack on d8. After Rxd8 the new king on c7 cannot reach e5.
+    let mut p = Position::parse("55/55/3k6/2t7/3n6/4K5/3R6/55/55/55 b - - - 0 1").unwrap();
+    p.play(legal(&p, "d6b7"));
+    assert_eq!(p.checkers(), p.of(Prince));
+    let capture = legal(&p, "d4d8");
+    assert_eq!(p.inspect(false).1, [capture]);
+    assert!(p.has_moves());
+    p.play(capture);
+    assert_eq!(
+        p,
+        Position::parse("55/55/3R6/1nk7/55/4K5/55/55/55/55 b - - - 0 2").unwrap()
+    );
+    assert_eq!(p.checking(Black), 0);
+
+    // The same change of reach frees a rook shielding e5 on d6.
+    let p = Position::parse("55/55/3k6/2t7/3R6/4K5/55/55/55/55 w - - - 1 2").unwrap();
+    assert_eq!(p.checkers(), 0);
+    assert_eq!(p.inspect(false).1, [legal(&p, "d6d8")]);
+
+    // The same capture would expose a bishop on c3. And an adjacent
+    // prince still attacks the king after succession.
+    for fen in [
+        "55/55/3k6/1nt7/55/4K5/3R6/2b7/55/55 w - - - 1 2",
+        "55/55/55/55/3t6/4K5/3R3k2/55/55/55 w - - - 1 2",
+    ] {
+        let p = Position::parse(fen).unwrap();
+        assert_eq!(p.checkers(), p.of(Prince));
+        assert_eq!(p.inspect(false).0, Outcome::Mate, "{fen}");
+    }
+}
+
+#[test]
 fn escaping_check_by_taking_a_queen_must_also_survive_coronation() {
     // Both pieces can remove the checking queen. Rxb2 opens the a-file to
     // a possible crown on a9, whereas Kxb2 moves the king off that file.

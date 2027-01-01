@@ -661,6 +661,11 @@ impl Position {
         for s in squares(checks) {
             let mut block = s.bit();
             let checker = self.at(s);
+            // Taking the king changes the checking prince into a king.
+            // Check its new reach in visit_checked, after the capture.
+            if mandatory && checker == Prince {
+                continue;
+            }
             match checker {
                 Queen | Bishop | Rook => block |= king.between(s),
                 Princess | Prince => {
@@ -861,10 +866,15 @@ impl Position {
         };
         // The destination still blocks rays, but a captured piece there
         // can no longer attack our king.
-        if (unsafe_check || !prince && (k == King || pinned || checks != 0))
-            && self.attackers(our_king, !us, after) & !to.bit() != 0
-        {
-            return emit(m, false);
+        if unsafe_check || !prince && (k == King || pinned || checks != 0) {
+            let mut attacks = self.attackers(our_king, !us, after) & !to.bit();
+            if self.at(to) == King {
+                // The successor keeps only the prince's adjacent attacks.
+                attacks &= !self.of(Prince) | our_king.king();
+            }
+            if attacks != 0 {
+                return emit(m, false);
+            }
         }
         if !prince
             && self.at(to) == Queen
