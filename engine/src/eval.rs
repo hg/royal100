@@ -241,6 +241,29 @@ fn wrong_bishop_draw_requires_an_edge_pawn_and_a_defender_at_the_corner() {
 }
 
 #[test]
+fn edge_pawns_give_equal_shelter_on_both_wings() {
+    // Mirror the king, shield and approaching pawn across the board.
+    // Include a blocked storm and a file with two potential shields.
+    let shelter = |p: &Position| {
+        let us = Pawns::new(p, p.turn);
+        let them = Pawns::new(p, !p.turn);
+        let a = Activity::new(p, p.turn, &us, &them);
+        let b = Activity::new(p, !p.turn, &them, &us);
+        a.best_shelter(p, &b).pair()
+    };
+    for (left, right) in [("p9/P9", "9p/9P"), ("P9/P9", "9P/9P"), ("p9/55", "9p/55")] {
+        let left =
+            Position::parse(&format!("5k4/55/55/55/55/55/55/{left}/1K8 w - - - 0 1")).unwrap();
+        let right =
+            Position::parse(&format!("4k5/55/55/55/55/55/55/{right}/8K1 w - - - 0 1")).unwrap();
+        let expected = shelter(&left);
+        for p in [right, left.flipped(), right.flipped()] {
+            assert_eq!(shelter(&p), expected, "{}", p.fen());
+        }
+    }
+}
+
+#[test]
 fn castling_shelter_uses_the_kings_landing_square() {
     use crate::board::{Castle, Play};
 
@@ -1056,13 +1079,15 @@ impl<'a> Activity<'a> {
         for f in mid - 1..=mid + 1 {
             let nearest = |b: Bits| {
                 let pawns = b & mask & MASKS.files[f as usize];
-                // Preserve the original Black shelter lookup's one-square offset.
                 if pawns == 0 {
                     0
-                } else if c == White {
-                    first(pawns).rank() as usize
                 } else {
-                    9 - Sq(last(pawns).0 - 1).rank() as usize
+                    let s = if c == White {
+                        first(pawns)
+                    } else {
+                        last(pawns)
+                    };
+                    c.relative(s.rank()) as usize
                 }
             };
             let ours = nearest(p.side(c) & !e.pawns.attacks);
