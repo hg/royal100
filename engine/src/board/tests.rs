@@ -320,6 +320,33 @@ fn escaping_check_by_taking_a_queen_must_also_survive_coronation() {
 }
 
 #[test]
+fn exchange_can_continue_after_a_royal_takes_a_defended_piece() {
+    // The rook guards d5. A prince or princess can take there anyway,
+    // uncovering the f7 bishop for the final recapture.
+    for royal in [Prince, Princess] {
+        let fen = format!(
+            "9k/55/55/5b4/4{}5/R2p6/2T7/55/55/K9 w - - - 0 1",
+            royal.letter(Black)
+        );
+        let start = Position::parse(&fen).unwrap();
+        let Play(capture) = legal(&start, "c4d5") else {
+            unreachable!()
+        };
+        let mut p = start;
+        let mut gain = 0;
+        for token in ["c4d5", "e6d5", "a5d5", "f7d5"] {
+            let Play(m) = legal(&p, token) else {
+                unreachable!()
+            };
+            gain += p.turn.sign() * p.captured(m).value();
+            p.play(Play(m));
+        }
+        assert!(start.see(capture, gain), "{fen}");
+        assert!(!start.see(capture, gain + 1), "{fen}");
+    }
+}
+
+#[test]
 fn exchange_counts_a_pinned_recapture_only_after_the_pinner_leaves() {
     // e7 cannot recapture Qxd6 while the rook pins it to e10.
     let p = Position::parse("4k5/55/55/4p5/3p6/55/55/55/55/K2QR5 w - - - 0 1").unwrap();

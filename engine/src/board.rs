@@ -589,7 +589,8 @@ impl Position {
                 break;
             }
             wins = !wins;
-            let Some(k) = [Pawn, Knight, Bishop, Rook, Queen]
+            // Only a king ends the exchange on a defended square.
+            let Some(k) = [Pawn, Knight, Bishop, Rook, Princess, Queen, Prince]
                 .into_iter()
                 .find(|&k| self.of(k) & candidates != 0)
             else {
