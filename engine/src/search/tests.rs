@@ -18,6 +18,26 @@ fn job(game: Game) -> Job {
     }
 }
 
+fn play_line<'a>(game: &mut Game, steps: impl IntoIterator<Item = &'a str>) -> Vec<Frame> {
+    let mut ancestors = vec![];
+    for token in steps {
+        let mut frame = Frame::new(game.pos);
+        frame.ply = ancestors.len();
+        frame.key = game.pos.key();
+        frame.checkers = Some(game.pos.checkers());
+        ancestors.push(frame);
+        let action = game
+            .pos
+            .inspect(false)
+            .1
+            .into_iter()
+            .find(|a| a.to_string() == token)
+            .unwrap();
+        game.play(action);
+    }
+    ancestors
+}
+
 #[test]
 fn search_cycle_depends_on_castling_rights_and_played_history() {
     let mut game = Game::position("fen 5k4/55/55/55/55/55/55/55/55/4K4R w K - - 0 1").unwrap();
@@ -26,20 +46,7 @@ fn search_cycle_depends_on_castling_rights_and_played_history() {
     // for the first time. By the third lap the game has already played it.
     for (lap, cutoff) in [(1, false), (2, true), (3, false)] {
         let root = job(game.clone());
-        let mut ancestors = vec![];
-        for token in ["j1j2", "f10f9", "j2j1", "f9f10"] {
-            let mut frame = Frame::new(game.pos);
-            frame.key = game.pos.key();
-            ancestors.push(frame);
-            let action = game
-                .pos
-                .inspect(false)
-                .1
-                .into_iter()
-                .find(|a| a.to_string() == token)
-                .unwrap();
-            game.play(action);
-        }
+        let ancestors = play_line(&mut game, ["j1j2", "f10f9", "j2j1", "f9f10"]);
         let mut leaf = Frame::new(game.pos);
         leaf.ply = ancestors.len();
         leaf.reset(1, -INF, INF, false);
@@ -47,6 +54,34 @@ fn search_cycle_depends_on_castling_rights_and_played_history() {
         assert_eq!(leaf.phase == Phase::Done, cutoff, "lap {lap}");
         if cutoff {
             assert!(leaf.best.abs() <= 1);
+        }
+    }
+}
+
+#[test]
+fn perpetual_check_cutoff_needs_two_played_laps_and_unbroken_checks() {
+    // The rook follows the king between i and j. Starting on h instead
+    // leaves Black out of check on every return trip.
+    for (file, rank) in [("i", "K7R1"), ("h", "K6R2")] {
+        let fen = format!("9k/55/55/55/55/55/55/55/55/{rank} w - - - 0 1");
+        let lap = format!("{file}1j1 j10i10 j1{file}1 i10j10");
+        let mut played = Game::new(Position::parse(&fen).unwrap());
+        for laps in [1, 2] {
+            play_line(&mut played, lap.split_whitespace());
+            let root = job(played.clone());
+            // Follow another lap in search and probe both sides of the check.
+            let line = play_line(&mut played.clone(), lap.split_whitespace().cycle().take(6));
+            for ply in [4, 5] {
+                let leaf = &line[ply];
+                let score = leaf.cycle_score(&line[..ply], &root, 0);
+                if laps == 2 && file == "i" {
+                    // Near draw, with a small preference against the checker.
+                    let value = score.unwrap();
+                    assert!(value.abs() <= 2 && value * leaf.p.turn.sign() < 0, "{lap}");
+                } else {
+                    assert_eq!(score, None, "{lap} after {laps} laps");
+                }
+            }
         }
     }
 }
