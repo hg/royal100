@@ -251,6 +251,27 @@ fn en_passant_filters_each_capture_before_recording_the_push() {
 }
 
 #[test]
+fn en_passant_candidates_sharing_a_target_can_have_different_pins() {
+    // After c2-c5 each crossed square has two potential capturers.
+    // Only b5 shields c6 from the princess on a4.
+    let mut p = Position::parse("55/55/55/55/2k7/1p1p6/Sp1p6/55/2P7/9K w - S - 0 1").unwrap();
+    p.play(legal(&p, "c2c5"));
+    let mut captures = vec![];
+    for a in p.inspect(false).1 {
+        if matches!(a, Play(m) if m.special == EnPassant) {
+            let mut child = p;
+            child.play(a);
+            assert_eq!(child.checking(White), 0, "{a}");
+            assert_eq!(child.get(White, Pawn), 0, "{a}");
+            assert_eq!(child.get(Black, Pawn).count_ones(), 4, "{a}");
+            captures.push(a.to_string());
+        }
+    }
+    captures.sort();
+    assert_eq!(captures, ["b4c3", "d4c3", "d5c4"]);
+}
+
+#[test]
 fn en_passant_can_replace_the_captured_pawn_on_a_rook_ray() {
     // The e-file opens during removal but the capturing pawn closes it again.
     let triple = Position::parse("55/55/55/4k5/55/3pP5/5p4/55/55/K3R5 b - - e2e5 0 1").unwrap();
