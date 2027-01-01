@@ -21,5 +21,14 @@ This is a partial list of fixes in the new engine for bugs reproduced in the ori
 | `450dfc6` | King capture and succession | The engine could reject a compulsory king capture because it still counted the successor’s two-square prince attacks. It now uses the successor’s shorter king range after the capture. |
 | `5fc5c01` | Compulsory captures in search | At the search horizon the engine could score the position before a forced king capture or miss a winning underpromotion. It now searches those captures with all promotion choices. |
 | `5fc5c01` | Quiet escapes with both princes alive | With formal check suppressed, search could prune quiet moves that saved an attacked king. It now preserves those replies at positive depth. |
+| `7dcb37d` | Royal recaptures in static exchange evaluation | The engine treated a prince or princess like a king and discounted a recapture on a defended square. It now accounts for the royal’s material value and any further captures through the vacated square. |
+| `71119a6` | Minor-piece outposts | The engine rewarded White’s outposts on ranks 4–6 and Black’s on ranks 3–5. On the 10×10 board the corresponding ranks for Black are 5–7. |
+| `e136bc3` | Opening space | Black’s space bonus counted ranks 5–7, giving Black more space in the symmetric starting position. It now counts ranks 7–9, mirroring White’s ranks 2–4. |
+| `be48327` | Pawn-push threats | Evaluation missed triple pushes and doubles from the third rank, and credited Black with a double from its fourth rank. It now uses the move generator’s push distances and blockers. |
+| `493fdc7` | Black king shelter on the a-file | Subtracting one from a pawn’s square index shifted a-file pawns to the previous rank. The engine now scores identical shields and pawn storms equally on both wings. |
+| `cc0bdf9` | Search retries in a played cycle | A wider search window could shorten the horizon enough to hide an escape from a repetition. In the queen-shuffle replay, C++ retried depth 12 at depths 11, 10 and 9. Rust keeps the full depth at repeated roots. |
+| `8684e29` | Compounding search depth reductions | Each successive fail-high shortened the retry again. After `d10d8` in game 400, C++ retried depth 8 as low as depth 3. Outside table-probe range, Rust limits the reduction to one ply. |
+
+The last two entries describe depth reductions observed in C++ traces. The archived engine still passed both game fixtures. The repeating queen move and missed mating net surfaced in Rust after the evaluation changes.
 
 Related adjudication change: `ebc18a2` extends the original bare-kings rule to draw a lone bishop or knight against a bare king by insufficient material, instead of playing on to the 50-move limit.

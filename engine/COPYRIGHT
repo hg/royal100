@@ -1,6 +1,6 @@
 Royal Chess 100, a Rust port of a modified fork of Stockfish ab5cd8340f2f7
 
-Copyright (C) 2026 Kirill Isakov
+Copyright (C) 2026-2027 Kirill Isakov
 
 See license for original engine in ../engine-cpp/COPYRIGHT
 
