@@ -206,6 +206,54 @@ fn royal_wall_evasions_match_attacks_on_the_resulting_board() {
 }
 
 #[test]
+fn royal_table_matches_play_to_the_clock_from_every_royal_square() {
+    use crate::endgame::{MATE, Store, Table};
+
+    // With just three plies left, solve directly from the rules. Capturing
+    // the royal leaves bare kings; mate at the clock still beats a draw.
+    fn solve(p: Position, ply: i32) -> i32 {
+        assert!(ply <= 3, "play continued past the clock: {}", p.fen());
+        let (result, actions) = p.inspect(false);
+        match result {
+            Outcome::Mate => -MATE + ply,
+            Outcome::Live => actions
+                .into_iter()
+                .map(|a| {
+                    let mut child = p;
+                    child.play(a);
+                    -solve(child, ply + 1)
+                })
+                .max()
+                .unwrap(),
+            _ => 0,
+        }
+    }
+
+    let mut store = Store::default();
+    while !store.advance(Table::S).unwrap() {}
+    // The two kings leave one escape in the corner and two on the edge
+    // before we place the royal. Both royal kinds share one table.
+    for fen in [
+        "55/55/55/55/55/55/55/55/2K7/k9 w - - - 97 1",
+        "55/55/55/55/55/55/55/4K5/55/4k5 w - - - 97 1",
+    ] {
+        let base = Position::parse(fen).unwrap();
+        for s in squares(ALL ^ base.all()) {
+            for kind in [Prince, Princess] {
+                let mut p = base;
+                p.toggle(s, White, kind, true);
+                for turn in [White, Black] {
+                    p.turn = turn;
+                    if p.checking(turn) == 0 {
+                        assert_eq!(store.tables.score(&p, 0), Some(solve(p, 0)), "{}", p.fen());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn one_block_can_answer_double_or_triple_check_through_a_royal_wall() {
     // The black knight vacates d6, opening the c7 bishop's diagonal and
     // the e7 princess's last path. A prince on c5 shares that same opening.
