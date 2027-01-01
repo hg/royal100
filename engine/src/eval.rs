@@ -132,6 +132,15 @@ fn workers_can_replace_the_same_score_slot() {
 }
 
 #[test]
+fn opening_space_is_equal_for_both_sides() {
+    // Each side has the same occupied second rank and two open ranks
+    // ahead of it. Neither side should gain space just by changing colour.
+    let p = Position::parse(crate::board::START).unwrap();
+    let mut cache = Evaluator::new().unwrap();
+    assert_eq!(cache.classical(&p), cache.classical(&p.flipped()));
+}
+
+#[test]
 fn supported_minor_outposts_use_the_same_relative_ranks() {
     // d3 supports e4. The flipped knight on e7 has the same mobility,
     // pawn support and distance to its king. Try the far boundary as well.
@@ -883,11 +892,7 @@ impl<'a> Activity<'a> {
             }
         }
         if blocked >= 0 {
-            let mask = if c == White {
-                rank(1) | rank(2) | rank(3)
-            } else {
-                rank(6) | rank(5) | rank(4)
-            };
+            let mask = rank(c.relative(1)) | rank(c.relative(2)) | rank(c.relative(3));
             let safe = CENTER & mask & !own & !e.pawns.attacks;
             let mut behind = own | advance(!c, own);
             behind |= advance(!c, advance(!c, behind));
