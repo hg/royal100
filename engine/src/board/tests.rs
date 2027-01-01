@@ -119,6 +119,28 @@ fn a_wall_pawn_can_capture_the_attacking_royal_unless_also_pinned() {
 }
 
 #[test]
+fn one_block_can_answer_double_or_triple_check_through_a_royal_wall() {
+    // The black knight vacates d6, opening the c7 bishop's diagonal and
+    // the e7 princess's last path. A prince on c5 shares that same opening.
+    for (rank, checks) in [("3BKP4", 2), ("2tBKP4", 3)] {
+        let fen = format!("9k/55/55/2b1s5/3nPP4/{rank}/2NPPP4/55/55/55 b - - - 0 1");
+        let mut p = Position::parse(&fen).unwrap();
+        p.play(legal(&p, "d6b7"));
+        assert_eq!(p.checkers().count_ones(), checks);
+        assert!(p.has_moves(), "{}", p.fen());
+        let block = legal(&p, "c4d6");
+        assert_eq!(p.inspect(false).1, [block]);
+        p.play(block);
+        assert_eq!(p.checking(Black), 0);
+    }
+
+    // With f6 also open, Nd6 would stop only the bishop.
+    let p = Position::parse("9k/55/55/1nb1s5/4P5/3BKP4/2NPPP4/55/55/55 w - - - 1 2").unwrap();
+    assert!(!p.has_moves());
+    assert_eq!(p.inspect(false).0, Outcome::Mate);
+}
+
+#[test]
 fn en_passant_filters_each_capture_before_recording_the_push() {
     // b5xc4 would remove both shields on the fifth rank. b4xc3 leaves b5.
     let mut p = Position::parse("55/55/55/55/55/kp7R/1p8/55/2P7/K9 w - - - 17 3").unwrap();

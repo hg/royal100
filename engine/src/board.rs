@@ -660,10 +660,12 @@ impl Position {
             MoveSet::All => ALL,
         };
         target &= destinations;
-        if checks != 0 {
-            let s = first(checks);
+        // A slider and one or both royals can all check through the same
+        // opening. A non-king reply has to answer every checker at once.
+        for s in squares(checks) {
             let mut block = s.bit();
-            match self.at(s) {
+            let checker = self.at(s);
+            match checker {
                 Queen | Bishop | Rook => block |= king.between(s),
                 Princess | Prince => {
                     for &(wall, dest) in king.walls() {
@@ -674,12 +676,12 @@ impl Position {
                 }
                 _ => {}
             }
-            evasion &= if checks.is_power_of_two() { block } else { 0 };
+            evasion &= block;
             // A king cannot step along a checking ray, even in a succession position.
-            for s in squares(checks & !(self.of(Pawn) | self.of(Knight))) {
-                let mut line = king.lines(king.file() != s.file() && king.rank() != s.rank())
-                    & s.lines(king.file() != s.file() && king.rank() != s.rank());
-                if matches!(self.at(s), Prince | Princess) {
+            if !matches!(checker, Pawn | Knight) {
+                let diagonal = king.file() != s.file() && king.rank() != s.rank();
+                let mut line = king.lines(diagonal) & s.lines(diagonal);
+                if matches!(checker, Prince | Princess) {
                     line &= s.royal()
                 }
                 target &= !(line & !checks);
