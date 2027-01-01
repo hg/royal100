@@ -168,6 +168,40 @@ fn pawn_double_attacks_survive_king_moves_and_cache_replacement() {
 }
 
 #[test]
+fn castling_shelter_uses_the_kings_landing_square() {
+    use crate::board::{Castle, Play};
+
+    // The b- and i-pawns shelter c and h respectively. Changing only
+    // the right must update the cached shelter even with the king still on e.
+    let mut cache = Evaluator::new().unwrap();
+    let mut shelter = |p: &Position, c| {
+        cache.classical(p);
+        let slot = (p.pawn_key as usize ^ p.king(c).i()) & (SHELTER_SLOTS - 1);
+        cache.shelters[slot][c as usize].score.0
+    };
+    for right in ["K", "Q"] {
+        let fen = format!("r3k4r/1p6p1/55/55/55/55/55/55/1P6P1/R3K4R w {right} - - 0 1");
+        let white = Position::parse(&fen).unwrap();
+        for p in [white, white.flipped()] {
+            let c = p.turn;
+            let castle = p
+                .inspect(false)
+                .1
+                .into_iter()
+                .find(|a| matches!(a, Play(m) if m.special == Castle))
+                .unwrap();
+            let mut after = p;
+            after.play(castle);
+            let mut without = p;
+            without.castle[c as usize] = [None; 2];
+            let expected = shelter(&after, c);
+            assert!(expected > shelter(&without, c));
+            assert_eq!(shelter(&p, c), expected, "{}", p.fen());
+        }
+    }
+}
+
+#[test]
 fn cached_scores_respect_position_and_clock() {
     let scores = Scores::new(1).unwrap();
     let mut warm = Evaluator::new().unwrap();
@@ -831,12 +865,11 @@ impl<'a> Activity<'a> {
         let k = self.king;
         let c = self.c;
         let mut shelter = self.shelter(p, e, k);
-        for (i, f) in [6, 2].into_iter().enumerate() {
-            if p.castle[c as usize][i].is_some() {
-                let alt = self.shelter(p, e, Sq(c.home() + f));
-                if alt.0 > shelter.0 {
-                    shelter = alt
-                }
+        for &rook in p.castle[c as usize].iter().flatten() {
+            let (destination, _) = crate::board::castle_squares(k, rook);
+            let alt = self.shelter(p, e, destination);
+            if alt.0 > shelter.0 {
+                shelter = alt
             }
         }
         shelter.1 -= 16 * squares(p.get(c, Pawn)).fold(6, |a, s| a.min(dist(k, s)));

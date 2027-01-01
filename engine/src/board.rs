@@ -39,20 +39,20 @@ impl Move {
             special: Normal,
         }
     }
-    fn castle_squares(self) -> (Sq, Sq) {
-        let base = self.from.rank() * 10;
-        if self.to > self.from {
-            (Sq(base + 7), Sq(base + 6))
-        } else {
-            (Sq(base + 2), Sq(base + 3))
-        }
-    }
     pub fn legacy(self) -> String {
         if self.special == Castle {
-            format!("{}{}", self.from, self.castle_squares().0)
+            format!("{}{}", self.from, castle_squares(self.from, self.to).0)
         } else {
             Play(self).to_string()
         }
+    }
+}
+pub(crate) fn castle_squares(king: Sq, rook: Sq) -> (Sq, Sq) {
+    let base = king.rank() * 10;
+    if rook > king {
+        (Sq(base + 7), Sq(base + 6))
+    } else {
+        (Sq(base + 2), Sq(base + 3))
     }
 }
 impl fmt::Display for Action {
@@ -807,7 +807,7 @@ impl Position {
                     to: rook,
                     special: Castle,
                 };
-                let (kt, rt) = m.castle_squares();
+                let (kt, rt) = castle_squares(king, rook);
                 let transit = king.between(kt);
                 let path = transit | kt.bit() | rook.between(rt) | rt.bit();
                 if path & occ & !king.bit() & !rook.bit() == 0
@@ -842,7 +842,7 @@ impl Position {
         if m.special == Castle {
             // In Royal 960 the rook can shield the king's destination, even
             // when the king itself stays put. Move both pieces before testing it.
-            let (kt, rt) = m.castle_squares();
+            let (kt, rt) = castle_squares(from, to);
             let after = (occ ^ from.bit() ^ to.bit()) | kt.bit() | rt.bit();
             return self.attackers(kt, !us, after) == 0 && emit(m, true);
         }
@@ -1054,7 +1054,7 @@ impl Position {
                 self.toggle(m.to, us, p, true);
             }
             Castle => {
-                let (kt, rt) = m.castle_squares();
+                let (kt, rt) = castle_squares(m.from, m.to);
                 self.toggle(m.from, us, King, false);
                 self.toggle(m.to, us, Rook, false);
                 self.toggle(kt, us, King, true);
