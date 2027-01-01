@@ -31,6 +31,8 @@ This is a partial list of fixes in the new engine for bugs reproduced in the ori
 | `7f37d26` | Trapped rooks | With three squares of mobility, a rook trapped on j1 by a king on f1 was penalized, but its mirror on a1 with a king on e1 was not. Rust divides the board between e and f. |
 | `5aee2df` | Direct attacks after promotion | A pawn’s old square could hide the promoted piece’s attack back down the file or diagonal. With both princes alive, this let a player attack the opposing king directly while leaving their own king under attack. |
 | `24c1baf` | Lost pawn pushes in search | A triple push or a double from the third rank saved as a killer move could be skipped as a refutation and then discarded as a duplicate. In two pawn races this removed the only winning move. Rust keeps these pushes in the quiet list. |
+| `7901968` | Promotion during an exchange | The C++ exchange evaluator counted `Nxb1` against a rook as profitable even though `cxb1=Q` won material for Black. Rust checks for legal promotion recaptures before ending the exchange, including on later plies. |
+| `59ffb89` | Mobility on open lines | The C++ mobility bonus dropped to zero above 13 squares for a bishop or 14 for a rook. Both can reach four more squares on this board. Rust keeps each piece’s last tuned bonus. |
 
 The two search depth reductions were observed in C++ traces. The archived engine still passed both game fixtures. The repeating queen move and missed mating net surfaced in Rust after the evaluation changes.
 
