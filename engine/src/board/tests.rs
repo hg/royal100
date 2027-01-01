@@ -62,6 +62,44 @@ fn castling_handles_overlapping_king_and_rook_squares() {
 }
 
 #[test]
+fn royal_960_requires_clear_paths_for_both_castling_pieces() {
+    // Try every starting pair with a third piece anywhere on the rank.
+    // The two paths can overlap, cross or extend outside the starting pair.
+    for king in 1..9 {
+        for rook in (0..10).filter(|&r| r != king) {
+            let back = if rook == 9 { "k9" } else { "9k" };
+            let (king_to, rook_to) = if rook < king { (2, 3) } else { (7, 6) };
+            let path = |a: u8, b: u8| a.min(b)..=a.max(b);
+            for blocker in (0..10).filter(|&s| s != king && s != rook) {
+                let mut rank = [b'1'; 10];
+                rank[king as usize] = b'K';
+                rank[rook as usize] = b'R';
+                rank[blocker as usize] = b'N';
+                let rank = str::from_utf8(&rank).unwrap();
+                let right = char::from(b'A' + rook);
+                let fen = format!("{back}/55/55/55/55/55/55/55/55/{rank} w {right} - - 0 1");
+                let mut p = Position::parse(&fen).unwrap();
+                let castle = Play(Move {
+                    from: Sq(king),
+                    to: Sq(rook),
+                    special: Castle,
+                });
+                let blocked = path(king, king_to).contains(&blocker)
+                    || path(rook, rook_to).contains(&blocker);
+                assert_eq!(p.inspect(false).1.contains(&castle), !blocked, "{fen}");
+                if !blocked {
+                    p.play(castle);
+                    assert_eq!(p.king(White), Sq(king_to), "{fen}");
+                    assert_eq!(p.of(Rook), Sq(rook_to).bit(), "{fen}");
+                    assert_eq!(p.of(Knight), Sq(blocker).bit(), "{fen}");
+                    assert_eq!(Position::parse(&p.fen()), Some(p), "{fen}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn castling_right_stays_with_the_named_rook_after_the_outer_rook_is_taken() {
     let position = |right| {
         Position::parse(&format!(
