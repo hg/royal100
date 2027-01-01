@@ -167,6 +167,24 @@ fn opening_space_is_equal_for_both_sides() {
 }
 
 #[test]
+fn a_rook_trapped_by_a_central_king_is_penalized_on_either_wing() {
+    // Each rook can slide three squares towards its king. Retaining
+    // castling rights gives it another way out of the corner.
+    let activity = |pawns, back, rights| {
+        let fen = format!("4k5/55/55/55/55/55/55/55/{pawns}/{back} w {rights} - - 0 1");
+        let p = Position::parse(&fen).unwrap();
+        let us = Pawns::new(&p, White);
+        let them = Pawns::new(&p, Black);
+        Activity::new(&p, White, &us, &them).score.pair()
+    };
+    let trapped = activity("P9", "R3K5", "-");
+    let can_castle = activity("P9", "R3K5", "Q");
+    assert_eq!(trapped, activity("9P", "5K3R", "-"));
+    assert_eq!(can_castle, activity("9P", "5K3R", "K"));
+    assert!(trapped.0 < can_castle.0 && trapped.1 < can_castle.1);
+}
+
+#[test]
 fn supported_minor_outposts_use_the_same_relative_ranks() {
     // d3 supports e4. The flipped knight on e7 has the same mobility,
     // pawn support and distance to its king. Try the far boundary as well.
@@ -810,7 +828,7 @@ impl<'a> Activity<'a> {
                             },
                             1,
                         )
-                    } else if mob <= 3 && (king.file() < 4) == (s.file() < king.file()) {
+                    } else if mob <= 3 && (king.file() < 5) == (s.file() < king.file()) {
                         score.add((55, 13), -1 - i32::from(p.castle[c as usize] == [None; 2]))
                     }
                 }

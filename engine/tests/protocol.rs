@@ -10,10 +10,11 @@ fn reference_evaluations() {
         ("startpos", "0.14"),
         ("startpos moves e2e5 e9e6 b1c3 i10h8", "-0.01"),
         // Blocked d10-f10 royal path. Kingside shelter also uses the
-        // actual h-file destination instead of the original g-file.
+        // actual h-file destination. The e1 king traps the a1 rook,
+        // while the a10 rook has room to move down the file.
         (
             "fen r11skqtb1r/11p1pppppp/11n1111n11/1111111111/pp1p111111/1111P11111/111P1P1111/11P1BQP111/PP1N1T1PPP/R11SK111NR w KQkq Ss d8d6 0 11",
-            "1.61",
+            "1.46",
         ),
         (
             "fen 1r8/2k3p2p/2t7/3r1n1p2/pp3P4/3P2P1P1/1QP1q5/7N2/P6PK1/1R3T3R b - - - 0 33 moves e4i4 i2h1 i4e4 h1i2 e4i4 i2h1 i4e4 h1i2 e4i4 i2h1",
