@@ -284,7 +284,7 @@ struct Frame {
     beta: i32,
     best: i32,
     eval: i32,
-    check: bool,
+    search_evasions: bool,
     improving: bool,
     moves: Vec<Action>,
     order: Vec<(i32, Action)>,
@@ -321,7 +321,7 @@ impl Frame {
             beta: 0,
             best: -INF,
             eval: 0,
-            check: false,
+            search_evasions: false,
             improving: false,
             moves: Vec::with_capacity(96),
             order: vec![],
@@ -370,7 +370,12 @@ impl Frame {
         self.key = p.key();
         let checkers = *self.checkers.get_or_insert_with(|| p.checkers());
         let threats = p.king_threats(checkers);
-        self.check = checkers != 0;
+        // A mandatory king capture, like a check evasion, rules out
+        // standing pat and requires all replies, including underpromotions.
+        // Both princes suppress formal check. At positive depth protect
+        // quiet escapes from pruning without requiring the king to move.
+        self.search_evasions = threats.requires_reply()
+            || self.depth > 0 && p.of(Prince).count_ones() == 2 && p.checking(!p.turn) != 0;
         self.eval = 32002;
         self.improving = false;
         let root = ancestors.is_empty();
@@ -416,13 +421,13 @@ impl Frame {
             }
         }
         if self.ply >= MAX_PLY || (self.depth == 0 && self.ply == 0 && !p.pending) {
-            return self.finish(if self.check && self.ply != 0 {
+            return self.finish(if self.search_evasions && self.ply != 0 {
                 0
             } else {
                 cache.evaluate(p, self.key, &job.scores)
             });
         }
-        if !p.pending && !self.check {
+        if !p.pending && !self.search_evasions {
             self.eval = cache.evaluate(p, self.key, &job.scores);
             if self.depth <= 0 {
                 if self.eval >= self.beta {
@@ -458,7 +463,7 @@ impl Frame {
             p.generate(
                 &mut self.moves,
                 threats,
-                !self.check,
+                !self.search_evasions,
                 Some(&mut self.rejected),
             );
         }
@@ -481,7 +486,7 @@ impl Frame {
                     previous.nth(1),
                 ]
                 .map(|frame| frame.map_or(usize::MAX, |f| f.context));
-            } else if self.check {
+            } else if self.search_evasions {
                 // Quiet evasions only use the immediately preceding move.
                 self.contexts[0] = previous.next().map_or(usize::MAX, |f| f.context);
             }
@@ -490,7 +495,7 @@ impl Frame {
             for &a in &self.moves {
                 let Play(m) = a else { continue };
                 let victim = p.captured(m);
-                let priority = if self.check {
+                let priority = if self.search_evasions {
                     if victim != Empty {
                         -1_000_000 - victim.value() + p.at(m.from) as i32
                     } else {
@@ -517,7 +522,7 @@ impl Frame {
                 };
                 self.order.push((priority, a));
             }
-            let staged = !self.check && self.depth > 0;
+            let staged = !self.search_evasions && self.depth > 0;
             if staged {
                 self.next_moves = NextMoves::Refutations(threats);
             }
@@ -670,8 +675,10 @@ impl Frame {
             let capture = victim != Empty || matches!(m.special, Promote(_));
             let count = self.index;
             let depth = self.depth;
-            let pruning =
-                !root && !self.check && p.non_pawn[p.turn as usize] != 0 && self.best > -31508;
+            let pruning = !root
+                && !self.search_evasions
+                && p.non_pawn[p.turn as usize] != 0
+                && self.best > -31508;
             let threshold = (3 + depth * depth) >> usize::from(!self.improving);
             let late = pruning && count as i32 >= threshold;
             self.skip_quiets = depth > 0 && late;
@@ -687,11 +694,12 @@ impl Frame {
                 checks != 0
             };
             let dest = destination(p, m);
-            self.context = dest + DESTINATIONS * (capture as usize + 2 * self.check as usize);
+            self.context =
+                dest + DESTINATIONS * (capture as usize + 2 * self.search_evasions as usize);
             let reduction = job.shared.reduce(self.improving, depth, count);
             let lmr = (depth - 1 - reduction).max(0);
             if depth <= 0 {
-                if !self.check && !gives && !p.see(m, -124) {
+                if !self.search_evasions && !gives && !p.see(m, -124) {
                     continue;
                 }
             } else if pruning {
@@ -835,7 +843,7 @@ impl Frame {
             if Some(m) == self.refutations[0] {
                 gain += gain / 4
             }
-            for &prev in &self.contexts[..if self.check { 2 } else { 4 }] {
+            for &prev in &self.contexts[..if self.search_evasions { 2 } else { 4 }] {
                 shared.reward(prev, self.context % DESTINATIONS, gain)
             }
         }
@@ -918,7 +926,7 @@ impl Frame {
             } else if quiet(best) {
                 let delta = if m == best { gain } else { -gain };
                 update(shared.history(self.p.turn, m), delta, 10692);
-                for &prev in &self.contexts[..if self.check { 2 } else { 4 }] {
+                for &prev in &self.contexts[..if self.search_evasions { 2 } else { 4 }] {
                     shared.reward(prev, key, delta)
                 }
             }
@@ -1176,7 +1184,7 @@ impl Search {
                     && frame.previous == Empty
                     && (!frame.pv.is_empty() || !frame.searched.is_empty())
                 {
-                    for &prev in &parent.contexts[..if parent.check { 2 } else { 4 }] {
+                    for &prev in &parent.contexts[..if parent.search_evasions { 2 } else { 4 }] {
                         shared.reward(prev, ctx, gain)
                     }
                 }

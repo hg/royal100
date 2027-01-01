@@ -94,6 +94,54 @@ fn quiescence_searches_the_only_escape_from_check() {
 }
 
 #[test]
+fn quiescence_cannot_skip_a_compulsory_king_capture_that_stalemates() {
+    // White has a large material advantage, but Kb3 forces Qxb3 and the
+    // successor on a1 has no moves. The pre-capture evaluation is irrelevant.
+    let answer = search_one_move("9K/8RR/55/55/55/1Q6R1/55/2k7/55/t9 b - - - 0 1", "c3b3", 1);
+    assert_eq!(answer.score, 0);
+    assert_eq!(answer.line[1].to_string(), "b5b3");
+}
+
+#[test]
+fn quiescence_considers_underpromotion_when_taking_the_king() {
+    // bxc10=Q would stalemate the successor on a9. Promoting to a rook
+    // leaves a8 open, and the two minor promotions draw on material.
+    let answer = search_one_move("3k6/tP8/2K7/55/55/55/55/55/55/55 b - - - 0 1", "d10c10", 1);
+    assert!(answer.score < 0);
+    assert_eq!(answer.line[1].to_string(), "b9c10r");
+}
+
+#[test]
+fn quiet_king_escapes_survive_pruning_when_both_princes_are_alive() {
+    let fen = "55/2k7/2t7/55/55/55/8q1/55/P9/5T1K2 b - - - 0 1";
+    let answer = search_one_move(fen, "i4e4", 2);
+    let mut p = Position::parse(fen).unwrap();
+    p.play(answer.line[0]);
+    // Both princes are present, so pushing a2 is legal. It would give
+    // away the king for free. Allow any reply that removes the attack.
+    assert_eq!(p.checkers(), 0);
+    assert_ne!(p.checking(Black), 0);
+    let replies = p.inspect(false).1;
+    assert!(replies.iter().any(|a| a.to_string() == "a2a3"));
+    assert!(replies.contains(&answer.line[1]));
+    p.play(answer.line[1]);
+    assert_eq!(p.checking(Black), 0);
+}
+
+fn search_one_move(fen: &str, token: &str, depth: i32) -> Answer {
+    let mut job = job(Game::new(Position::parse(fen).unwrap()));
+    job.depth = depth;
+    job.roots.retain(|a| a.to_string() == token);
+    assert_eq!(job.roots.len(), 1);
+    let mut search = Search::new(job, 0);
+    let mut cache = Evaluator::new().unwrap();
+    while !search.done {
+        search.step(&mut cache);
+    }
+    search.answers.pop().unwrap()
+}
+
+#[test]
 fn coronation_search_keeps_the_side_and_depth_for_the_only_evasion() {
     // The capture on j8 checks the king. Only a crowned queen can reach
     // j9 to interpose. Declining is mate on this very ply.

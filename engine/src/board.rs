@@ -85,6 +85,11 @@ pub(crate) struct KingThreats {
     checkers: Bits,
     mandatory: bool,
 }
+impl KingThreats {
+    pub(crate) fn requires_reply(self) -> bool {
+        self.checkers != 0 || self.mandatory
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum MoveSet {
@@ -892,7 +897,7 @@ impl Position {
         // A single pawn push often proves the position is live. Exclude
         // promotions, direct checks with a prince, and possible pins (all
         // royal walls are adjacent to the king).
-        if !self.pending && threats.checkers == 0 && !threats.mandatory {
+        if !self.pending && !threats.requires_reply() {
             let us = self.turn;
             let king = self.king(us);
             let mut pawns = self.get(us, Pawn) & !(1023 << (10 * us.relative(8)));
