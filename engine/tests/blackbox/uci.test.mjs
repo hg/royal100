@@ -29,6 +29,13 @@ async function replay(rules, position, actions) {
   return reply;
 }
 
+async function replayPV(engine, rules, position, line) {
+  const moves = line.split(" pv ")[1];
+  const { states } = await replay(rules, position, moves.split(/\s+/));
+  await ready(engine, [`position fen ${position.fen} moves ${moves}`]);
+  assert.equal(await query(engine, "fen"), states.at(-1).fen, moves);
+}
+
 async function install(rules, position, actions) {
   const { id, states } = await replay(rules, position, actions);
   assert.equal((await rules({ op: "install", verified: id })).installed, true);
@@ -86,6 +93,24 @@ test("UCI position is transactional and accepts rank-ten and legacy castling not
   for (const move of ["e1a1", "e1j1"]) assert.ok(!aliases.includes(move), move);
   await ready(engine, [`position fen ${castleFen} moves e1h1 e10c10`]);
   assert.equal(await query(engine, "fen"), "2kr5r/55/55/55/55/55/55/55/55/R5RK2 w - - - 19 10");
+});
+
+test("UCI position can replay a Royal 960 PV without confusing castling and a king step", async t => {
+  const engine = launch(t);
+  const rules = rulesClient(engine, true);
+  // Both moves land the king on c1. Only d1a1 also brings the rook to d1.
+  const position = { fen: "9k/55/55/55/55/55/55/55/55/R2K6 w Q - - 5 9" };
+  await ready(engine, [`position fen ${position.fen}`]);
+  const { legal } = await state(rules, "inspect", position);
+  assert.deepEqual((await query(engine, "valid_moves")).split(/\s+/).sort(), legal.sort());
+  const perft = await engine.command("go perft 1", /^Nodes searched:/);
+  assert.deepEqual(perft.slice(0, -1).map(line => line.split(":")[0]).sort(), legal);
+  for (const move of ["d1c1", "d1a1"]) {
+    await ready(engine, [`position fen ${position.fen}`]);
+    const lines = await engine.command(`go depth 1 searchmoves ${move}`, bestLine);
+    assert.equal(lines.at(-1).split(" ")[1], move);
+    await replayPV(engine, rules, position, lines.at(-2));
+  }
 });
 
 test("UCI rules: staging does not change the root; install consumes only the matching replay", async t => {
@@ -298,7 +323,7 @@ test("search PV contains an in-line coronation action without counting it as a p
   const expected = [fixture.capture, "accept", "a9j9"];
   const pv = lines.find(line => line.includes(` pv ${expected.join(" ")}`));
   assert.ok(pv, lines.join("\n"));
-  await replay(rules, position, pv.split(" pv ")[1].split(/\s+/));
+  await replayPV(engine, rules, position, pv);
 });
 
 test("UCI: node, move-time and clock budgets return legal moves; infinite and ponder wait for commands", async t => {

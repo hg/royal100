@@ -33,9 +33,17 @@ impl Game {
         for token in moves.split_ascii_whitespace() {
             let mut actions = vec![];
             g.pos.moves(&mut actions);
+            // Search lines use rules actions, including coronation choices.
+            // A normal king step takes precedence over a legacy castle alias.
             let a = actions
-                .into_iter()
-                .find(|a| matches!(a,Play(m) if m.legacy()==token))
+                .iter()
+                .copied()
+                .find(|a| a.to_string() == token)
+                .or_else(|| {
+                    actions.into_iter().find(
+                        |a| matches!(a, Play(m) if m.special == Castle && m.legacy() == token),
+                    )
+                })
                 .ok_or("illegal_action")?;
             g.play(a)
         }

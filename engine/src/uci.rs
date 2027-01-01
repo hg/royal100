@@ -19,6 +19,18 @@ pub const MAX_THREADS: usize = if cfg!(target_arch = "wasm32") {
 } else {
     512
 };
+
+// Legacy output names the king's destination unless the same token
+// would describe an ordinary king step in this position.
+fn move_name(m: Move, legal: &[Action]) -> String {
+    if m.special == Castle
+        && legal.contains(&Play(Move::new(m.from, castle_squares(m.from, m.to).0)))
+    {
+        return Play(m).to_string();
+    }
+    m.legacy()
+}
+
 struct Helper {
     send: mpsc::Sender<Box<Job>>,
     result: mpsc::Receiver<Answer>,
@@ -350,7 +362,7 @@ impl Engine {
                         .iter()
                         .filter_map(|a| {
                             if let Play(m) = a {
-                                Some(m.legacy())
+                                Some(move_name(*m, &moves))
                             } else {
                                 None
                             }
@@ -390,12 +402,12 @@ impl Engine {
                 if depth > 0 {
                     let mut actions = vec![];
                     p.moves(&mut actions);
-                    for a in actions {
+                    for &a in &actions {
                         if let Play(m) = a {
                             let mut child = *p;
                             child.play(a);
                             let count = child.perft(depth - 1);
-                            out(format!("{}: {count}", m.legacy()));
+                            out(format!("{}: {count}", move_name(m, &actions)));
                             total += count
                         }
                     }

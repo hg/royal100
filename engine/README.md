@@ -4,8 +4,11 @@
 also handles UCI `rules <json>`. `replay` stages one history; `install`
 consumes it by verified ID. A pending coronation needs `{before,capture}`
 as well as the current FEN. Decisions are actions at the same ply and keep
-the same side to move. Castling actions name the rook; legacy UCI notation
-names the king destination. Use `10` in commands, `:` in save coordinates
+the same side to move. Castling actions name the rook. UCI `position` accepts
+search lines including `accept` and `decline`, and also accepts the legacy
+king destination for castling. If an ordinary king step has that destination,
+the step takes precedence and `valid_moves` and `perft` name the rook for
+castling. Use `10` in commands, `:` in save coordinates
 and `55` for an empty FEN rank. The seventh-field format includes coronation
 rights after castling and records the previous pawn push for en passant.
 
