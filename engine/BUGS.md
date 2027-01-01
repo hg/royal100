@@ -28,7 +28,10 @@ This is a partial list of fixes in the new engine for bugs reproduced in the ori
 | `493fdc7` | Black king shelter on the a-file | Subtracting one from a pawn’s square index shifted a-file pawns to the previous rank. The engine now scores identical shields and pawn storms equally on both wings. |
 | `cc0bdf9` | Search retries in a played cycle | A wider search window could shorten the horizon enough to hide an escape from a repetition. In the queen-shuffle replay, C++ retried depth 12 at depths 11, 10 and 9. Rust keeps the full depth at repeated roots. |
 | `8684e29` | Compounding search depth reductions | Each successive fail-high shortened the retry again. After `d10d8` in game 400, C++ retried depth 8 as low as depth 3. Outside table-probe range, Rust limits the reduction to one ply. |
+| `7f37d26` | Trapped rooks | With three squares of mobility, a rook trapped on j1 by a king on f1 was penalized, but its mirror on a1 with a king on e1 was not. Rust divides the board between e and f. |
+| `5aee2df` | Direct attacks after promotion | A pawn’s old square could hide the promoted piece’s attack back down the file or diagonal. With both princes alive, this let a player attack the opposing king directly while leaving their own king under attack. |
+| `24c1baf` | Lost pawn pushes in search | A triple push or a double from the third rank saved as a killer move could be skipped as a refutation and then discarded as a duplicate. In two pawn races this removed the only winning move. Rust keeps these pushes in the quiet list. |
 
-The last two entries describe depth reductions observed in C++ traces. The archived engine still passed both game fixtures. The repeating queen move and missed mating net surfaced in Rust after the evaluation changes.
+The two search depth reductions were observed in C++ traces. The archived engine still passed both game fixtures. The repeating queen move and missed mating net surfaced in Rust after the evaluation changes.
 
 Related adjudication change: `ebc18a2` extends the original bare-kings rule to draw a lone bishop or knight against a bare king by insufficient material, instead of playing on to the 50-move limit.
