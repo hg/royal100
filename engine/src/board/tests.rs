@@ -119,6 +119,55 @@ fn a_wall_pawn_can_capture_the_attacking_royal_unless_also_pinned() {
 }
 
 #[test]
+fn royal_wall_evasions_match_attacks_on_the_resulting_board() {
+    // The bishop and both royals share a path beside the king. Try every
+    // combination of blockers, including the shorter walls on the a-file.
+    for fen in [
+        "9k/55/55/2b1s5/55/2t1K4r/2N7/5R4/55/55 w - - - 0 1",
+        "9k/55/55/s1b7/55/K1t7/2N7/1R8/55/55 w - - - 0 1",
+    ] {
+        let base = Position::parse(fen).unwrap();
+        let ring = base.king(White).king();
+        let mut blockers = ring;
+        loop {
+            let mut p = base;
+            for s in squares(blockers) {
+                p.toggle(s, White, Knight, true);
+            }
+            // No pawns, castling, coronation or forced king captures here.
+            // Try every reachable square and scan enemy attacks forwards,
+            // independently of the generator's checkers, pins and block masks.
+            assert_eq!(p.checking(White), 0);
+            let mut expected = vec![];
+            for from in squares(p.side(White)) {
+                for to in squares(from.attacks(p.at(from), p.all()) & !p.side(White)) {
+                    let action = Play(Move::new(from, to));
+                    let mut child = p;
+                    child.play(action);
+                    let safe = squares(child.side(Black)).all(|s| {
+                        s.attacks(child.at(s), child.all()) & child.king(White).bit() == 0
+                    });
+                    if safe {
+                        expected.push(action.to_string());
+                    }
+                }
+            }
+            let mut actual = vec![];
+            p.moves(&mut actual);
+            let mut actual: Vec<_> = actual.iter().map(ToString::to_string).collect();
+            expected.sort();
+            actual.sort();
+            assert_eq!(actual, expected, "{}", p.fen());
+            assert_eq!(p.has_moves(), !expected.is_empty(), "{}", p.fen());
+            if blockers == 0 {
+                break;
+            }
+            blockers = (blockers - 1) & ring;
+        }
+    }
+}
+
+#[test]
 fn one_block_can_answer_double_or_triple_check_through_a_royal_wall() {
     // The black knight vacates d6, opening the c7 bishop's diagonal and
     // the e7 princess's last path. A prince on c5 shares that same opening.

@@ -584,6 +584,43 @@ impl Drop for Engine {
 }
 
 #[test]
+fn royal_table_distinguishes_mate_from_stalemate_under_a_root_filter() {
+    // The king on c2 covers b1 and b2. Sb3 shuts the last escape on a2,
+    // while Sb2 also checks a1. Both moves reach the halfmove limit.
+    let mut engine = Engine::new().unwrap();
+    for (fen, mate, stalemate) in [
+        (
+            "55/55/55/55/55/55/1S8/55/2K7/k9 w - S - 99 1",
+            "b4b2",
+            "b4b3",
+        ),
+        // Reuse the same table with a black prince on the opposite wing.
+        (
+            "9K/7k2/55/8t1/55/55/55/55/55/55 b - - - 99 1",
+            "i7i9",
+            "i7i8",
+        ),
+    ] {
+        engine.command(&format!("position fen {fen}"), 0, |s| panic!("{s}"));
+        for (filter, best, score) in [
+            (stalemate.to_string(), stalemate, "score cp 0"),
+            (format!("{stalemate} {mate}"), mate, "score mate 1"),
+        ] {
+            let mut lines = vec![];
+            engine.command(&format!("go depth 1 searchmoves {filter}"), 0, |s| {
+                lines.push(s)
+            });
+            assert!(!engine.tick(|| 0, |s| lines.push(s)));
+            assert!(engine.store.tables.ready(Table::S));
+            assert!(lines.iter().any(|s| s.contains(score)), "{lines:?}");
+            assert_eq!(lines.last().unwrap(), &format!("bestmove {best}"));
+            // A draw from a restricted choice is not proof of a drawn root.
+            assert!(!lines.iter().any(|s| s.contains("tablebase draw")));
+        }
+    }
+}
+
+#[test]
 fn stopping_mid_multipv_keeps_the_last_completed_mate() {
     use std::cell::Cell;
 
