@@ -652,18 +652,49 @@ fn pawn_index(a: Sq, k: Sq, d: Sq, attack: bool) -> usize {
     ((slot as usize * 100 + k.i()) * 100 + d.i()) * 2 + attack as usize
 }
 
+#[cfg(test)]
+const UNDERPROMOTION: &str = "55/k1P7/2K7/55/55/55/55/55/55/55 w - - - 99 1";
+
+#[cfg(test)]
+static PAWN_TABLES: std::sync::LazyLock<Tables> = std::sync::LazyLock::new(|| {
+    let p = Position::parse(UNDERPROMOTION).unwrap();
+    let mut store = Store::default();
+    for t in Table::needed(&p) {
+        while !store.advance(t).unwrap() {}
+    }
+    store.tables
+});
+
+#[test]
+fn pawn_table_counts_long_pushes_as_one_move_in_a_race() {
+    // Only reaching a5 immediately puts the pawn beyond the king's reach.
+    // One tempo remains before the draw, ruling out king moves as well.
+    for (fen, winning) in [
+        ("55/55/55/55/55/55/55/2k7/P9/K9 w - - - 99 1", "a2a5"),
+        ("55/55/55/55/55/55/55/Pk8/55/K9 w - - - 99 1", "a3a5"),
+    ] {
+        let p = Position::parse(fen).unwrap();
+        assert!(PAWN_TABLES.score(&p, 0).unwrap() > WIN);
+        let mut wins = vec![];
+        for action in p.inspect(false).1 {
+            let mut child = p;
+            child.play(action);
+            if PAWN_TABLES.score(&child, 1).unwrap() < 0 {
+                wins.push(action.to_string());
+            }
+        }
+        assert_eq!(wins, [winning]);
+    }
+}
+
 #[test]
 fn pawn_table_finds_the_only_winning_underpromotion_at_halfmove_99() {
     use crate::board::Outcome;
 
     // c10=Q takes away a8, Black's last flight square. c10=R leaves it
     // open and the pawn move resets the budget for the ensuing rook mate.
-    let p = Position::parse("55/k1P7/2K7/55/55/55/55/55/55/55 w - - - 99 1").unwrap();
-    let mut store = Store::default();
-    for t in Table::needed(&p) {
-        while !store.advance(t).unwrap() {}
-    }
-    let tables = &store.tables;
+    let p = Position::parse(UNDERPROMOTION).unwrap();
+    let tables = &*PAWN_TABLES;
     let score = tables.score(&p, 0).unwrap();
     assert!((WIN..MATE - 100).contains(&score));
     // Same ending with Black pushing on the other wing.
@@ -729,22 +760,36 @@ fn rook_knight_table_reply_counts_match_legal_evasions() {
 }
 
 #[test]
-fn resumed_mate_table() {
+fn resumed_rook_table_preserves_mate_distance_until_the_clock_limit() {
     let mut store = Store::default();
-    let p = Position::parse("55/55/4r3k1/55/55/55/5K4/55/55/55 w - - - 64 124").unwrap();
+    let mut p = Position::parse("55/55/4r3k1/55/55/55/5K4/55/55/55 w - - - 64 124").unwrap();
     assert!(!store.advance(R).unwrap());
     assert_eq!(store.tables.score(&p, 0), None);
     while !store.advance(R).unwrap() {}
-    assert_eq!(store.tables.score(&p, 0), Some(36 - MATE));
-    let best = p
-        .inspect(false)
-        .1
-        .into_iter()
-        .map(|a| {
-            let mut q = p;
-            q.play(a);
-            -store.tables.score(&q, 1).unwrap()
-        })
-        .max();
-    assert_eq!(best, store.tables.score(&p, 0));
+    // Follow perfect play in both directions. Each side's best legal
+    // successor must preserve the original mate distance, right to the limit.
+    let tables = &store.tables;
+    for ply in 0..36 {
+        let expected = (36 - MATE) * p.turn.sign();
+        assert_eq!(tables.score(&p, ply), Some(expected), "{}", p.fen());
+        let mut late = p;
+        late.half += 1;
+        assert_eq!(tables.score(&late, ply), Some(0), "{}", late.fen());
+
+        let (score, best) = p
+            .inspect(false)
+            .1
+            .into_iter()
+            .map(|a| {
+                let mut q = p;
+                q.play(a);
+                (-tables.score(&q, ply + 1).unwrap(), q)
+            })
+            .max_by_key(|&(score, _)| score)
+            .unwrap();
+        assert_eq!(score, expected, "{}", p.fen());
+        p = best;
+    }
+    assert_eq!(p.half, 100);
+    assert_eq!(p.inspect(false).0, crate::board::Outcome::Mate);
 }
